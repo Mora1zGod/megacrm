@@ -58,7 +58,7 @@ Deno.serve(async (req) => {
 
     const { data: conv } = await admin
       .from('conversations')
-      .select('id, org_id, contact_id, channel_id, zernio_conversation_id, zernio_account_id, provider')
+      .select('id, org_id, contact_id, channel_id, zernio_conversation_id, zernio_account_id, provider, assigned_to')
       .eq('id', conversationId)
       .maybeSingle();
     if (!conv) return jsonResponse({ ok: false, error: 'Conversa não encontrada.' }, { status: 404 });
@@ -146,8 +146,11 @@ Deno.serve(async (req) => {
       })
       .select('id').single();
 
+    // Responder NÃO tira a conversa de quem é o responsável (18/11/2026): só assume quem responde se ela estiver na fila (sem
+    // responsável). Transferida para o Alfredo continua com o Alfredo mesmo quando outra pessoa (ex.: quem vê todas) responde.
+    const keepOwner = (conv as { assigned_to?: string | null }).assigned_to ?? null;
     await admin.from('conversations').update({
-      status: 'human_active', ai_paused: true, assigned_to: caller.userId,
+      status: 'human_active', ai_paused: true, ...(keepOwner ? {} : { assigned_to: caller.userId, assigned_at: new Date().toISOString() }),
       last_message_at: new Date().toISOString(),
     }).eq('id', conversationId);
 

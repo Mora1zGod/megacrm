@@ -176,7 +176,7 @@ Deno.serve(async (req) => {
 
     const { data: conv, error: convErr } = await admin
       .from('conversations')
-      .select('id, org_id, contact_id, channel, channel_id, zernio_conversation_id, zernio_account_id, provider')
+      .select('id, org_id, contact_id, channel, channel_id, zernio_conversation_id, zernio_account_id, provider, assigned_to')
       .eq('id', conversationId)
       .maybeSingle();
     if (convErr) return jsonResponse({ ok: false, error: convErr.message }, { status: 500 });
@@ -342,13 +342,16 @@ Deno.serve(async (req) => {
       .single();
     if (insErr) return jsonResponse({ ok: false, error: insErr.message }, { status: 500 });
 
+    // Responder NÃO tira a conversa de quem é o responsável (18/11/2026): só assume quem responde se ela estiver na fila (sem
+    // responsável). Transferida para o Alfredo continua com o Alfredo mesmo quando outra pessoa (ex.: quem vê todas) responde.
+    const keepOwner = (conv as { assigned_to?: string | null }).assigned_to ?? null;
     await admin
       .from('conversations')
       .update({
         last_message_at: new Date().toISOString(),
         status: 'human_active',
         ai_paused: true,
-        assigned_to: caller.userId,
+        ...(keepOwner ? {} : { assigned_to: caller.userId, assigned_at: new Date().toISOString() }),
       })
       .eq('id', conversationId);
 

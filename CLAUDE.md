@@ -896,6 +896,9 @@ Regras:
   (sem ela, cai no update antigo). "Iniciar conversa" com contato de outro: `inbox_contact_owner(contato)` diz com quem está.
 - Aviso de mensagem nova (`_on_inbound_notify`): com responsável → só ele; sem → todos os ATIVOS (`_fanout_notification` agora filtra
   `status='active'`). Antes ia para todos com o texto da mensagem.
+- Responder não muda o dono (18/11/2026): `send-operator-message`/`-media`/`-template` só põem `assigned_to = quem respondeu` quando a
+  conversa está na FILA (sem responsável). Antes, quem vê todas (ex.: admin) respondia e a conversa saía do Alfredo/Luciana. Trocar de
+  responsável só pelo Transferir/Assumir (`inbox_set_assignee`).
 - Pendente: `send-operator-message`/`send-operator-media` usam service role e não conferem o dono (só a permissão) — a tela não expõe o id
   de conversa alheia, mas o ideal é conferir também lá.
 - Abas do Atendimento (16/10/2026, `InboxQuickBar.tsx` → `QuickChips`): mostra as abas que cabem na largura (medição invisível + ResizeObserver)
