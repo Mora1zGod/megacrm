@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { AlertTriangle, CheckCircle2, ClipboardList, Clock, Copy, ExternalLink, IdCard, Link2, Loader2, RefreshCw, Search, UserRound } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ClipboardList, Clock, Copy, ExternalLink, IdCard, Link2, Loader2, RefreshCw, Search, Send, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { getSupabase } from '@/lib/supabase';
 import { operatorLabel, useOperators } from '@/hooks/useOperators';
 import { usePermission } from '../../providers/PermissionsProvider';
 import RecadDetail from './RecadDetail';
+import RecadConfirmDialog from './RecadConfirmDialog';
 import { PLAN, SUB_COLS, StatusChip, copy, fmtDateTime, type Status, type Submission } from './recadShared';
 
 // Central de Recadastramento (13/11/2026). O associado preenche o link público /recadastro/<token>; aqui a equipe confere
@@ -15,7 +16,8 @@ import { PLAN, SUB_COLS, StatusChip, copy, fmtDateTime, type Status, type Submis
 // Layout por container (@container): ≥1040 px = 3 colunas; ≥760 px = lista + cadastro; abaixo = lista OU cadastro.
 
 // [rótulo, status aceitos | 'pend' (com pendência aberta) | 'rep' (mesmo CPF enviado mais de uma vez) | null (todos menos incompletos)]
-type F = Status[] | 'pend' | 'rep' | null;
+type F = Status[] | 'pend' | 'rep' | 'naoav' | null;
+// índice do filtro pelo rótulo (a lista de filtros muda: nunca usar número fixo)
 const FILTERS: [string, F][] = [
   ['Todos', null],
   ['A conferir', ['novo', 'em_analise']],
@@ -23,10 +25,12 @@ const FILTERS: [string, F][] = [
   ['Com pendência', 'pend'],
   ['Repetidos', 'rep'],
   ['Prontos', ['conferido']],
+  ['Prontos sem aviso', 'naoav'],
   ['Lançados', ['lancado']],
   ['Recusados', ['recusado']],
   ['Incompletos', ['enviando']],
 ];
+const FI_PRONTOS = FILTERS.findIndex(([l]) => l === 'Prontos');
 
 function LinkCard({ canManage }: { canManage: boolean }) {
   const [token, setToken] = useState<string | null>(null);
@@ -70,6 +74,14 @@ export default function RecadastramentosPage() {
   const [centralReady, setCentralReady] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState(0);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  // Quem já recebeu a confirmação pelo WhatsApp (evento confirmacao_enviada) — selo "Avisado" na lista, para não repetir.
+  const [notified, setNotified] = useState<Set<string>>(new Set());
+  const loadNotified = useCallback(async () => {
+    const { data } = await getSupabase().from('recad_events').select('submission_id').eq('kind', 'confirmacao_enviada').limit(10000);
+    setNotified(new Set(((data ?? []) as Array<{ submission_id: string }>).map((e) => e.submission_id)));
+  }, []);
+  useEffect(() => { void loadNotified(); }, [loadNotified]);
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -133,7 +145,8 @@ export default function RecadastramentosPage() {
     f === null ? r.status !== 'enviando'
       : f === 'pend' ? (openCount[r.id] ?? 0) > 0
         : f === 'rep' ? r.status !== 'enviando' && r.status !== 'recusado' && (repeats[r.holder_cpf] ?? 0) > 1
-          : f.includes(r.status), [openCount, repeats]);
+          : f === 'naoav' ? r.status === 'conferido' && !notified.has(r.id)
+            : f.includes(r.status), [openCount, repeats, notified]);
   const statuses = FILTERS[filter][1];
   const list = useMemo(() => {
     const qq = q.trim().toLowerCase();
@@ -150,7 +163,7 @@ export default function RecadastramentosPage() {
     ['Solicitações', counts[0], ClipboardList, 0],
     ['A conferir', counts[1], AlertTriangle, 1],
     ['Aguardando retorno', counts[2], Clock, 2],
-    ['Prontos para lançar', counts[4], CheckCircle2, 4],
+    ['Prontos para lançar', counts[FI_PRONTOS], CheckCircle2, FI_PRONTOS],
   ];
   const current = (rows ?? []).find((r) => r.id === selected) ?? null;
 
@@ -164,8 +177,21 @@ export default function RecadastramentosPage() {
             <p className="text-sm text-[var(--color-text-secondary)]">Conferência de solicitações, documentos e pendências em um só lugar.</p>
           </div>
         </div>
-        <LinkCard canManage={canManage} />
+        <div className="flex flex-wrap items-center gap-2">
+          {canManage && (
+            <Button type="button" size="sm" className="bg-[#16a34a] text-white hover:bg-[#15803d]" onClick={() => setConfirmOpen(true)}>
+              <Send className="h-4 w-4" /> Enviar confirmação
+            </Button>
+          )}
+          <LinkCard canManage={canManage} />
+        </div>
       </div>
+      {confirmOpen && (
+        <RecadConfirmDialog
+          rows={(rows ?? []).filter((r) => r.status === 'conferido')}
+          onClose={() => { setConfirmOpen(false); void loadNotified(); }}
+        />
+      )}
 
       <div className={cn('grid grid-cols-2 gap-2 @min-[760px]:grid-cols-4', current && 'hidden @min-[760px]:grid')}>
         {metrics.map(([label, n, Icon, fi]) => (
@@ -223,6 +249,9 @@ export default function RecadastramentosPage() {
                     </span>
                     <span className="mt-0.5 flex items-center justify-between gap-2">
                       <span className="min-w-0 truncate text-xs text-[var(--color-text-muted)]">#{r.protocol} · {PLAN[r.plan]} · {fmtDateTime(r.completed_at ?? r.created_at)}</span>
+                      {notified.has(r.id) && (
+                        <span title="Confirmação já enviada pelo WhatsApp" className="shrink-0 rounded-full bg-[rgba(34,197,94,0.14)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-success)]">Avisado</span>
+                      )}
                       {r.status !== 'enviando' && r.status !== 'recusado' && (repeats[r.holder_cpf] ?? 0) > 1 && (
                         <span title="O mesmo CPF enviou mais de uma vez: confira e recuse os repetidos" className="shrink-0 rounded-full bg-[rgba(245,158,11,0.16)] px-1.5 py-0.5 text-[10px] font-semibold text-[#b45309] [[data-theme=dark]_&]:text-[#fbbf24]">
                           Enviou {repeats[r.holder_cpf]}x

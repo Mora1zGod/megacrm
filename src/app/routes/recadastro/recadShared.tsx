@@ -110,6 +110,7 @@ export function eventText(e: EventRow): string {
     case 'dependente_editado': return `Dependente corrigido pela equipe${t}`;
     case 'documento_excluido': return `Documento excluído pela equipe (${({ passaporte: 'passaporte/contrato', documento: 'RG/CNH', certidao_casamento: 'certidão' } as Record<string, string>)[String(e.meta?.tipo)] ?? 'arquivo'})${t}`;
     case 'documento_equipe': return `Documento anexado pela equipe (${({ passaporte: 'passaporte/contrato', documento: 'RG/CNH', certidao_casamento: 'certidão' } as Record<string, string>)[String(e.meta?.tipo)] ?? 'arquivo'})${t}`;
+    case 'confirmacao_enviada': return `Confirmação de cadastro enviada pelo WhatsApp${typeof e.meta?.canal === 'string' ? ` (${e.meta.canal})` : ''}`;
     case 'whatsapp_aberto': {
       const n = Number(e.meta?.pendencias ?? 0);
       return `Conversa do WhatsApp aberta para revisão${n ? ` (mensagem com ${n} pendência${n > 1 ? 's' : ''})` : ''}`;

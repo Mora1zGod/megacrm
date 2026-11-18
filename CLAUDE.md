@@ -1069,6 +1069,12 @@ Regras:
   novo no `submit` (`code: 'duplicate'`, 409). Tela "Você já fez o recadastramento" com "Digitei o CPF errado". Central: filtro "Repetidos"
   (agrupa por CPF, mais antigo primeiro) e selo "Enviou Nx" nos envios antigos do mesmo CPF.
 
+- Confirmação aos prontos (18/11/2026): botão "Enviar confirmação" na Central → `RecadConfirmDialog` (texto editável com `{nome}`, número
+  UAZAPI, intervalo ~10/15/25 s ±30 %, pausar/continuar; a tela precisa ficar aberta). Edge `recad-confirm` (recad.manage): 1 envio por chamada,
+  só conferido/lançado, recusa repetir (evento `confirmacao_enviada` em recad_events; `force` ignora), copia no Atendimento se já houver
+  conversa (o webhook UAZAPI ignora o que a API manda). Lista: selo "Avisado" e filtro "Prontos sem aviso". Índice de filtro sempre pelo
+  rótulo (`FI_PRONTOS`): com filtro novo o cartão "Prontos para lançar" mostrava o número dos Repetidos.
+
 ## E-mail do sistema (16/11/2026) — `_shared/system-mail.ts`, `public/email/*.html`
 - Remetente `naoresponda@amaipark.com` = APELIDO (alias) da caixa `diretoria@amaipark.com`: o login SMTP é a diretoria, o remetente é o
   naoresponda (`system_smtp_from`; no GoTrue `SMTP_USER`=diretoria, `SMTP_ADMIN_EMAIL`=naoresponda). Hostinger, smtp.hostinger.com:465 SSL. Duas pontas:
