@@ -60,24 +60,53 @@ async function callFn(body: Record<string, unknown>): Promise<Resp> {
   return { ok: false, error: 'Sem conexão com o servidor. Confira a internet e tente de novo.' };
 }
 
-// Foto do celular costuma ter 4–8 MB: reduz para no máx. 1800 px (JPEG) antes de mandar. PDF vai como está.
-async function toBase64(file: File): Promise<string> {
-  let blob: Blob = file;
-  // a imagem frente+verso já vem do joinFrontBack no tamanho certo (até 3200 px de altura)
-  if (file.type.startsWith('image/') && file.type !== 'image/gif' && file.name !== 'passaporte-frente-verso.jpg') {
+// Foto do celular costuma ter 4–8 MB: reduz para no máx. 1800 px (JPEG). PDF vai como está.
+// IMPORTANTE (23/11/2026): o arquivo é LIDO NA HORA em que a pessoa escolhe/tira a foto e guardado na memória.
+// No celular (iPhone principalmente) a "referência" do arquivo escolhido expira se o app vai para o fundo
+// ou passa tempo (foto da câmera, iCloud/Google Fotos) — ler só no "Enviar" dava NotReadableError
+// ("The requested file could not be read…").
+const prepared = new WeakSet<File>();
+class UnreadableFile extends Error {}
+
+async function shrinkImage(file: File): Promise<File | null> {
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close?.();
+    const blob = await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('img'))), 'image/jpeg', 0.85));
+    return new File([blob], `${file.name.replace(/\.[^.]+$/, '') || 'foto'}.jpg`, { type: 'image/jpeg' });
+  } catch {
+    return null; // formato que o navegador não abre (ex.: HEIC) — vai como está; o servidor recusa com mensagem clara
+  }
+}
+
+// Copia o arquivo para a memória (já reduzido se for foto). Falha de leitura → UnreadableFile.
+async function prepareFile(file: File): Promise<File> {
+  if (prepared.has(file)) return file;
+  let out: File | null = null;
+  if (file.type.startsWith('image/') && file.type !== 'image/gif') out = await shrinkImage(file);
+  if (!out) {
     try {
-      const bmp = await createImageBitmap(file);
-      const scale = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(bmp.width * scale);
-      canvas.height = Math.round(bmp.height * scale);
-      canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-      blob = await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('img'))), 'image/jpeg', 0.85));
+      out = new File([await file.arrayBuffer()], file.name, { type: file.type });
     } catch {
-      blob = file; // formato que o navegador não abre (ex.: HEIC) — o servidor recusa com mensagem clara
+      throw new UnreadableFile(file.name);
     }
   }
-  const buf = new Uint8Array(await blob.arrayBuffer());
+  prepared.add(out);
+  return out;
+}
+
+async function toBase64(file: File): Promise<string> {
+  let buf: Uint8Array;
+  try {
+    buf = new Uint8Array(await (await prepareFile(file)).arrayBuffer());
+  } catch {
+    throw new UnreadableFile(file.name);
+  }
   let bin = '';
   for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
   return btoa(bin);
@@ -102,7 +131,9 @@ async function joinFrontBack(files: File[]): Promise<File[]> {
     ctx.drawImage(a, 0, 0, canvas.width, Math.round(ha * scale));
     ctx.drawImage(b, 0, Math.round((ha + gap) * scale), canvas.width, Math.round(hb * scale));
     const blob = await new Promise<Blob>((res, rej) => canvas.toBlob((x) => (x ? res(x) : rej(new Error('img'))), 'image/jpeg', 0.85));
-    return [new File([blob], 'passaporte-frente-verso.jpg', { type: 'image/jpeg' })];
+    const joined = new File([blob], 'passaporte-frente-verso.jpg', { type: 'image/jpeg' });
+    prepared.add(joined); // já no tamanho certo (até 3200 px de altura): não reduz de novo
+    return [joined];
   } catch {
     return files; // o navegador não abriu a imagem: manda as duas como estão
   }
@@ -238,8 +269,20 @@ function PhotoPicker({ label, hint, files, onChange, max = 6 }: { label: string;
   const camRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
-  const add = (list: FileList | null) => {
-    const ok = Array.from(list ?? []).filter((f) => f.size <= MAX_FILE * 3);
+  const [busy, setBusy] = useState(false);
+  const [readErr, setReadErr] = useState<string | null>(null);
+  const add = async (list: FileList | null) => {
+    const picked = Array.from(list ?? []).filter((f) => f.size <= MAX_FILE * 3);
+    if (!picked.length) return;
+    setReadErr(null);
+    setBusy(true);
+    const ok: File[] = [];
+    let failed = 0;
+    for (const f of picked) {
+      try { ok.push(await prepareFile(f)); } catch { failed += 1; }
+    }
+    setBusy(false);
+    if (failed) setReadErr('Não conseguimos abrir essa foto. Tire a foto de novo ou escolha outra (se estiver no iCloud ou no Google Fotos, baixe para o celular antes).');
     if (!ok.length) return;
     const pdf = ok.find((f) => f.type === 'application/pdf');
     if (pdf) onChange([pdf]);
@@ -268,8 +311,8 @@ function PhotoPicker({ label, hint, files, onChange, max = 6 }: { label: string;
           ))}
         </div>
       )}
-      <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
-      <input ref={fileRef} type="file" accept="image/*,application/pdf" multiple={max > 1} className="hidden" onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
+      <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { const l = e.target.files; void add(l).finally(() => { e.target.value = ''; }); }} />
+      <input ref={fileRef} type="file" accept="image/*,application/pdf" multiple={max > 1} className="hidden" onChange={(e) => { const l = e.target.files; void add(l).finally(() => { e.target.value = ''; }); }} />
       {files.length < max && !files.some((f) => f.type === 'application/pdf') && (
         <div className="grid grid-cols-2 gap-2">
           <Button type="button" className="h-12" onClick={() => camRef.current?.click()}>
@@ -280,6 +323,8 @@ function PhotoPicker({ label, hint, files, onChange, max = 6 }: { label: string;
           </Button>
         </div>
       )}
+      {busy && <p className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)]"><Loader2 className="h-4 w-4 animate-spin" /> Preparando a foto…</p>}
+      {readErr && <p className="rounded-[var(--radius-control)] bg-[#fef2f2] p-2.5 text-sm text-[#b91c1c]">{readErr}</p>}
       {max <= 2 && files.length === 0 && <p className="text-xs text-[var(--color-text-muted)]">Até 2 fotos (frente e verso) ou 1 PDF.</p>}
     </div>
   );
@@ -418,7 +463,15 @@ export default function RecadastroPage() {
     const pend = pending.current!;
     for (const item of pend.queue) {
       if (item.done) continue;
-      const data = await toBase64(item.file);
+      let data: string;
+      try {
+        data = await toBase64(item.file);
+      } catch {
+        // Arquivo que o celular não deixa mais ler: recomeça o envio do zero quando a pessoa anexar de novo
+        // (o envio que ficou em 'enviando' não conta como recadastramento feito).
+        pending.current = null;
+        throw new UnreadableFile(`Não conseguimos ler a foto "${item.file.name}" — o celular bloqueou o acesso a ela. Volte nas etapas de documentos, apague essa foto e tire/anexe de novo; depois toque em Enviar sem sair da página.`);
+      }
       const r = await callFn({
         action: 'upload', token, submission_id: pend.submissionId, upload_key: pend.uploadKey,
         kind: item.kind, person_position: item.personPosition, data_base64: data,
@@ -470,7 +523,7 @@ export default function RecadastroPage() {
     ];
     pending.current = { submissionId: String(r.submission_id), uploadKey: String(r.upload_key), queue };
     setProgress({ done: 0, total: queue.length });
-    try { await runUploads(); } catch (e) { setError(`${(e as Error).message} Toque em "Tentar de novo".`); setPhase('form'); }
+    try { await runUploads(); } catch (e) { setError(e instanceof UnreadableFile ? e.message : `${(e as Error).message} Toque em "Tentar de novo".`); setPhase('form'); }
   }
 
   const header = (

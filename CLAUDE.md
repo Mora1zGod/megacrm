@@ -1044,6 +1044,11 @@ Regras:
 - Formulário (13/11/2026): retorno "em até 5 dias úteis após o envio"; passaporte = até 2 fotos (frente e verso, juntadas numa imagem só
   no navegador, `joinFrontBack`) ou 1 PDF. `recadastro-public`: além de 5/IP/30 min, 3 envios por CPF em 24 h, 300 por link por hora,
   60 MB por envio, passaporte ≤ 2 arquivos, documento por pessoa/certidão ≤ 6.
+- Arquivos do formulário (23/11/2026): cada foto/PDF é LIDO NA HORA em que é escolhido (`prepareFile`: foto reduzida a ≤ 1800 px JPEG,
+  PDF copiado para a memória) — nunca guardar só a referência do `<input type=file>` para ler no "Enviar": no celular ela expira
+  (app em segundo plano, câmera, iCloud/Google Fotos) e dava NotReadableError ("The requested file could not be read…"). Se mesmo
+  assim falhar a leitura no envio, a tela pede para apagar e anexar de novo e o próximo Enviar cria um envio novo (o que ficou em
+  'enviando' não conta para o bloqueio de CPF).
 
 - Sem documento nenhum (14/11/2026, `20261114180000_recad_no_proof.sql`): caixa "Não tenho passaporte, contrato, título nem comprovante"
   no formulário → foto do passaporte/contrato opcional, `recad_submissions.no_proof = true` (travado no `_recad_sub_guard`) e a função
