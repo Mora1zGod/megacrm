@@ -40,6 +40,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return res.status(ready ? 200 : 503).json({ ready });
   }
   if (req.method !== 'POST') return res.status(405).end();
+  // Instalação já feita: não consulta nada (o GET acima continua servindo de /api/health).
+  if (process.env.SUPABASE_URL && process.env.ALLOW_BOOTSTRAP !== '1') return res.status(403).json({ completed: [] });
   try {
     const { supabase_url, supabase_pat } = req.body ?? {};
     if (!supabase_url || !supabase_pat) return res.status(200).json({ completed: [] });

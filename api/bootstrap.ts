@@ -431,6 +431,11 @@ function requireBody(body: BootstrapBody | undefined): Required<BootstrapBody> {
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   if (req.method !== 'POST') return res.status(405).end();
+  // Segurança (28/11/2026): instalação já feita (SUPABASE_URL definido na Vercel) = rota fechada.
+  // Reinstalar de propósito: defina ALLOW_BOOTSTRAP=1 na Vercel, rode o assistente e apague a variável depois.
+  if (process.env.SUPABASE_URL && process.env.ALLOW_BOOTSTRAP !== '1') {
+    return res.status(403).json({ error: 'Este CRM já está instalado. A instalação está desligada.' });
+  }
   let stepFailed = 'unknown';
   try {
     const body = requireBody(req.body);
