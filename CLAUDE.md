@@ -1133,16 +1133,27 @@ Regras:
 - Migrações: rodar no banco da VPS com `psql -U supabase_admin` + `set role postgres` (donos = postgres, como na nuvem).
 - Vercel: `SUPABASE_URL` / `SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` apontam para a VPS (o build usa `SUPABASE_*`, não `VITE_*`).
 
-## Sócios (29/11/2026) — `20261129100000_socios.sql`, rota `/socios`
-- Cadastro próprio de associados (para sair do Pocket; roda em paralelo): `soc_plans` (AMAI 10, Infinity, PRIME por lote — preço em
-  centavos, vigência), `soc_members` (CPF único por org, nº do título único por org, situação = as do Pocket: pendente, ativo,
-  inadimplente, inativo, transferido, rescindido), `soc_dependents`, `soc_installments` (aberta/paga/cancelada; "vencida" é calculada:
-  aberta com vencimento < hoje no Acre), `soc_events` (histórico só pelos triggers `_soc_log`; a tela só lê).
-- Permissões `socios.view` / `socios.manage` (perfis com recad.view/manage ganharam na migração). Nada se apaga: sócio muda de
-  situação, parcela é cancelada, plano é desativado; só dependente sai (fica no histórico). Filhas herdam a org do titular (`_soc_child_bi`).
-- `soc_from_recad(envio)`: recadastramento Conferido/Lançado → sócio ativo com titular, título (= nº do passaporte), plano da família
-  (amai10/infinity) e dependentes. Já existe sócio do envio ou do CPF → devolve o existente (`created:false`). Botão "Criar sócio no CRM"
-  no detalhe do recadastro.
-- Tela: lista (filtros por situação + "Parcela vencida", busca por nome/CPF/título/celular) e ficha (mudar situação, dependentes,
-  "Gerar parcelas" com atalho "Boleto: entrada 25% + 10x" pelo preço do plano, marcar paga/cancelar/reabrir, histórico).
-  Teste: `pw_soc.js` (Supabase simulado).
+## Sócios (29/11/2026) — `20261129100000_socios.sql` + `20261129120000_socios_lista.sql`, rotas `/socios` e `/socios/:id`
+- Cadastro próprio de associados (roda em paralelo com o Pocket; regras no PROMPT MESTRE do módulo): `soc_plans`, `soc_members`,
+  `soc_dependents`, `soc_installments` (aberta/paga/cancelada; "vencida" = aberta com vencimento < hoje no Acre), `soc_events` (histórico só
+  pelos triggers `_soc_log`, uma linha por mudança com de/para; a tela só lê).
+- **Situações separadas, nunca um enum só**: `contract_status` (rascunho, aguardando_documentos, aguardando_aceite, vigente, encerrado,
+  rescindido, transferido), `registration_status` (pendente_analise, conferido, documentos_faltantes), `facial_status` (informado pela equipe
+  até a integração Control iD), `addendum_status`, `has_agreement` (acordo). Financeiro e acesso são CALCULADOS (`_soc_rows`): financeiro =
+  acordo > inadimplente (parcela vencida) > em_dia > sem_lancamentos; acesso = bloqueado (contrato ≠ vigente ou inadimplente) > facial_pendente > apto.
+  A coluna antiga `status` virou `pocket_status` (espelho do Pocket, só por importação/integração; NULL = sem dado do Pocket). Divergência
+  Pocket × CRM vem calculada na lista. `origin` (crm, recadastro, importacao, pocket), `external_ref`, `last_sync_at`: a tela não muda (trigger).
+- **CPF protegido**: `authenticated` NÃO tem SELECT em `soc_members.holder_cpf` (privilégio por coluna) — toda leitura tem de listar colunas
+  (`MEMBER_COLS`), nunca `select('*')`. Lista mostra mascarado (`•••.123.456-••`); completo só com `socios.cpf` via `soc_member_cpf(id)` (grava
+  `cpf_visualizado` no histórico). Editar: o campo CPF só corrige (vazio = mantém).
+- Lista: `soc_members_page(p jsonb)` (filtros q/family/plan_id/contract/registration/financial/access/origin/addendum/due_from/due_to/quick,
+  sort nome|nome_desc|vencimento|recentes|contrato, limit ≤ 200/offset) e `soc_members_summary()` — SECURITY DEFINER com o mesmo predicado
+  do RLS. `soc_add_note(id, texto)` = observação (só inclusão). Permissões: `socios.view`, `socios.manage`, `socios.cpf`, `socios.export`.
+- `soc_from_recad(envio)`: recadastramento Conferido/Lançado → sócio com cadastro "conferido", contrato "aguardando_documentos" (NUNCA vigente
+  sozinho), origem recadastro, dependentes copiados. Já existe → devolve o existente.
+- Tela 1 (`SociosPage` + `SociosListParts`): indicadores, chips numa linha com "Mais", busca, filtros em gaveta, colunas (localStorage
+  `megacrm_socios_cols`), tabela ≥ 900 px da área / cartões abaixo, paginação no servidor, seleção + exportar (CPF mascarado), menu da linha,
+  painel do selecionado (ao lado com área ≥ 1280 px; gaveta à direita / folha de baixo abaixo disso). `/socios?id=` redireciona para `/socios/:id`.
+  Ficha provisória `/socios/:id` (`MemberPage` → `MemberDetail`, `?aba=dependentes|parcelas|historico`) até a tela 3. Contrato → encerrado/
+  rescindido/transferido pede confirmação com impacto. Teste: `pw_soc2.js` (Supabase simulado, dados fictícios).
+- Planos semeados (PRIME 1º lote) ainda sem tabela de preço versionada — tela 2 (Planos) resolve.

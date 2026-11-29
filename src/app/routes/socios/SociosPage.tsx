@@ -1,174 +1,514 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { BadgeCheck, Layers, Loader2, Plus, Search } from 'lucide-react';
+import {
+  AlertTriangle, ArrowLeftRight, ArrowUpDown, BadgeCheck, CheckCircle2, ChevronLeft, ChevronRight, Clock, Columns3, Download,
+  Info, Layers, Loader2, PanelRightOpen, Plus, RefreshCw, Search, SlidersHorizontal, Users, X,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Avatar } from '@/components/ui/Avatar';
 import { getSupabase } from '@/lib/supabase';
+import { exportExcel } from '@/lib/table-export';
 import { usePermission } from '../../providers/PermissionsProvider';
-import { useOperators, operatorLabel } from '@/hooks/useOperators';
-import MemberDetail from './MemberDetail';
 import MemberFormDialog from './MemberFormDialog';
 import PlansDialog from './PlansDialog';
+import { ChipsBar, FiltersDrawer, NoteDialog, RowMenu, SidePanel, filterCount, type Chip, type Filters, type RowAction } from './SociosListParts';
 import {
-  MEMBER_COLS, MSTATUS, STATUS_ORDER, StatusBadge, boxCls, fmtCpf, onlyDigits, todayAcre,
-  type Member, type MemberStatus, type Plan,
+  ACCESS, ADDENDUM, CONTRACT, FACIAL, FAMILY, FINANCIAL, ORIGIN, REGISTRATION, Pill, boxCls, copyText, dbError, fmtDate, waLink,
+  type MemberRow, type Plan, type Summary,
 } from './sociosShared';
 
-type Filter = 'todos' | MemberStatus | 'vencida';
-const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+// Sócios — tela 1 (listagem). Lista paginada no servidor (soc_members_page), indicadores (soc_members_summary),
+// situações separadas, CPF mascarado, painel do selecionado e ações por linha.
 
-// Sócios (29/11/2026): cadastro próprio de associados — lista à esquerda, ficha à direita (≥1000 px da área).
+type Quick = 'todos' | 'vigentes' | 'pendentes' | 'inadimplentes' | 'bloqueados' | 'facial_pendente' | 'transferidos' | 'encerrados' | 'divergencia';
+type Sort = 'nome' | 'nome_desc' | 'vencimento' | 'recentes' | 'contrato';
+const SORTS: Record<Sort, string> = { nome: 'Nome (A–Z)', nome_desc: 'Nome (Z–A)', vencimento: 'Próximo vencimento', recentes: 'Cadastrados por último', contrato: 'Situação do contrato' };
+const PAGE_SIZES = [10, 25, 50, 100];
+
+type ColKey = 'plano' | 'composicao' | 'contrato' | 'financeiro' | 'aditivo' | 'vencimento' | 'acesso' | 'cadastro' | 'origem';
+const COLS: { key: ColKey; label: string; def: boolean }[] = [
+  { key: 'plano', label: 'Plano', def: true },
+  { key: 'composicao', label: 'Composição', def: true },
+  { key: 'contrato', label: 'Contrato', def: true },
+  { key: 'financeiro', label: 'Financeiro', def: true },
+  { key: 'aditivo', label: 'Aditivo', def: true },
+  { key: 'vencimento', label: 'Próx. vencimento', def: true },
+  { key: 'acesso', label: 'Acesso / facial', def: true },
+  { key: 'cadastro', label: 'Cadastro', def: false },
+  { key: 'origem', label: 'Origem', def: false },
+];
+const LS_COLS = 'megacrm_socios_cols';
+const LS_PANEL = 'megacrm_socios_panel';
+const ls = {
+  get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* sem armazenamento */ } },
+};
+
+function useDebounced<T>(v: T, ms: number): T {
+  const [d, setD] = useState(v);
+  useEffect(() => { const t = setTimeout(() => setD(v), ms); return () => clearTimeout(t); }, [v, ms]);
+  return d;
+}
+
+const composition = (r: MemberRow) => `1 + ${r.dep_count}`;
+
 export default function SociosPage() {
   const perms = usePermission();
   const canManage = perms.can('socios.manage');
-  const { allOperators } = useOperators();
-  const nameOf = useCallback((uid: string | null) => operatorLabel(allOperators.find((o) => o.user_id === uid)) || 'alguém', [allOperators]);
-  const [params, setParams] = useSearchParams();
-  const selId = params.get('id');
+  const canExport = perms.can('socios.export');
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const legacyId = params.get('id');
 
-  const [members, setMembers] = useState<Member[] | null>(null);
-  const [plans, setPlans] = useState<Plan[]>([]);
-  const [late, setLate] = useState<Set<string>>(new Set());
-  const [filter, setFilter] = useState<Filter>('todos');
-  const [q, setQ] = useState('');
-  const [form, setForm] = useState<Member | 'new' | null>(null);
-  const [plansOpen, setPlansOpen] = useState(false);
+  const [quick, setQuick] = useState<Quick>('todos');
+  const [qRaw, setQRaw] = useState('');
+  const q = useDebounced(qRaw.trim(), 300);
+  const [filters, setFilters] = useState<Filters>({});
+  const [sort, setSort] = useState<Sort>('nome');
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
+
+  const [rows, setRows] = useState<MemberRow[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [tick, setTick] = useState(0);
 
+  const [selId, setSelId] = useState<string | null>(null);
+  const [checked, setChecked] = useState<Map<string, MemberRow>>(new Map());
+  const [panelOpen, setPanelOpen] = useState(() => ls.get(LS_PANEL) !== '0');
+  const [sheetRow, setSheetRow] = useState<MemberRow | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [colsOpen, setColsOpen] = useState(false);
+  const [cols, setCols] = useState<Set<ColKey>>(() => {
+    const saved = ls.get(LS_COLS);
+    try { if (saved) return new Set(JSON.parse(saved) as ColKey[]); } catch { /* padrão */ }
+    return new Set(COLS.filter((c) => c.def).map((c) => c.key));
+  });
+  const [form, setForm] = useState(false);
+  const [plansOpen, setPlansOpen] = useState(false);
+  const [noteFor, setNoteFor] = useState<MemberRow | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // Filtros mudaram → volta para a 1ª página.
+  const filterKey = JSON.stringify([quick, q, filters, sort, pageSize]);
+  const lastKey = useRef(filterKey);
+  useEffect(() => { if (lastKey.current !== filterKey) { lastKey.current = filterKey; setPage(0); } }, [filterKey]);
+
+  const payload = useCallback((extra: Record<string, unknown>) => {
+    const p: Record<string, unknown> = { sort, ...filters, ...extra };
+    if (q) p.q = q;
+    if (quick !== 'todos') p.quick = quick;
+    for (const k of Object.keys(p)) if (p[k] === undefined || p[k] === '') delete p[k];
+    return p;
+  }, [sort, filters, q, quick]);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    void (async () => {
+      const { data, error: e } = await getSupabase().rpc('soc_members_page', { p: payload({ limit: pageSize, offset: page * pageSize }) });
+      if (!alive) return;
+      setLoading(false);
+      if (e) {
+        if (/soc_members_page|function .* does not exist|schema cache/i.test(e.message)) setMissing(true);
+        else setError(dbError(e.message));
+        setRows((r) => r ?? []);
+        return;
+      }
+      setError(null);
+      const d = data as { total: number; rows: MemberRow[] };
+      setRows(d.rows);
+      setTotal(d.total);
+    })();
+    return () => { alive = false; };
+  }, [payload, page, pageSize, tick]);
+
+  useEffect(() => {
+    void getSupabase().rpc('soc_members_summary').then(({ data }) => { if (data) setSummary(data as Summary); });
+  }, [tick]);
   const loadPlans = useCallback(async () => {
     const { data } = await getSupabase().from('soc_plans').select('id, name, family, lote, people_max, price_cents, term_months, is_active').order('family').order('lote', { nullsFirst: true }).order('people_max', { nullsFirst: true });
     setPlans((data ?? []) as Plan[]);
   }, []);
-  const load = useCallback(async () => {
-    const sb = getSupabase();
-    const all: Member[] = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await sb.from('soc_members').select(MEMBER_COLS).order('holder_name').range(from, from + 999);
-      if (error) {
-        if (/soc_members|relation|schema cache/i.test(error.message)) setMissing(true);
-        else toast.error('Não foi possível carregar os sócios', { description: error.message });
-        setMembers([]);
-        return;
-      }
-      all.push(...((data ?? []) as Member[]));
-      if (!data || data.length < 1000) break;
-    }
-    setMembers(all);
-    const { data: li } = await sb.from('soc_installments').select('member_id').eq('status', 'aberta').lt('due_date', todayAcre()).limit(10000);
-    setLate(new Set(((li ?? []) as { member_id: string }[]).map((x) => x.member_id)));
-  }, []);
-  useEffect(() => { void load(); void loadPlans(); }, [load, loadPlans]);
+  useEffect(() => { void loadPlans(); }, [loadPlans]);
 
-  const planOf = useMemo(() => new Map(plans.map((p) => [p.id, p])), [plans]);
-  const counts = useMemo(() => {
-    const c: Record<string, number> = { todos: members?.length ?? 0, vencida: 0 };
-    for (const m of members ?? []) { c[m.status] = (c[m.status] ?? 0) + 1; if (late.has(m.id)) c.vencida += 1; }
-    return c;
-  }, [members, late]);
-  const rows = useMemo(() => {
-    const t = norm(q.trim());
-    const dq = onlyDigits(q);
-    return (members ?? []).filter((m) => {
-      if (filter === 'vencida' ? !late.has(m.id) : filter !== 'todos' && m.status !== filter) return false;
-      if (!t) return true;
-      return norm(m.holder_name).includes(t) || (m.titulo ?? '').toLowerCase().includes(t)
-        || (dq.length >= 3 && (m.holder_cpf.includes(dq) || (m.holder_phone ?? '').includes(dq)));
+  const sel = rows?.find((r) => r.id === selId) ?? null;
+  const reload = () => setTick((t) => t + 1);
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+
+  function toggleCol(k: ColKey) {
+    setCols((prev) => {
+      const n = new Set(prev);
+      if (n.has(k)) n.delete(k); else n.add(k);
+      ls.set(LS_COLS, JSON.stringify([...n]));
+      return n;
     });
-  }, [members, filter, q, late]);
-  const sel = members?.find((m) => m.id === selId) ?? null;
-  const select = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set('id', id); else n.delete('id'); return n; }, { replace: true });
-  const upsert = (m: Member) => setMembers((prev) => {
-    const list = prev ?? [];
-    return list.some((x) => x.id === m.id) ? list.map((x) => (x.id === m.id ? m : x)) : [m, ...list];
-  });
+  }
+  function togglePanel(open: boolean) { setPanelOpen(open); ls.set(LS_PANEL, open ? '1' : '0'); }
+  function openRow(r: MemberRow) {
+    setSelId(r.id);
+    // Painel ao lado só cabe com a área ≥ 1280 px (mesma medida do @container); abaixo, gaveta à direita / folha de baixo.
+    if ((rootRef.current?.clientWidth ?? 0) >= 1280) { if (!panelOpen) togglePanel(true); } else setSheetRow(r);
+  }
+  function check(r: MemberRow, on: boolean) {
+    setChecked((prev) => { const n = new Map(prev); if (on) n.set(r.id, r); else n.delete(r.id); return n; });
+  }
+  const allOnPage = !!rows?.length && rows.every((r) => checked.has(r.id));
+  function checkPage(on: boolean) {
+    setChecked((prev) => { const n = new Map(prev); for (const r of rows ?? []) { if (on) n.set(r.id, r); else n.delete(r.id); } return n; });
+  }
 
+  function onAction(r: MemberRow, a: RowAction) {
+    switch (a) {
+      case 'abrir': navigate(`/socios/${r.id}`); break;
+      case 'dependentes': navigate(`/socios/${r.id}?aba=dependentes`); break;
+      case 'parcelas': navigate(`/socios/${r.id}?aba=parcelas`); break;
+      case 'historico': navigate(`/socios/${r.id}?aba=historico`); break;
+      case 'documentos': if (r.recad_submission_id) navigate(`/recadastramentos?id=${r.recad_submission_id}`); break;
+      case 'copiar': if (r.titulo) void copyText(r.titulo, 'Nº do passaporte copiado'); break;
+      case 'contato': { const w = waLink(r.holder_phone); if (w) window.open(w, '_blank', 'noopener'); break; }
+      case 'observacao': setSheetRow(null); setNoteFor(r); break;
+    }
+  }
+
+  // Exportar: selecionados (o que está marcado) ou tudo do filtro atual, página a página no servidor. CPF sempre mascarado.
+  async function doExport(onlyChecked: boolean) {
+    setExporting(true);
+    try {
+      let list: MemberRow[] = [];
+      if (onlyChecked) list = [...checked.values()];
+      else {
+        for (let off = 0; off < 20000; off += 200) {
+          const { data, error: e } = await getSupabase().rpc('soc_members_page', { p: payload({ limit: 200, offset: off }) });
+          if (e) throw new Error(dbError(e.message));
+          const d = data as { total: number; rows: MemberRow[] };
+          list.push(...d.rows);
+          if (d.rows.length < 200) break;
+        }
+      }
+      if (!list.length) { toast.error('Nada para exportar.'); return; }
+      const header = ['Passaporte', 'Titular', 'CPF (mascarado)', 'Celular', 'Plano', 'Produto', 'Pessoas no contrato', 'Dependentes', 'Contrato', 'Cadastro', 'Financeiro', 'Parcelas pagas', 'Parcelas lançadas', 'Vencidas', 'Próx. vencimento', 'Acesso', 'Cadastro facial', 'Aditivo', 'Origem', 'Situação no Pocket', 'Divergência'];
+      const data = list.map((r) => [r.titulo, r.holder_name, r.cpf_masked, r.holder_phone, r.plan_name, r.plan_family ? FAMILY[r.plan_family] : '', r.people_count, r.dep_count,
+        CONTRACT[r.contract_status].label, REGISTRATION[r.registration_status].label, FINANCIAL[r.financial_status].label, r.inst_paid, r.inst_total, r.inst_late,
+        fmtDate(r.next_due), ACCESS[r.access_status].label, FACIAL[r.facial_status].label, ADDENDUM[r.addendum_status].label, ORIGIN[r.origin], r.pocket_status, r.divergence]);
+      await exportExcel(`socios-${new Date().toISOString().slice(0, 10)}`, 'Sócios', header, data);
+      toast.success(`${list.length} sócio(s) exportado(s)`);
+    } catch (e) {
+      toast.error('Não foi possível exportar', { description: e instanceof Error ? e.message : String(e) });
+    } finally { setExporting(false); }
+  }
+
+  if (legacyId) return <Navigate to={`/socios/${legacyId}`} replace />;
   if (missing) {
     return (
       <div className={`${boxCls} m-auto max-w-lg p-6 text-center`}>
         <BadgeCheck className="mx-auto mb-2 h-8 w-8 text-[var(--accent-primary)]" />
-        <h1 className="text-lg font-semibold text-[var(--color-text-primary)]">Módulo Sócios ainda não instalado</h1>
-        <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Falta rodar a atualização do banco (socios) na VPS.</p>
+        <h1 className="text-lg font-semibold text-[var(--color-text-primary)]">Atualização do banco pendente</h1>
+        <p className="mt-1 text-sm text-[var(--color-text-secondary)]">A nova listagem de Sócios precisa da atualização “socios lista” no servidor (VPS). Nada foi alterado nos dados.</p>
       </div>
     );
   }
 
-  const chips: { key: Filter; label: string; dot?: string }[] = [
-    { key: 'todos', label: 'Todos' },
-    ...STATUS_ORDER.map((s) => ({ key: s as Filter, label: MSTATUS[s].label, dot: MSTATUS[s].dot })),
-    { key: 'vencida', label: 'Parcela vencida', dot: '#F97316' },
+  const s = summary;
+  const pct = (n: number | undefined) => (s && s.total && n != null ? `${((n / s.total) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%` : '');
+  const kpis: { key: Quick; label: string; value: number | undefined; icon: React.ReactNode; tone: string }[] = [
+    { key: 'todos', label: 'Total de sócios', value: s?.total, icon: <Users className="h-5 w-5" />, tone: 'text-[var(--accent-primary)] bg-[var(--color-accent-subtle)]' },
+    { key: 'vigentes', label: 'Contrato vigente', value: s?.vigentes, icon: <CheckCircle2 className="h-5 w-5" />, tone: 'text-[var(--color-success)] bg-[rgba(34,197,94,0.12)]' },
+    { key: 'pendentes', label: 'Pendentes', value: s?.pendentes, icon: <Clock className="h-5 w-5" />, tone: 'text-[#B45309] bg-[rgba(245,158,11,0.14)] [[data-theme=dark]_&]:text-[#FBBF24]' },
+    { key: 'inadimplentes', label: 'Inadimplentes', value: s?.inadimplentes, icon: <AlertTriangle className="h-5 w-5" />, tone: 'text-[var(--color-error)] bg-[rgba(239,68,68,0.12)]' },
+    { key: 'transferidos', label: 'Transferidos', value: s?.transferidos, icon: <ArrowLeftRight className="h-5 w-5" />, tone: 'text-[#7C3AED] bg-[rgba(139,92,246,0.14)] [[data-theme=dark]_&]:text-[#C4B5FD]' },
   ];
+  const chips: Chip[] = [
+    { key: 'todos', label: 'Todos', count: s?.total },
+    { key: 'vigentes', label: 'Vigentes', count: s?.vigentes, dot: '#22C55E' },
+    { key: 'pendentes', label: 'Pendentes', count: s?.pendentes, dot: '#F59E0B' },
+    { key: 'inadimplentes', label: 'Inadimplentes', count: s?.inadimplentes, dot: '#EF4444' },
+    { key: 'bloqueados', label: 'Acesso bloqueado', count: s?.bloqueados, dot: '#DC2626' },
+    { key: 'facial_pendente', label: 'Facial pendente', count: s?.facial_pendente, dot: '#F97316' },
+    { key: 'transferidos', label: 'Transferidos', count: s?.transferidos, dot: '#8B5CF6' },
+    { key: 'encerrados', label: 'Encerrados / rescindidos', count: s?.encerrados, dot: '#94A3B8' },
+    { key: 'divergencia', label: 'Divergência Pocket', count: s?.divergencia, dot: '#EAB308' },
+  ];
+  const nf = filterCount(filters);
+  const show = (k: ColKey) => cols.has(k);
+  const from = total ? page * pageSize + 1 : 0;
+  const to = Math.min(total, (page + 1) * pageSize);
+  const empty = !loading && !error && rows?.length === 0;
+  const anyFilter = quick !== 'todos' || !!q || nf > 0;
+  const panelVisible = panelOpen && !!sel;
 
-  const list = (
-    <div className="flex min-h-0 min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap gap-1.5">
-        {chips.map((c) => (
-          <button key={c.key} type="button" onClick={() => setFilter(c.key)}
-            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors ${filter === c.key ? 'border-[var(--accent-primary)] bg-[var(--color-accent-subtle)] text-[var(--color-text-primary)]' : 'border-[var(--color-border-card)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]'}`}>
-            {c.dot && <span className="h-2 w-2 rounded-full" style={{ background: c.dot }} aria-hidden />}{c.label}
-            <span className="opacity-70">{counts[c.key] ?? 0}</span>
-          </button>
-        ))}
-      </div>
-      <label className="relative block">
-        <span className="sr-only">Buscar sócio</span>
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-muted)]" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome, CPF, nº do título ou celular"
-          className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] pl-9 pr-3 text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--accent-primary)] focus:outline-none" />
-      </label>
-      <div className={`${boxCls} min-h-[260px] flex-1 overflow-y-auto`}>
-        {members === null ? <div className="flex items-center gap-2 p-4 text-sm text-[var(--color-text-muted)]"><Loader2 className="h-4 w-4 animate-spin" /> Carregando…</div>
-          : rows.length === 0 ? <div className="p-6 text-center text-sm text-[var(--color-text-muted)]">{members.length === 0 ? 'Nenhum sócio cadastrado ainda. Use “Novo sócio” ou o botão “Criar sócio” num recadastramento conferido.' : 'Nenhum sócio neste filtro.'}</div>
-          : (
-            <ul>
-              {rows.map((m) => (
-                <li key={m.id}>
-                  <button type="button" onClick={() => select(m.id)}
-                    className={`flex w-full items-center gap-3 border-b border-[var(--color-border-soft)] px-3 py-2.5 text-left transition-colors hover:bg-[var(--color-surface-hover)] ${m.id === selId ? 'bg-[var(--color-accent-subtle)]' : ''}`}>
-                    <span className="w-14 shrink-0 truncate text-xs text-[var(--color-text-muted)]">{m.titulo ?? '—'}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-[var(--color-text-primary)]">{m.holder_name}</span>
-                      <span className="block truncate text-xs text-[var(--color-text-muted)]">{fmtCpf(m.holder_cpf)} · {m.plan_id ? planOf.get(m.plan_id)?.name ?? '' : 'sem plano'}</span>
-                    </span>
-                    {late.has(m.id) && <span className="h-2 w-2 shrink-0 rounded-full bg-[#F97316]" title="Parcela vencida" aria-label="Parcela vencida" />}
-                    <StatusBadge status={m.status} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-      </div>
-      <div className="text-xs text-[var(--color-text-muted)]">{rows.length} de {members?.length ?? 0} sócio(s)</div>
-    </div>
-  );
+  const pageNums = (() => {
+    const out: (number | '…')[] = [];
+    const add = (n: number) => { if (!out.includes(n)) out.push(n); };
+    add(0);
+    for (let i = page - 1; i <= page + 1; i += 1) if (i > 0 && i < pages - 1) { if (typeof out[out.length - 1] === 'number' && (out[out.length - 1] as number) < i - 1) out.push('…'); add(i); }
+    if (pages > 1) { if ((out[out.length - 1] as number) < pages - 2) out.push('…'); add(pages - 1); }
+    return out;
+  })();
 
   return (
-    <div className="@container/soc flex h-full min-h-0 flex-col gap-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-xl font-bold text-[var(--color-text-primary)]"><BadgeCheck className="h-5 w-5 text-[var(--accent-primary)]" /> Sócios</h1>
-          <p className="text-sm text-[var(--color-text-secondary)]">Titulares, dependentes, plano e parcelas. Roda em paralelo com o Pocket.</p>
+    <div ref={rootRef} className="@container/soc flex min-h-full flex-col gap-4">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-[var(--color-accent-subtle)] text-[var(--accent-primary)] @min-[520px]/soc:inline-flex"><Users className="h-6 w-6" /></span>
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-[var(--color-text-primary)] @min-[700px]/soc:text-2xl">Sócios</h1>
+            <p className="text-sm text-[var(--color-text-secondary)]">Titulares, dependentes, planos e parcelas em um só lugar · roda em paralelo com o Pocket.</p>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex max-w-full flex-wrap gap-2">
+          {canManage && <Button onClick={() => setForm(true)}><Plus className="h-4 w-4" /> Novo sócio</Button>}
           <Button variant="outline" onClick={() => setPlansOpen(true)}><Layers className="h-4 w-4" /> Planos</Button>
-          {canManage && <Button onClick={() => setForm('new')}><Plus className="h-4 w-4" /> Novo sócio</Button>}
+          {canExport && <Button variant="outline" onClick={() => void doExport(false)} loading={exporting} disabled={!total}><Download className="h-4 w-4" /> Exportar</Button>}
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 gap-4 @min-[1000px]/soc:grid-cols-[minmax(340px,420px)_minmax(0,1fr)]">
-        <div className={`min-h-0 ${sel ? 'hidden @min-[1000px]/soc:flex' : 'flex'} flex-col`}>{list}</div>
-        <div className={`min-h-0 overflow-y-auto ${sel ? 'block' : 'hidden @min-[1000px]/soc:block'}`}>
-          {sel ? (
-            <MemberDetail key={sel.id} member={sel} plan={sel.plan_id ? planOf.get(sel.plan_id) ?? null : null} canManage={canManage} nameOf={nameOf}
-              onBack={() => select(null)} onEdit={() => setForm(sel)} onChanged={(m) => { upsert(m); void load(); }} />
-          ) : (
-            <div className={`${boxCls} flex h-full min-h-[260px] items-center justify-center p-6 text-sm text-[var(--color-text-muted)]`}>Escolha um sócio na lista.</div>
-          )}
-        </div>
+      <div className="flex items-start gap-2 rounded-[var(--radius-control)] border border-[var(--color-border-soft)] bg-[var(--color-surface)] px-3 py-2 text-xs text-[var(--color-text-secondary)]">
+        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" />
+        <span>
+          Pocket: <b className="text-[var(--color-text-primary)]">sem integração homologada</b> — esta lista mostra só o que está no CRM (cadastro manual e recadastramento)
+          {s && s.com_pocket > 0 ? ` e ${s.com_pocket.toLocaleString('pt-BR')} sócio(s) importado(s)` : ''}. Cadastro facial é informado pela equipe até a integração com o relógio.
+        </span>
       </div>
 
-      {form && <MemberFormDialog member={form === 'new' ? null : form} plans={plans} onClose={() => setForm(null)}
-        onSaved={(m) => { setForm(null); upsert(m); select(m.id); }} />}
+      <div className="grid grid-cols-2 gap-3 @min-[760px]/soc:grid-cols-3 @min-[1100px]/soc:grid-cols-5">
+        {kpis.map((k) => (
+          <button key={k.key} type="button" onClick={() => setQuick(k.key)} aria-pressed={quick === k.key}
+            className={`${boxCls} flex min-w-0 items-center gap-3 p-3 text-left transition-colors hover:bg-[var(--color-surface-hover)] ${quick === k.key ? 'ring-2 ring-[var(--accent-primary)]' : ''} ${k.key === 'todos' ? 'col-span-2 @min-[760px]/soc:col-span-1' : ''}`}>
+            <span className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${k.tone}`}>{k.icon}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-xs text-[var(--color-text-secondary)]">{k.label}</span>
+              <span className="flex items-baseline gap-2">
+                <span className="text-xl font-bold tabular-nums text-[var(--color-text-primary)]">{k.value == null ? '—' : k.value.toLocaleString('pt-BR')}</span>
+                {k.key !== 'todos' && <span className="text-xs font-semibold text-[var(--color-text-muted)]">{pct(k.value)}</span>}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+
+      <div className={`grid min-h-0 flex-1 gap-4 ${panelVisible ? '@min-[1280px]/soc:grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
+        <section className={`${boxCls} flex min-w-0 flex-col`}>
+          <div className="flex flex-col gap-3 border-b border-[var(--color-border-soft)] p-3">
+            <ChipsBar chips={chips} value={quick} onChange={(k) => setQuick(k as Quick)} />
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="relative min-w-[200px] flex-1">
+                <span className="sr-only">Buscar sócio</span>
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-muted)]" />
+                <input value={qRaw} onChange={(e) => setQRaw(e.target.value)} placeholder="Nome, CPF, nº do passaporte ou celular" enterKeyHint="search"
+                  className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] pl-9 pr-9 text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--accent-primary)] focus:outline-none" />
+                {qRaw && <button type="button" aria-label="Limpar busca" onClick={() => setQRaw('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"><X className="h-4 w-4" /></button>}
+              </label>
+              <Button variant="outline" onClick={() => setFiltersOpen(true)}>
+                <SlidersHorizontal className="h-4 w-4" /> Filtros{nf ? <span className="ml-1 rounded-full bg-[var(--accent-fill)] px-1.5 text-[11px] text-white">{nf}</span> : null}
+              </Button>
+              <label className="relative">
+                <span className="sr-only">Ordenar</span>
+                <ArrowUpDown className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-muted)]" />
+                <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Ordenar"
+                  className="h-10 max-w-[200px] appearance-none rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] pl-9 pr-3 text-sm text-[var(--color-text-primary)] focus:border-[var(--accent-primary)] focus:outline-none">
+                  {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </label>
+              <div className="relative hidden @min-[900px]/soc:block">
+                <Button variant="outline" onClick={() => setColsOpen((o) => !o)} aria-expanded={colsOpen}><Columns3 className="h-4 w-4" /> Colunas</Button>
+                {colsOpen && (
+                  <>
+                    <div className="fixed inset-0 z-30" onClick={() => setColsOpen(false)} />
+                    <div className="absolute right-0 top-11 z-40 w-56 rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface-raised)] p-2 shadow-xl">
+                      <div className="px-2 pb-1 text-[11px] text-[var(--color-text-muted)]">Titular e ações ficam sempre</div>
+                      {COLS.map((c) => (
+                        <label key={c.key} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]">
+                          <input type="checkbox" checked={cols.has(c.key)} onChange={() => toggleCol(c.key)} /> {c.label}
+                        </label>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+              {sel && !panelOpen && <Button variant="ghost" className="hidden @min-[1280px]/soc:inline-flex" onClick={() => togglePanel(true)}><PanelRightOpen className="h-4 w-4" /> Resumo</Button>}
+            </div>
+            {nf > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-[var(--color-text-muted)]">Filtros:</span>
+                {Object.entries(filters).filter(([, v]) => v).map(([k, v]) => (
+                  <button key={k} type="button" onClick={() => setFilters((f) => ({ ...f, [k]: undefined }))}
+                    className="inline-flex items-center gap-1 rounded-full bg-[var(--color-accent-subtle)] px-2 py-0.5 font-medium text-[var(--accent-primary)]">
+                    {filterLabel(k, String(v), plans)} <X className="h-3 w-3" />
+                  </button>
+                ))}
+                <button type="button" onClick={() => setFilters({})} className="ml-1 font-medium text-[var(--color-text-secondary)] underline">limpar</button>
+              </div>
+            )}
+          </div>
+
+          {checked.size > 0 && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-[var(--color-border-soft)] bg-[var(--color-accent-subtle)] px-3 py-2 text-sm">
+              <b className="text-[var(--color-text-primary)]">{checked.size} selecionado{checked.size > 1 ? 's' : ''}</b>
+              {canExport && <Button size="sm" variant="outline" onClick={() => void doExport(true)} loading={exporting}><Download className="h-3.5 w-3.5" /> Exportar selecionados</Button>}
+              <Button size="sm" variant="ghost" onClick={() => setChecked(new Map())}>Limpar seleção</Button>
+            </div>
+          )}
+
+          <div className="relative min-h-[240px] flex-1">
+            {loading && rows !== null && <div className="absolute inset-x-0 top-0 z-10 h-0.5 animate-pulse bg-[var(--accent-fill)]" aria-hidden />}
+            {rows === null ? (
+              <div className="flex items-center justify-center gap-2 p-10 text-sm text-[var(--color-text-muted)]"><Loader2 className="h-4 w-4 animate-spin" /> Carregando sócios…</div>
+            ) : error ? (
+              <div className="flex flex-col items-center gap-3 p-10 text-center">
+                <AlertTriangle className="h-7 w-7 text-[var(--color-error)]" />
+                <div className="text-sm text-[var(--color-text-primary)]">Não foi possível buscar os sócios.</div>
+                <div className="text-xs text-[var(--color-text-muted)]">{error}</div>
+                <Button variant="outline" onClick={reload}><RefreshCw className="h-4 w-4" /> Tentar de novo</Button>
+              </div>
+            ) : empty ? (
+              <div className="flex flex-col items-center gap-2 p-10 text-center text-sm text-[var(--color-text-muted)]">
+                <Users className="h-7 w-7" />
+                {anyFilter ? (
+                  <>
+                    <span>Nenhum sócio encontrado com esta busca/filtro.</span>
+                    <Button variant="outline" size="sm" onClick={() => { setQRaw(''); setFilters({}); setQuick('todos'); }}>Limpar busca e filtros</Button>
+                  </>
+                ) : (
+                  <span>Nenhum sócio cadastrado ainda. Use “Novo sócio” ou “Criar sócio no CRM” num recadastramento conferido.</span>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* Computador/tablet largo: tabela */}
+                <div className="hidden @min-[900px]/soc:block">
+                  <table className="w-full table-fixed text-sm">
+                    <thead>
+                      <tr className="border-b border-[var(--color-border-soft)] text-left text-xs text-[var(--color-text-muted)]">
+                        <th className="w-10 px-3 py-2.5"><input type="checkbox" aria-label="Selecionar todos da página" checked={allOnPage} onChange={(e) => checkPage(e.target.checked)} /></th>
+                        <th className="px-2 py-2.5 font-medium">Titular</th>
+                        {show('plano') && <th className="w-[13%] px-2 py-2.5 font-medium">Plano</th>}
+                        {show('composicao') && <th className="w-[7%] px-2 py-2.5 font-medium" title="Titular + dependentes cadastrados">Tit./Dep.</th>}
+                        {show('contrato') && <th className="w-[13%] px-2 py-2.5 font-medium">Contrato</th>}
+                        {show('financeiro') && <th className="w-[12%] px-2 py-2.5 font-medium">Financeiro</th>}
+                        {show('aditivo') && <th className="w-[10%] px-2 py-2.5 font-medium">Aditivo</th>}
+                        {show('vencimento') && <th className="w-[9%] px-2 py-2.5 font-medium">Próx. venc.</th>}
+                        {show('acesso') && <th className="w-[12%] px-2 py-2.5 font-medium">Acesso</th>}
+                        {show('cadastro') && <th className="w-[11%] px-2 py-2.5 font-medium">Cadastro</th>}
+                        {show('origem') && <th className="w-[9%] px-2 py-2.5 font-medium">Origem</th>}
+                        <th className="w-12 px-2 py-2.5"><span className="sr-only">Ações</span></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows!.map((r) => (
+                        <tr key={r.id} onClick={() => openRow(r)} aria-selected={r.id === selId}
+                          className={`cursor-pointer border-b border-[var(--color-border-soft)] transition-colors hover:bg-[var(--color-surface-hover)] ${r.id === selId ? 'bg-[var(--color-accent-subtle)]' : ''}`}>
+                          <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Selecionar ${r.holder_name}`} checked={checked.has(r.id)} onChange={(e) => check(r, e.target.checked)} /></td>
+                          <td className="px-2 py-2">
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <Avatar name={r.holder_name} size="sm" />
+                              <div className="min-w-0">
+                                <div className="truncate font-semibold text-[var(--color-text-primary)]" title={r.holder_name}>{r.holder_name}</div>
+                                <div className="truncate text-xs text-[var(--color-text-muted)]">{r.titulo ? `Nº ${r.titulo}` : 'Sem nº'}{r.cpf_masked ? ` · ${r.cpf_masked}` : ''}</div>
+                              </div>
+                              {r.divergence && <span title={`Divergência com o Pocket: ${r.divergence}`} className="h-2 w-2 shrink-0 rounded-full bg-[#EAB308]" />}
+                            </div>
+                          </td>
+                          {show('plano') && <td className="truncate px-2 py-2 text-[var(--color-text-primary)]" title={r.plan_name ?? ''}>{r.plan_name ?? <span className="text-[var(--color-text-muted)]">Sem plano</span>}</td>}
+                          {show('composicao') && <td className="px-2 py-2 tabular-nums text-[var(--color-text-secondary)]">{composition(r)}</td>}
+                          {show('contrato') && <td className="px-2 py-2"><Pill l={CONTRACT[r.contract_status]} /></td>}
+                          {show('financeiro') && <td className="px-2 py-2"><Pill l={FINANCIAL[r.financial_status]} title={r.inst_total ? `${r.inst_paid}/${r.inst_total} pagas${r.inst_late ? ` · ${r.inst_late} vencida(s)` : ''}` : undefined} /></td>}
+                          {show('aditivo') && <td className="px-2 py-2 text-xs text-[var(--color-text-secondary)]">{ADDENDUM[r.addendum_status].label}</td>}
+                          {show('vencimento') && <td className="px-2 py-2 tabular-nums text-[var(--color-text-secondary)]">{r.next_due ? fmtDate(r.next_due) : '—'}</td>}
+                          {show('acesso') && <td className="px-2 py-2"><Pill l={ACCESS[r.access_status]} /></td>}
+                          {show('cadastro') && <td className="px-2 py-2"><Pill l={REGISTRATION[r.registration_status]} /></td>}
+                          {show('origem') && <td className="truncate px-2 py-2 text-xs text-[var(--color-text-secondary)]">{ORIGIN[r.origin]}</td>}
+                          <td className="px-1 py-1 text-right" onClick={(e) => e.stopPropagation()}><RowMenu row={r} onAction={(a) => onAction(r, a)} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Celular/tablet estreito: cartões */}
+                <ul className="flex flex-col gap-2 p-2 @min-[900px]/soc:hidden">
+                  {rows!.map((r) => (
+                    <li key={r.id} className={`rounded-[var(--radius-card)] border p-3 ${r.id === selId ? 'border-[var(--accent-primary)] bg-[var(--color-accent-subtle)]' : 'border-[var(--color-border-soft)]'}`}>
+                      <div className="flex items-start gap-2">
+                        <input type="checkbox" className="mt-1.5" aria-label={`Selecionar ${r.holder_name}`} checked={checked.has(r.id)} onChange={(e) => check(r, e.target.checked)} />
+                        <button type="button" onClick={() => openRow(r)} className="min-w-0 flex-1 text-left">
+                          <div className="break-words text-[15px] font-semibold leading-snug text-[var(--color-text-primary)]">{r.holder_name}</div>
+                          <div className="text-xs text-[var(--color-text-muted)]">{r.titulo ? `Nº ${r.titulo}` : 'Sem nº'} · {r.plan_name ?? 'Sem plano'} · 1 + {r.dep_count} dep.</div>
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            <Pill l={CONTRACT[r.contract_status]} />
+                            <Pill l={FINANCIAL[r.financial_status]} />
+                            <Pill l={ACCESS[r.access_status]} />
+                          </div>
+                          {r.next_due && <div className="mt-1.5 text-xs text-[var(--color-text-secondary)]">Próx. vencimento {fmtDate(r.next_due)}</div>}
+                        </button>
+                        <RowMenu row={r} onAction={(a) => onAction(r, a)} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+
+          {rows !== null && !error && total > 0 && (
+            <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border-soft)] px-3 py-2.5 text-sm text-[var(--color-text-secondary)]">
+              <span>Mostrando {from}–{to} de {total.toLocaleString('pt-BR')} sócio{total === 1 ? '' : 's'}</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-1.5">Por página
+                  <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} className="h-9 rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] px-2 text-sm text-[var(--color-text-primary)]">
+                    {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </label>
+                <nav className="flex items-center gap-1" aria-label="Páginas">
+                  <Button size="icon" variant="ghost" aria-label="Página anterior" disabled={page === 0} onClick={() => setPage((p) => p - 1)}><ChevronLeft /></Button>
+                  {pageNums.map((n, i) => n === '…'
+                    ? <span key={`e${i}`} className="px-1">…</span>
+                    : <button key={n} type="button" onClick={() => setPage(n)} aria-current={n === page ? 'page' : undefined}
+                        className={`hidden h-9 min-w-9 rounded-[var(--radius-control)] px-2 text-sm font-semibold @min-[520px]/soc:inline-block ${n === page ? 'bg-[var(--accent-fill)] text-white' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]'}`}>{n + 1}</button>)}
+                  <span className="px-1 @min-[520px]/soc:hidden">{page + 1}/{pages}</span>
+                  <Button size="icon" variant="ghost" aria-label="Próxima página" disabled={page >= pages - 1} onClick={() => setPage((p) => p + 1)}><ChevronRight /></Button>
+                </nav>
+              </div>
+            </footer>
+          )}
+        </section>
+
+        {panelVisible && (
+          <div className="hidden min-h-0 @min-[1280px]/soc:block">
+            <div className="sticky top-0 max-h-[calc(100dvh-140px)]">
+              <SidePanel row={sel!} onClose={() => togglePanel(false)} onAction={(a) => onAction(sel!, a)} />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {sheetRow && <SidePanel sheet row={rows?.find((r) => r.id === sheetRow.id) ?? sheetRow} onClose={() => setSheetRow(null)} onAction={(a) => onAction(sheetRow, a)} />}
+      {filtersOpen && <FiltersDrawer value={filters} plans={plans} onClose={() => setFiltersOpen(false)} onApply={(f) => { setFilters(f); setFiltersOpen(false); }} />}
+      {noteFor && <NoteDialog row={noteFor} onClose={() => setNoteFor(null)} />}
+      {form && <MemberFormDialog member={null} plans={plans} onClose={() => setForm(false)} onSaved={(m) => { setForm(false); reload(); navigate(`/socios/${m.id}`); }} />}
       {plansOpen && <PlansDialog plans={plans} canManage={canManage} onClose={() => setPlansOpen(false)} onChanged={() => void loadPlans()} />}
     </div>
   );
+}
+
+function filterLabel(k: string, v: string, plans: Plan[]): string {
+  switch (k) {
+    case 'family': return v === 'sem_plano' ? 'Sem plano' : FAMILY[v as keyof typeof FAMILY] ?? v;
+    case 'plan_id': return plans.find((p) => p.id === v)?.name ?? 'Plano';
+    case 'contract': return `Contrato: ${CONTRACT[v as keyof typeof CONTRACT]?.label ?? v}`;
+    case 'financial': return `Financeiro: ${FINANCIAL[v as keyof typeof FINANCIAL]?.label ?? v}`;
+    case 'registration': return `Cadastro: ${REGISTRATION[v as keyof typeof REGISTRATION]?.label ?? v}`;
+    case 'access': return `Acesso: ${ACCESS[v as keyof typeof ACCESS]?.label ?? v}`;
+    case 'addendum': return `Aditivo: ${ADDENDUM[v as keyof typeof ADDENDUM]?.label ?? v}`;
+    case 'origin': return `Origem: ${ORIGIN[v as keyof typeof ORIGIN] ?? v}`;
+    case 'due_from': return `Venc. a partir de ${fmtDate(v)}`;
+    case 'due_to': return `Venc. até ${fmtDate(v)}`;
+    default: return v;
+  }
 }

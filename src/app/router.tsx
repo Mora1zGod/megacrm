@@ -19,6 +19,7 @@ const SelfSignupPage = lazyRetry(() => import('./routes/auth/SelfSignupPage'));
 const RecadastroPage = lazyRetry(() => import('./routes/recadastro/RecadastroPage'));
 const RecadastramentosPage = lazyRetry(() => import('./routes/recadastro/RecadastramentosPage'));
 const SociosPage = lazyRetry(() => import('./routes/socios/SociosPage'));
+const SocioMemberPage = lazyRetry(() => import('./routes/socios/MemberPage'));
 const MonitorPage = lazyRetry(() => import('./routes/monitor/MonitorPage'));
 const DashboardPage = lazyRetry(() => import('./routes/dashboard/DashboardPage'));
 const InboxPage = lazyRetry(() => import('./routes/inbox/InboxPage'));
@@ -256,6 +257,7 @@ export function AppRouter() {
           <Route path="/email" element={<EmailPage />} />
           <Route path="/recadastramentos" element={<RequirePermission perm="recad.view" area="Recadastramento"><RecadastramentosPage /></RequirePermission>} />
           <Route path="/socios" element={<RequirePermission perm="socios.view" area="Sócios"><SociosPage /></RequirePermission>} />
+          <Route path="/socios/:id" element={<RequirePermission perm="socios.view" area="Sócios"><SocioMemberPage /></RequirePermission>} />
           <Route path="/monitoramento" element={<RequirePermission perm="dashboard.view" area="Monitoramento"><MonitorPage /></RequirePermission>} />
           <Route path="/ponto" element={<RequirePermission perm="ponto.view" area="Ponto"><PontoPage /></RequirePermission>} />
           <Route path="/compras" element={<RequirePermission perm="purchases.view" area="Compras"><PurchasesPage /></RequirePermission>} />

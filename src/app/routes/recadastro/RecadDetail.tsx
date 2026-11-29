@@ -71,7 +71,7 @@ export default function RecadDetail({ sub, canManage, centralReady, tick, nameOf
     }
     const r = data as { member_id: string; created: boolean };
     toast.success(r.created ? 'Sócio criado com os dependentes' : 'Este titular já é sócio no CRM', {
-      action: { label: 'Abrir', onClick: () => navigate(`/socios?id=${r.member_id}`) },
+      action: { label: 'Abrir', onClick: () => navigate(`/socios/${r.member_id}`) },
     });
   }
 

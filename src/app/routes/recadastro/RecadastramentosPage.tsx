@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AlertTriangle, CheckCircle2, ClipboardList, Clock, Copy, ExternalLink, IdCard, Link2, Loader2, RefreshCw, Search, Send, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -83,7 +84,9 @@ export default function RecadastramentosPage() {
   }, []);
   useEffect(() => { void loadNotified(); }, [loadNotified]);
   const [q, setQ] = useState('');
-  const [selected, setSelected] = useState<string | null>(null);
+  // ?id=<envio> abre direto (link vindo da tela de Sócios → Documentos).
+  const [params] = useSearchParams();
+  const [selected, setSelected] = useState<string | null>(() => params.get('id'));
   const [tick, setTick] = useState(0);
 
   const nameOf = useCallback((uid: string | null) => {
