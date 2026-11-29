@@ -17,7 +17,7 @@ interface MobileNavProps {
   onClose: () => void;
 }
 
-const GROUP_ORDER: NavItem['group'][] = ['Operação', 'Engajamento', 'Gestão', 'Administração'];
+const GROUP_ORDER: NavItem['group'][] = ['Operação', 'Parque', 'Engajamento', 'Gestão', 'Administração'];
 
 // Menu do celular (< 768 px): marca da organização, busca, áreas por grupo e, no rodapé,
 // quem está logado, troca de organização, tema e sair (no celular o topo só tem os botões do dia a dia).

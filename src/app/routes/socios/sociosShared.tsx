@@ -28,9 +28,11 @@ export interface Plan {
   dependents_rule: DepRule; paying_people_max: number | null; child_free_age: number | null; cedente_name: string | null;
   cedente_cnpj: string | null; start_milestone: Milestone; default_rules: 'bloqueio_acesso' | 'a_validar'; rules_status: 'a_validar' | 'validado';
   summary: string | null; internal_notes: string | null; pocket_instructions: string | null; published_at: string | null;
-  created_at: string; updated_at: string;
+  created_at: string; updated_at: string; sale_channels: SaleChannel[]; site_order: number | null;
 }
-export const PLAN_COLS = 'id, name, family, lote, people_max, price_cents, term_months, is_active, commercial_status, version, root_id, contract_version, term_kind, term_value, has_maintenance, auto_renew, transfer_rule, dependents_rule, paying_people_max, child_free_age, cedente_name, cedente_cnpj, start_milestone, default_rules, rules_status, summary, internal_notes, pocket_instructions, published_at, created_at, updated_at';
+export type SaleChannel = 'site' | 'bilheteria' | 'totem' | 'atendimento';
+export const CHANNEL: Record<SaleChannel, string> = { site: 'Site', bilheteria: 'Bilheteria', totem: 'Totem', atendimento: 'Atendimento / AMAIA' };
+export const PLAN_COLS = 'id, name, family, lote, people_max, price_cents, term_months, is_active, commercial_status, version, root_id, contract_version, term_kind, term_value, has_maintenance, auto_renew, transfer_rule, dependents_rule, paying_people_max, child_free_age, cedente_name, cedente_cnpj, start_milestone, default_rules, rules_status, summary, internal_notes, pocket_instructions, published_at, created_at, updated_at, sale_channels, site_order';
 export interface PlanPrice { id: string; plan_id: string; lote: number | null; people: number | null; price_cents: number; valid_from: string; valid_to: string | null; note: string | null; created_at: string }
 export interface Addendum {
   id: string; plan_id: string; title: string; version_label: string | null; status: AddendumDocStatus; cedente_name: string | null; cedente_cnpj: string | null;

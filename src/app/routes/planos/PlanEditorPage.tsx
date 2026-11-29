@@ -13,9 +13,9 @@ import { usePermission } from '../../providers/PermissionsProvider';
 import { Card, Field, Notice, Select, TabsBar } from '../socios/formParts';
 import { addendumApplicability, firstChargeMonth, fmtMonth, maintenanceCents } from '../socios/socRules';
 import {
-  ADDENDUM_COLS, ADDENDUM_DOC, COMMERCIAL, DEPRULE, FAMILY, MILESTONE, PLAN_COLS, PLAN_DOC_KIND, Pill, TERM, TRI, boxCls, brl, centsInput,
+  ADDENDUM_COLS, ADDENDUM_DOC, CHANNEL, COMMERCIAL, DEPRULE, FAMILY, MILESTONE, PLAN_COLS, PLAN_DOC_KIND, Pill, TERM, TRI, boxCls, brl, centsInput,
   currentOrgId, dbError, fmtCnpj, fmtDate, fmtDateTime, inputCls, labelCls, maskCnpj, onlyDigits, openSocFile, parseBRL, todayAcre, uploadSocFile,
-  type Addendum, type Plan, type PlanPrice, type SocDoc,
+  type Addendum, type Plan, type PlanPrice, type SaleChannel, type SocDoc,
 } from '../socios/sociosShared';
 import { PlanStatusDialog, termText } from './PlanosPage';
 
@@ -27,7 +27,7 @@ interface PlanEvent { id: string; kind: string; meta: Record<string, unknown>; a
 
 const LOCKED_FIELDS: (keyof Plan)[] = ['family', 'term_kind', 'term_value', 'has_maintenance', 'auto_renew', 'transfer_rule', 'dependents_rule',
   'paying_people_max', 'child_free_age', 'cedente_name', 'cedente_cnpj', 'start_milestone', 'contract_version', 'default_rules'];
-const EDIT_FIELDS: (keyof Plan)[] = ['name', ...LOCKED_FIELDS, 'rules_status', 'summary', 'internal_notes', 'pocket_instructions'];
+const EDIT_FIELDS: (keyof Plan)[] = ['name', ...LOCKED_FIELDS, 'rules_status', 'summary', 'internal_notes', 'pocket_instructions', 'sale_channels', 'site_order'];
 const FIELD_LABEL: Record<string, string> = {
   name: 'Nome', family: 'Família', term_kind: 'Tipo de vigência', term_value: 'Duração', has_maintenance: 'Manutenção mensal', auto_renew: 'Renovação automática',
   transfer_rule: 'Transferência', dependents_rule: 'Regra de dependentes', paying_people_max: 'Máx. pessoas pagantes', child_free_age: 'Idade de isenção',
@@ -35,7 +35,7 @@ const FIELD_LABEL: Record<string, string> = {
   default_rules: 'Inadimplência', rules_status: 'Regras', summary: 'Resumo contratual', internal_notes: 'Observações internas', pocket_instructions: 'Instruções para o Pocket',
   commercial_status: 'Estado comercial', holder_cents: 'Manutenção do titular', dependent_cents: 'Valor por dependente', status: 'Situação',
   cleared_clauses: 'Cláusulas liberadas', document_id: 'Documento', phase1_opened_on: 'Abertura da 1ª fase', adjust_pct: 'Reajuste', fixed_months: 'Meses fixos',
-  legal_notes: 'Notas jurídicas', price_cents: 'Valor', valid_to: 'Fim da vigência', approved_at: 'Aprovado em', published_at: 'Publicado em',
+  legal_notes: 'Notas jurídicas', sale_channels: 'Canais de venda', site_order: 'Ordem no site', price_cents: 'Valor', valid_to: 'Fim da vigência', approved_at: 'Aprovado em', published_at: 'Publicado em',
 };
 const fmtVal = (k: string, v: unknown): string => {
   if (v == null || v === '') return '—';
@@ -47,6 +47,7 @@ const fmtVal = (k: string, v: unknown): string => {
   if (k === 'term_kind') return TERM[v as keyof typeof TERM] ?? String(v);
   if (k === 'dependents_rule') return DEPRULE[v as keyof typeof DEPRULE] ?? String(v);
   if (k === 'start_milestone') return MILESTONE[v as keyof typeof MILESTONE] ?? String(v);
+  if (k === 'sale_channels' && Array.isArray(v)) return v.map((c) => CHANNEL[c as SaleChannel] ?? c).join(', ') || 'nenhum';
   if (Array.isArray(v)) return v.join(', ') || '—';
   if (/_at$/.test(k)) return fmtDateTime(String(v));
   return String(v);
@@ -129,7 +130,7 @@ export default function PlanEditorPage() {
 
   const draft = plan?.commercial_status === 'rascunho';
   const lockedRules = !canPlans || !draft;
-  const changed = useMemo(() => (plan ? EDIT_FIELDS.filter((k) => (form[k] ?? null) !== (plan[k] ?? null)) : []), [form, plan]);
+  const changed = useMemo(() => (plan ? EDIT_FIELDS.filter((k) => JSON.stringify(form[k] ?? null) !== JSON.stringify(plan[k] ?? null)) : []), [form, plan]);
   const dirty = changed.length > 0;
   const set = <K extends keyof Plan>(k: K) => (v: Plan[K]) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -221,6 +222,31 @@ export default function PlanEditorPage() {
                 </Field>
                 <Field label="Resumo contratual" className="@min-[700px]/pe:col-span-2"><textarea className={`${inputCls} h-24 py-2`} value={f.summary ?? ''} onChange={(e) => set('summary')(e.target.value || null)} disabled={!canPlans} maxLength={3000} /></Field>
                 <Field label="Observações internas" className="@min-[700px]/pe:col-span-2"><textarea className={`${inputCls} h-20 py-2`} value={f.internal_notes ?? ''} onChange={(e) => set('internal_notes')(e.target.value || null)} disabled={!canPlans} maxLength={3000} /></Field>
+              </div>
+              <div className="mt-4 border-t border-[var(--color-border-soft)] pt-4">
+                <div className="text-sm font-semibold text-[var(--color-text-primary)]">Onde este plano é vendido</div>
+                {plan.commercial_status !== 'ativo' ? (
+                  <p className="mt-1 text-xs text-[var(--color-text-secondary)]">{plan.commercial_status === 'legado'
+                    ? 'Legado: não aparece para venda em canal nenhum, mas continua existindo — os sócios dele mantêm acesso e benefícios.'
+                    : 'Só plano “ativo para venda” aparece em canal de venda. Publique o plano para escolher os canais.'}</p>
+                ) : (
+                  <>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {(Object.keys(CHANNEL) as SaleChannel[]).map((c) => {
+                        const on = (f.sale_channels ?? []).includes(c);
+                        return (
+                          <label key={c} className={`flex cursor-pointer items-center gap-2 rounded-[var(--radius-control)] border px-3 py-2 text-sm ${on ? 'border-[var(--accent-primary)] bg-[var(--color-accent-subtle)] text-[var(--color-text-primary)]' : 'border-[var(--color-border-card)] text-[var(--color-text-secondary)]'}`}>
+                            <input type="checkbox" checked={on} disabled={!canPlans} onChange={(e) => set('sale_channels')(e.target.checked ? [...(f.sale_channels ?? []), c] : (f.sale_channels ?? []).filter((x) => x !== c))} /> {CHANNEL[c]}
+                          </label>
+                        );
+                      })}
+                    </div>
+                    {(f.sale_channels ?? []).includes('site') && (
+                      <Field label="Ordem no site (menor aparece primeiro)" className="mt-3 max-w-[220px]"><input className={inputCls} inputMode="numeric" value={f.site_order ?? ''} disabled={!canPlans} onChange={(e) => set('site_order')(onlyDigits(e.target.value) ? Number(onlyDigits(e.target.value).slice(0, 3)) : null)} /></Field>
+                    )}
+                    <p className="mt-2 text-xs text-[var(--color-text-muted)]">No site só aparece com preço vigente cadastrado na aba Valores.</p>
+                  </>
+                )}
               </div>
             </Card>
           )}

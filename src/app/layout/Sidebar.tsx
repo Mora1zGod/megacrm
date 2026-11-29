@@ -12,7 +12,7 @@ import { useInternalChat } from '@/hooks/useInternalChat';
 import { Avatar } from '@/components/ui/Avatar';
 import { BrandMark } from './BrandMark';
 
-const GROUP_ORDER: NavItem['group'][] = ['Operação', 'Engajamento', 'Gestão', 'Administração'];
+const GROUP_ORDER: NavItem['group'][] = ['Operação', 'Parque', 'Engajamento', 'Gestão', 'Administração'];
 
 export function Sidebar() {
   const { role, isSuperAdmin, displayName, avatarUrl } = useAppUser();

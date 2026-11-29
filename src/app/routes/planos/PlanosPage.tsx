@@ -12,7 +12,7 @@ import { exportExcel } from '@/lib/table-export';
 import { usePermission } from '../../providers/PermissionsProvider';
 import { ChipsBar, type Chip } from '../socios/SociosListParts';
 import {
-  ADDENDUM_DOC, COMMERCIAL, DEPRULE, FAMILY, Pill, TERM, TRI, boxCls, brl, dbError, inputCls, labelCls,
+  ADDENDUM_DOC, CHANNEL, COMMERCIAL, DEPRULE, FAMILY, Pill, TERM, TRI, boxCls, brl, dbError, inputCls, labelCls,
   type AddendumDocStatus, type CommercialStatus, type Plan, type PlanFamily,
 } from '../socios/sociosShared';
 
@@ -23,7 +23,7 @@ export type PlanRow = Plan & {
   addendum: { id: string; status: AddendumDocStatus; title: string } | null;
 };
 
-type Quick = 'todos' | PlanFamily | 'legados' | 'ativos' | 'inativos' | 'rascunhos' | 'arquivados';
+type Quick = 'todos' | PlanFamily | 'legados' | 'ativos' | 'site' | 'inativos' | 'rascunhos' | 'arquivados';
 
 export function termText(p: Pick<Plan, 'term_kind' | 'term_value'>): string {
   if (p.term_kind === 'meses') return p.term_value ? `${p.term_value} meses` : 'Meses (a definir)';
@@ -91,6 +91,7 @@ export default function PlanosPage() {
     { key: 'infinity', label: 'AMAI Infinity', count: rows ? count((r) => r.family === 'infinity' && r.commercial_status !== 'arquivado') : null },
     { key: 'legados', label: 'Vitalício / legados', count: rows ? count((r) => r.commercial_status === 'legado' || r.family === 'vitalicio') : null, dot: '#8B5CF6' },
     { key: 'ativos', label: 'Ativos para venda', count: rows ? count((r) => r.commercial_status === 'ativo') : null, dot: '#22C55E' },
+    { key: 'site', label: 'No site', count: rows ? count((r) => (r.sale_channels ?? []).includes('site')) : null, dot: '#3B82F6' },
     { key: 'inativos', label: 'Inativos', count: rows ? count((r) => r.commercial_status === 'inativo') : null, dot: '#F59E0B' },
     { key: 'rascunhos', label: 'Rascunhos', count: rows ? count((r) => r.commercial_status === 'rascunho') : null, dot: '#94A3B8' },
     { key: 'arquivados', label: 'Arquivados', count: rows ? count((r) => r.commercial_status === 'arquivado') : null },
@@ -102,6 +103,7 @@ export default function PlanosPage() {
         case 'todos': return r.commercial_status !== 'arquivado';
         case 'legados': return r.commercial_status === 'legado' || (r.family === 'vitalicio' && r.commercial_status !== 'arquivado');
         case 'ativos': return r.commercial_status === 'ativo';
+        case 'site': return (r.sale_channels ?? []).includes('site');
         case 'inativos': return r.commercial_status === 'inativo';
         case 'rascunhos': return r.commercial_status === 'rascunho';
         case 'arquivados': return r.commercial_status === 'arquivado';
@@ -231,7 +233,7 @@ export default function PlanosPage() {
                             <span className="w-5 shrink-0 text-center" aria-hidden>{FAM_ICON[r.family]}</span>
                             <div className="min-w-0">
                               <div className="truncate font-semibold text-[var(--color-text-primary)]" title={r.name}>{r.name}</div>
-                              <div className="truncate text-xs text-[var(--color-text-muted)]">{FAMILY[r.family]} · v{r.version}{r.lotes.length ? ` · lote ${r.lotes.join(', ')}` : ''}{r.rules_status === 'a_validar' ? ' · regras a validar' : ''}</div>
+                              <div className="truncate text-xs text-[var(--color-text-muted)]">{FAMILY[r.family]} · v{r.version}{r.lotes.length ? ` · lote ${r.lotes.join(', ')}` : ''}{(r.sale_channels ?? []).length ? ` · vende: ${r.sale_channels.map((c) => CHANNEL[c]).join(', ')}` : r.commercial_status === 'legado' ? ' · não vende (sócios mantêm acesso)' : ''}{r.rules_status === 'a_validar' ? ' · regras a validar' : ''}</div>
                             </div>
                           </div>
                         </td>
@@ -307,6 +309,7 @@ function PlanPanel({ row, wide, canPlans, onClose, onDuplicate, onStatus }: { ro
         {item('Vigência', termText(row))}
         {item('Composição / dependentes', <>{DEPRULE[row.dependents_rule]}{row.paying_people_max ? ` · até ${row.paying_people_max} pagantes` : ''}{row.child_free_age ? ` · isentos abaixo de ${row.child_free_age} anos` : ''}</>)}
         {item('Aquisição vigente', <>{priceText(row)}{row.prices_current ? <span className="text-xs text-[var(--color-text-muted)]"> · {row.prices_current} preço(s) vigente(s)</span> : null}</>)}
+        {item('Onde vende', (row.sale_channels ?? []).length ? row.sale_channels.map((c) => CHANNEL[c]).join(', ') : row.commercial_status === 'legado' ? 'Não vende — sócios mantêm acesso' : 'Nenhum canal')}
         {item('Manutenção mensal', TRI[row.has_maintenance])}
         {item('Renovação automática', TRI[row.auto_renew])}
         {item('Transferência', TRI[row.transfer_rule])}

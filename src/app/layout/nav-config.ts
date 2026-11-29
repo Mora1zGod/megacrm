@@ -27,7 +27,7 @@ export interface NavItem {
   to: string;
   label: string;
   icon: LucideIcon;
-  group: 'Operação' | 'Engajamento' | 'Gestão' | 'Administração';
+  group: 'Operação' | 'Parque' | 'Engajamento' | 'Gestão' | 'Administração';
   // Itens adminOnly só aparecem para role 'admin'. Operadores não veem
   // Credenciais (escrita admin-only — antes a rota existia mas sem link,
   // deixando Configurações/Equipe/Conta inalcançáveis pela UI).
@@ -55,6 +55,10 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/arquivos', label: 'Arquivos', icon: Paperclip, group: 'Operação', perm: 'files.view' },
   { to: '/email', label: 'E-mail', icon: AtSign, group: 'Operação', perm: 'email.view' },
   { to: '/chat', label: 'Chat da equipe', icon: MessagesSquare, group: 'Operação', perm: 'chat.view' },
+  // Parque: operação do parque (sócios, planos/passaportes, recadastramento; depois bilheteria, quiosques, totens, site).
+  { to: '/socios', label: 'Sócios', icon: BadgeCheck, group: 'Parque', perm: 'socios.view' },
+  { to: '/planos', label: 'Planos e passaportes', icon: Layers3, group: 'Parque', perm: 'socios.view' },
+  { to: '/recadastramentos', label: 'Recadastramento', icon: IdCard, group: 'Parque', perm: 'recad.view' },
   { to: '/campaigns', label: 'Campanhas', icon: Megaphone, group: 'Engajamento', perm: 'campaigns.view' },
   { to: '/automations', label: 'Automações', icon: Zap, group: 'Engajamento', perm: 'automations.view' },
   { to: '/ai-agent', label: 'Agente de IA', icon: Bot, group: 'Engajamento', perm: 'settings.ai' },
@@ -62,9 +66,6 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/quadros', label: 'Tarefas e quadros', icon: ClipboardList, group: 'Gestão', anyPerm: ['boards.view', 'tasks.view'] },
   { to: '/financeiro', label: 'Financeiro', icon: Wallet, group: 'Gestão', perm: 'financial.ledger_view' },
   { to: '/compras', label: 'Compras', icon: ShoppingCart, group: 'Gestão', perm: 'purchases.view' },
-  { to: '/recadastramentos', label: 'Recadastramento', icon: IdCard, group: 'Gestão', perm: 'recad.view' },
-  { to: '/socios', label: 'Sócios', icon: BadgeCheck, group: 'Gestão', perm: 'socios.view' },
-  { to: '/planos', label: 'Planos', icon: Layers3, group: 'Gestão', perm: 'socios.view' },
   { to: '/ponto', label: 'Ponto', icon: Fingerprint, group: 'Gestão', perm: 'ponto.view' },
   { to: '/relatorios', label: 'Relatórios', icon: BarChart3, group: 'Gestão', perm: 'reports.view' },
   { to: '/monitoramento', label: 'Monitoramento', icon: Activity, group: 'Administração', perm: 'dashboard.view' },

@@ -1156,6 +1156,10 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - **CPF protegido**: `authenticated` não lê `soc_members.holder_cpf` (privilégio por coluna) — sempre listar colunas (`MEMBER_COLS`/`MEMBER_SELECT`).
   Completo só com `socios.cpf` via `soc_member_cpf` (fica no histórico). Permissões: `socios.view/manage/cpf/export/finance/plans/addendum_approve`.
 - Concorrência: telas gravam com `.eq('updated_at', …)`; sem linha de volta = "outra pessoa alterou".
+- Canais de venda (`20261129160000_planos_canais.sql`): `soc_plans.sale_channels` (site, bilheteria, totem, atendimento) + `site_order`; trigger
+  `_soc_plan_channels` zera os canais de plano que não é "ativo" (legado continua existindo para os sócios, mas não vende em canal nenhum).
+  Vitrine do site: `soc_public_plans(org)` (só ativo + canal site + preço vigente; SEM grant para anon — o site chama pelo servidor).
+- Menu: grupo "Parque" (Sócios, Planos e passaportes, Recadastramento) — onde entram bilheteria, quiosques, totens e site.
 - Telas: lista (`SociosPage` + `SociosListParts`), cadastro (`MemberEditorPage` + `MemberTabs`, `formParts`), planos (`planos/PlanosPage`,
   `planos/PlanEditorPage`). Painéis laterais decidem pela LARGURA DA ÁREA (ResizeObserver/ref), não da janela. Testes: `pw_soc2.js` (lista),
   `pw_full.js` (telas 2–4) e `rules.test.mjs` (regras) no scratchpad; SQL testado em Postgres local com stubs.
