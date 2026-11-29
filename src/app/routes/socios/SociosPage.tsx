@@ -10,8 +10,6 @@ import { Avatar } from '@/components/ui/Avatar';
 import { getSupabase } from '@/lib/supabase';
 import { exportExcel } from '@/lib/table-export';
 import { usePermission } from '../../providers/PermissionsProvider';
-import MemberFormDialog from './MemberFormDialog';
-import PlansDialog from './PlansDialog';
 import { ChipsBar, FiltersDrawer, NoteDialog, RowMenu, SidePanel, filterCount, type Chip, type Filters, type RowAction } from './SociosListParts';
 import {
   ACCESS, ADDENDUM, CONTRACT, FACIAL, FAMILY, FINANCIAL, ORIGIN, REGISTRATION, Pill, boxCls, copyText, dbError, fmtDate, waLink,
@@ -89,8 +87,6 @@ export default function SociosPage() {
     try { if (saved) return new Set(JSON.parse(saved) as ColKey[]); } catch { /* padrão */ }
     return new Set(COLS.filter((c) => c.def).map((c) => c.key));
   });
-  const [form, setForm] = useState(false);
-  const [plansOpen, setPlansOpen] = useState(false);
   const [noteFor, setNoteFor] = useState<MemberRow | null>(null);
   const [exporting, setExporting] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -133,7 +129,7 @@ export default function SociosPage() {
     void getSupabase().rpc('soc_members_summary').then(({ data }) => { if (data) setSummary(data as Summary); });
   }, [tick]);
   const loadPlans = useCallback(async () => {
-    const { data } = await getSupabase().from('soc_plans').select('id, name, family, lote, people_max, price_cents, term_months, is_active').order('family').order('lote', { nullsFirst: true }).order('people_max', { nullsFirst: true });
+    const { data } = await getSupabase().from('soc_plans').select('id, name, family, lote, people_max, price_cents, term_months, is_active, commercial_status').order('family').order('lote', { nullsFirst: true }).order('people_max', { nullsFirst: true });
     setPlans((data ?? []) as Plan[]);
   }, []);
   useEffect(() => { void loadPlans(); }, [loadPlans]);
@@ -263,8 +259,8 @@ export default function SociosPage() {
           </div>
         </div>
         <div className="flex max-w-full flex-wrap gap-2">
-          {canManage && <Button onClick={() => setForm(true)}><Plus className="h-4 w-4" /> Novo sócio</Button>}
-          <Button variant="outline" onClick={() => setPlansOpen(true)}><Layers className="h-4 w-4" /> Planos</Button>
+          {canManage && <Button onClick={() => navigate('/socios/novo')}><Plus className="h-4 w-4" /> Novo sócio</Button>}
+          <Button variant="outline" onClick={() => navigate('/planos')}><Layers className="h-4 w-4" /> Planos</Button>
           {canExport && <Button variant="outline" onClick={() => void doExport(false)} loading={exporting} disabled={!total}><Download className="h-4 w-4" /> Exportar</Button>}
         </div>
       </header>
@@ -491,8 +487,6 @@ export default function SociosPage() {
       {sheetRow && <SidePanel sheet row={rows?.find((r) => r.id === sheetRow.id) ?? sheetRow} onClose={() => setSheetRow(null)} onAction={(a) => onAction(sheetRow, a)} />}
       {filtersOpen && <FiltersDrawer value={filters} plans={plans} onClose={() => setFiltersOpen(false)} onApply={(f) => { setFilters(f); setFiltersOpen(false); }} />}
       {noteFor && <NoteDialog row={noteFor} onClose={() => setNoteFor(null)} />}
-      {form && <MemberFormDialog member={null} plans={plans} onClose={() => setForm(false)} onSaved={(m) => { setForm(false); reload(); navigate(`/socios/${m.id}`); }} />}
-      {plansOpen && <PlansDialog plans={plans} canManage={canManage} onClose={() => setPlansOpen(false)} onChanged={() => void loadPlans()} />}
     </div>
   );
 }

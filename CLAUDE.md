@@ -1133,27 +1133,29 @@ Regras:
 - Migrações: rodar no banco da VPS com `psql -U supabase_admin` + `set role postgres` (donos = postgres, como na nuvem).
 - Vercel: `SUPABASE_URL` / `SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` apontam para a VPS (o build usa `SUPABASE_*`, não `VITE_*`).
 
-## Sócios (29/11/2026) — `20261129100000_socios.sql` + `20261129120000_socios_lista.sql`, rotas `/socios` e `/socios/:id`
-- Cadastro próprio de associados (roda em paralelo com o Pocket; regras no PROMPT MESTRE do módulo): `soc_plans`, `soc_members`,
-  `soc_dependents`, `soc_installments` (aberta/paga/cancelada; "vencida" = aberta com vencimento < hoje no Acre), `soc_events` (histórico só
-  pelos triggers `_soc_log`, uma linha por mudança com de/para; a tela só lê).
-- **Situações separadas, nunca um enum só**: `contract_status` (rascunho, aguardando_documentos, aguardando_aceite, vigente, encerrado,
-  rescindido, transferido), `registration_status` (pendente_analise, conferido, documentos_faltantes), `facial_status` (informado pela equipe
-  até a integração Control iD), `addendum_status`, `has_agreement` (acordo). Financeiro e acesso são CALCULADOS (`_soc_rows`): financeiro =
-  acordo > inadimplente (parcela vencida) > em_dia > sem_lancamentos; acesso = bloqueado (contrato ≠ vigente ou inadimplente) > facial_pendente > apto.
-  A coluna antiga `status` virou `pocket_status` (espelho do Pocket, só por importação/integração; NULL = sem dado do Pocket). Divergência
-  Pocket × CRM vem calculada na lista. `origin` (crm, recadastro, importacao, pocket), `external_ref`, `last_sync_at`: a tela não muda (trigger).
-- **CPF protegido**: `authenticated` NÃO tem SELECT em `soc_members.holder_cpf` (privilégio por coluna) — toda leitura tem de listar colunas
-  (`MEMBER_COLS`), nunca `select('*')`. Lista mostra mascarado (`•••.123.456-••`); completo só com `socios.cpf` via `soc_member_cpf(id)` (grava
-  `cpf_visualizado` no histórico). Editar: o campo CPF só corrige (vazio = mantém).
-- Lista: `soc_members_page(p jsonb)` (filtros q/family/plan_id/contract/registration/financial/access/origin/addendum/due_from/due_to/quick,
-  sort nome|nome_desc|vencimento|recentes|contrato, limit ≤ 200/offset) e `soc_members_summary()` — SECURITY DEFINER com o mesmo predicado
-  do RLS. `soc_add_note(id, texto)` = observação (só inclusão). Permissões: `socios.view`, `socios.manage`, `socios.cpf`, `socios.export`.
-- `soc_from_recad(envio)`: recadastramento Conferido/Lançado → sócio com cadastro "conferido", contrato "aguardando_documentos" (NUNCA vigente
-  sozinho), origem recadastro, dependentes copiados. Já existe → devolve o existente.
-- Tela 1 (`SociosPage` + `SociosListParts`): indicadores, chips numa linha com "Mais", busca, filtros em gaveta, colunas (localStorage
-  `megacrm_socios_cols`), tabela ≥ 900 px da área / cartões abaixo, paginação no servidor, seleção + exportar (CPF mascarado), menu da linha,
-  painel do selecionado (ao lado com área ≥ 1280 px; gaveta à direita / folha de baixo abaixo disso). `/socios?id=` redireciona para `/socios/:id`.
-  Ficha provisória `/socios/:id` (`MemberPage` → `MemberDetail`, `?aba=dependentes|parcelas|historico`) até a tela 3. Contrato → encerrado/
-  rescindido/transferido pede confirmação com impacto. Teste: `pw_soc2.js` (Supabase simulado, dados fictícios).
-- Planos semeados (PRIME 1º lote) ainda sem tabela de preço versionada — tela 2 (Planos) resolve.
+## Sócios e Planos (29/11/2026) — `20261129100000_socios.sql` + `20261129120000_socios_lista.sql` + `20261129140000_socios_completo.sql`
+Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/planos` (catálogo) e `/planos/:id` (editor + aditivo). Regras no PROMPT MESTRE do módulo.
+- Tabelas: `soc_plans` (versionado: `version`/`root_id`, estado comercial rascunho|ativo|inativo|legado|arquivado, regras ESTRUTURADAS — vigência,
+  manutenção, renovação, transferência, regra de dependentes, `paying_people_max`, `child_free_age`, cedente/CNPJ, marco de início; desconhecido =
+  'a_validar', nunca inventado), `soc_plan_prices` (lote × pessoas × vigência; preço de plano publicado não se altera — encerra `valid_to` e inclui
+  outro), `soc_plan_documents` / `soc_member_documents` (bucket privado `whatsapp-hub-socios/<org>/<planos|socios>/<id>/…`, SHA-256, exclusão
+  lógica), `soc_addenda` (minuta_revisao → aprovado_juridico → publicado_aceite | revogado; cláusulas pendentes liberadas uma a uma),
+  `soc_addendum_acceptances` (aceite individual com forma, data, evidência, versão/hash, dependentes validados), `soc_plan_events` e `soc_events`
+  (histórico com antes/depois e motivo — GUC `whatsapp_hub.soc_reason`), `soc_members`, `soc_dependents` (status ativo|retirado com motivo, `doc_status`;
+  sem DELETE), `soc_installments` (aquisição; escrita exige `socios.finance`).
+- **Situações separadas**: `contract_status`, `registration_status`, `facial_status` (informado pela equipe; sem integração Control iD), `addendum_status`,
+  `has_agreement`; financeiro e acesso CALCULADOS (`_soc_rows`); `pocket_status` = espelho do Pocket (só importação). Contrato, plano e aditivo do sócio
+  só mudam por função com motivo (`soc_member_set_contract`, `soc_member_change_plan`, `soc_member_addendum`) — os guards usam a GUC `whatsapp_hub.soc_rpc`.
+  Transferido só se `transfer_rule='sim'`. Sócio novo nasce rascunho/aguardando. Limite de pagantes no banco (`_soc_dep_rules`; sem data = pagante).
+- Planos: plano novo pela tela nasce rascunho; `soc_plan_set_status` publica só com regras validadas, cedente, nada "a validar" em vigência/
+  manutenção/transferência e preço vigente; regra de plano publicado não muda (`soc_plan_duplicate` cria versão nova). `rules_status='validado'` e
+  aprovação/publicação/revogação de aditivo exigem `socios.addendum_approve` (ninguém tem por padrão, só admin). Publicar aditivo põe os sócios da
+  família em "disponível"; nenhuma cobrança de manutenção é gerada (só simulação em `socRules.ts`: titular + dependente × validados; exigível no mês
+  seguinte à abertura real da 1ª fase `phase1_opened_on`; sem retroatividade). Seeds: PRIME ANUAL (ativo, preços do 1º lote migrados "conferir com a
+  diretoria"), AMAI 10/Infinity/Vitalício legados, aditivo Infinity como MINUTA (3.5, 6.1, 7.1 pendentes).
+- **CPF protegido**: `authenticated` não lê `soc_members.holder_cpf` (privilégio por coluna) — sempre listar colunas (`MEMBER_COLS`/`MEMBER_SELECT`).
+  Completo só com `socios.cpf` via `soc_member_cpf` (fica no histórico). Permissões: `socios.view/manage/cpf/export/finance/plans/addendum_approve`.
+- Concorrência: telas gravam com `.eq('updated_at', …)`; sem linha de volta = "outra pessoa alterou".
+- Telas: lista (`SociosPage` + `SociosListParts`), cadastro (`MemberEditorPage` + `MemberTabs`, `formParts`), planos (`planos/PlanosPage`,
+  `planos/PlanEditorPage`). Painéis laterais decidem pela LARGURA DA ÁREA (ResizeObserver/ref), não da janela. Testes: `pw_soc2.js` (lista),
+  `pw_full.js` (telas 2–4) e `rules.test.mjs` (regras) no scratchpad; SQL testado em Postgres local com stubs.

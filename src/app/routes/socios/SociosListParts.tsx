@@ -136,7 +136,7 @@ export function FiltersDrawer({ value, plans, onApply, onClose }: { value: Filte
           <label className={labelCls}>Plano / lote
             <select className={inputCls} value={f.plan_id ?? ''} onChange={set('plan_id')}>
               <option value="">Todos</option>
-              {plansOf.map((p) => <option key={p.id} value={p.id}>{p.name}{p.is_active ? '' : ' (inativo)'}</option>)}
+              {plansOf.map((p) => <option key={p.id} value={p.id}>{p.name}{p.commercial_status && p.commercial_status !== 'ativo' ? ` (${p.commercial_status})` : ''}</option>)}
             </select>
           </label>
           {sel('contract', 'Contrato', Object.entries(CONTRACT).map(([k, v]) => [k, v.label]))}
