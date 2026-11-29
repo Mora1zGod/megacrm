@@ -1132,3 +1132,17 @@ Regras:
   `docker restart amai-crm-functions`. `supabase functions deploy` NÃO vale mais para produção.
 - Migrações: rodar no banco da VPS com `psql -U supabase_admin` + `set role postgres` (donos = postgres, como na nuvem).
 - Vercel: `SUPABASE_URL` / `SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` apontam para a VPS (o build usa `SUPABASE_*`, não `VITE_*`).
+
+## Sócios (29/11/2026) — `20261129100000_socios.sql`, rota `/socios`
+- Cadastro próprio de associados (para sair do Pocket; roda em paralelo): `soc_plans` (AMAI 10, Infinity, PRIME por lote — preço em
+  centavos, vigência), `soc_members` (CPF único por org, nº do título único por org, situação = as do Pocket: pendente, ativo,
+  inadimplente, inativo, transferido, rescindido), `soc_dependents`, `soc_installments` (aberta/paga/cancelada; "vencida" é calculada:
+  aberta com vencimento < hoje no Acre), `soc_events` (histórico só pelos triggers `_soc_log`; a tela só lê).
+- Permissões `socios.view` / `socios.manage` (perfis com recad.view/manage ganharam na migração). Nada se apaga: sócio muda de
+  situação, parcela é cancelada, plano é desativado; só dependente sai (fica no histórico). Filhas herdam a org do titular (`_soc_child_bi`).
+- `soc_from_recad(envio)`: recadastramento Conferido/Lançado → sócio ativo com titular, título (= nº do passaporte), plano da família
+  (amai10/infinity) e dependentes. Já existe sócio do envio ou do CPF → devolve o existente (`created:false`). Botão "Criar sócio no CRM"
+  no detalhe do recadastro.
+- Tela: lista (filtros por situação + "Parcela vencida", busca por nome/CPF/título/celular) e ficha (mudar situação, dependentes,
+  "Gerar parcelas" com atalho "Boleto: entrada 25% + 10x" pelo preço do plano, marcar paga/cancelar/reabrir, histórico).
+  Teste: `pw_soc.js` (Supabase simulado).

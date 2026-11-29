@@ -18,6 +18,7 @@ import {
   Fingerprint,
   IdCard,
   Activity,
+  BadgeCheck,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -61,6 +62,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/financeiro', label: 'Financeiro', icon: Wallet, group: 'Gestão', perm: 'financial.ledger_view' },
   { to: '/compras', label: 'Compras', icon: ShoppingCart, group: 'Gestão', perm: 'purchases.view' },
   { to: '/recadastramentos', label: 'Recadastramento', icon: IdCard, group: 'Gestão', perm: 'recad.view' },
+  { to: '/socios', label: 'Sócios', icon: BadgeCheck, group: 'Gestão', perm: 'socios.view' },
   { to: '/ponto', label: 'Ponto', icon: Fingerprint, group: 'Gestão', perm: 'ponto.view' },
   { to: '/relatorios', label: 'Relatórios', icon: BarChart3, group: 'Gestão', perm: 'reports.view' },
   { to: '/monitoramento', label: 'Monitoramento', icon: Activity, group: 'Administração', perm: 'dashboard.view' },

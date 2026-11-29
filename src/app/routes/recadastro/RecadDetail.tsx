@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { zip } from 'fflate';
 import {
-  AlertTriangle, ArrowLeft, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, ExternalLink, FileText, History,
+  AlertTriangle, ArrowLeft, BadgeCheck, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, ExternalLink, FileText, History,
   Download, Layers, LayoutGrid, Loader2, Lock, MessageCircle, Paperclip, Pencil, Plus, UserRound, Zap, RotateCcw, Trash2, Users, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { getSupabase } from '@/lib/supabase';
+import { usePermission } from '../../providers/PermissionsProvider';
 import { formatPhoneDisplay } from '@/lib/phone';
 import {
   BUCKET, CopyField, PLAN, REL, uploadTeamFile, STATUS, SUB_COLS, StatusChip, buildWhatsMessage, copy, eventText, fmtCpf, fmtDate, fmtDateTime,
@@ -56,6 +57,23 @@ export default function RecadDetail({ sub, canManage, centralReady, tick, nameOf
   const [recent, setRecent] = useState<EventRow[]>([]);
   const [editSub, setEditSub] = useState(false);
   const [editPerson, setEditPerson] = useState<PersonRow | 'new' | null>(null);
+  const canSocios = usePermission().can('socios.manage');
+  const navigate = useNavigate();
+
+  // Recadastramento conferido → sócio no cadastro próprio (titular + dependentes), sem redigitar.
+  async function toSocio() {
+    setSaving(true);
+    const { data, error } = await getSupabase().rpc('soc_from_recad', { p_submission: sub.id });
+    setSaving(false);
+    if (error) {
+      toast.error('Não foi possível criar o sócio', { description: /soc_from_recad|schema cache/i.test(error.message) ? 'O módulo Sócios ainda não foi instalado no banco.' : error.message });
+      return;
+    }
+    const r = data as { member_id: string; created: boolean };
+    toast.success(r.created ? 'Sócio criado com os dependentes' : 'Este titular já é sócio no CRM', {
+      action: { label: 'Abrir', onClick: () => navigate(`/socios?id=${r.member_id}`) },
+    });
+  }
 
   // pessoas + arquivos (links assinados de 1 h)
   useEffect(() => {
@@ -436,6 +454,11 @@ export default function RecadDetail({ sub, canManage, centralReady, tick, nameOf
             {canManage && sub.status === 'conferido' && (
               <Button className="h-10 w-full" disabled={saving} data-pocket-action="marcar-lancado" onClick={() => void saveSub({ status: 'lancado' }, 'Marcado como lançado no Pocket')}>
                 <Check className="h-4 w-4" /> Marcar como lançado no Pocket
+              </Button>
+            )}
+            {canSocios && (sub.status === 'conferido' || sub.status === 'lancado') && (
+              <Button className="h-10 w-full" variant="outline" disabled={saving} onClick={() => void toSocio()}>
+                <BadgeCheck className="h-4 w-4" /> Criar sócio no CRM
               </Button>
             )}
             <Button size="sm" variant="ghost" className="w-full" onClick={() => void copy(allText, 'Dados copiados')}><Copy className="h-3.5 w-3.5" /> Copiar tudo (para o Pocket)</Button>
