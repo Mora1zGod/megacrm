@@ -404,7 +404,7 @@ function ExistingMember({ id }: { id: string }) {
           {tab === 'dependentes' && <DependentsTab ctx={ctx} />}
           {tab === 'contrato' && <ContractTab ctx={ctx} onChanged={(m) => { setMember(m); void load(); }} />}
           {tab === 'parcelas' && <InstallmentsTab ctx={ctx} addendum={addendum} onChanged={(m) => { setMember(m); void load(); }} />}
-          {tab === 'documentos' && <DocumentsTab ctx={ctx} />}
+          {tab === 'documentos' && <DocumentsTab ctx={ctx} addendum={addendum} />}
           {tab === 'aditivos' && <AddendumTab ctx={ctx} addendum={addendum} />}
           {tab === 'facial' && <FacialTab ctx={ctx} onChanged={(m) => { setMember(m); void load(); }} />}
           {tab === 'historico' && <HistoryTab ctx={ctx} />}

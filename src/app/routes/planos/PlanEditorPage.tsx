@@ -11,6 +11,7 @@ import { getSupabase } from '@/lib/supabase';
 import { useOperators, operatorLabel } from '@/hooks/useOperators';
 import { usePermission } from '../../providers/PermissionsProvider';
 import { Card, Field, Notice, Select, TabsBar } from '../socios/formParts';
+import { TemplateEditor } from '../socios/docTemplates';
 import { addendumApplicability, firstChargeMonth, fmtMonth, maintenanceCents } from '../socios/socRules';
 import {
   ADDENDUM_COLS, ADDENDUM_DOC, CHANNEL, COMMERCIAL, DEPRULE, FAMILY, MILESTONE, PLAN_COLS, PLAN_DOC_KIND, Pill, TERM, TRI, boxCls, brl, centsInput,
@@ -288,6 +289,10 @@ export default function PlanEditorPage() {
               <p className="mt-3 text-xs text-[var(--color-text-muted)]">Vigência atual: <b className="text-[var(--color-text-primary)]">{termText(f)}</b>. Contratos já assinados guardam a versão e o preço deles; publicar versão nova não muda contrato antigo.</p>
             </Card>
           )}
+          {tab === 'contrato' && (
+            <TemplateEditor planId={plan.id} kind="contrato" canEdit={canPlans} canPublish={canPlans} nameOf={nameOf}
+              defaultTitle={`INSTRUMENTO PARTICULAR DE CESSÃO DE DIREITO DE USO — ${plan.name}`} />
+          )}
 
           {tab === 'cobranca' && (
             <Card title="Cobrança" icon={<Receipt className="h-4 w-4" />}>
@@ -301,6 +306,10 @@ export default function PlanEditorPage() {
           {tab === 'aditivo' && (
             <AddendaCard plan={plan} addenda={addenda} docs={docs.filter((d) => !d.deleted_at && d.kind === 'aditivo')} canPlans={canPlans} canApprove={canApprove} accepted={counts.accepted} onChanged={() => void load()} />
           )}
+          {tab === 'aditivo' && addenda.filter((a) => a.status !== 'revogado').map((a) => (
+            <TemplateEditor key={a.id} planId={plan.id} kind="aditivo" addendumId={a.id} canEdit={canPlans || canApprove} canPublish={canApprove} nameOf={nameOf}
+              defaultTitle={`TERMO DE ADITAMENTO — ${a.title}`} />
+          ))}
 
           {tab === 'documentos' && <PlanDocsCard plan={plan} docs={docs} canPlans={canPlans} nameOf={nameOf} onChanged={() => void load()} />}
 

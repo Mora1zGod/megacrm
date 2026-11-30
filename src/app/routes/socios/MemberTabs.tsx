@@ -1,4 +1,5 @@
 // Abas do cadastro do sócio (tela 3): Dependentes, Contrato, Parcelas, Documentos, Aceites/Aditivos, Acesso facial, Histórico.
+import { MemberDocsGenerator } from './docTemplates';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -455,7 +456,7 @@ function GenerateDialog({ member, existing, onClose, onDone }: { member: Member;
 }
 
 // ------------------------------------------------------------------------------------------------ documentos
-export function DocumentsTab({ ctx }: { ctx: Ctx }) {
+export function DocumentsTab({ ctx, addendum }: { ctx: Ctx; addendum?: Addendum | null }) {
   const { member, deps, canManage, nameOf } = ctx;
   const [docs, setDocs] = useState<SocDoc[] | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -499,6 +500,7 @@ export function DocumentsTab({ ctx }: { ctx: Ctx }) {
   const live = (docs ?? []).filter((d) => !d.deleted_at);
   return (
     <Card title="Documentos" icon={<FileText className="h-4 w-4" />}>
+      <MemberDocsGenerator member={member} plan={ctx.plan} deps={deps} addendum={addendum ?? null} canCpf={ctx.canCpf} />
       {member.recad_submission_id && <div className="mb-3"><Notice>Fotos e documentos enviados no recadastramento: <Link className="font-semibold text-[var(--accent-primary)] underline" to={`/recadastramentos?id=${member.recad_submission_id}`}>abrir na Central de Recadastramento</Link>.</Notice></div>}
       {docs === null ? <div className="text-sm text-[var(--color-text-muted)]">Carregando…</div> : live.length === 0 ? <div className="text-sm text-[var(--color-text-muted)]">Nenhum documento anexado aqui.</div> : (
         <ul className="flex flex-col gap-2">
