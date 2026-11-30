@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, Archive, Box, CheckCircle2, Copy, Crown, Download, FileText, Layers, Loader2, Pencil, Plus, RefreshCw, Search,
+  AlertTriangle, Archive, Box, CheckCircle2, Copy, Crown, Download, FileText, Layers, Loader2, Pencil, RefreshCw, Search,
   ShieldCheck, Users, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import { getSupabase } from '@/lib/supabase';
 import { exportExcel } from '@/lib/table-export';
 import { usePermission } from '../../providers/PermissionsProvider';
 import { ChipsBar, type Chip } from '../socios/SociosListParts';
+import { ActionBar, AdvancedFilter, type BarAction, RowButtons, StatusDot, StatusLegend, advMatch, type AdvField, type AdvValue } from '../socios/ActionBar';
 import {
   ADDENDUM_DOC, CHANNEL, COMMERCIAL, DEPRULE, FAMILY, Pill, TERM, TRI, boxCls, brl, dbError, inputCls, labelCls,
   type AddendumDocStatus, type CommercialStatus, type Plan, type PlanFamily,
@@ -41,6 +42,29 @@ export function peopleText(r: Pick<PlanRow, 'people_range' | 'paying_people_max'
 }
 
 const FAM_ICON: Record<PlanFamily, string> = { prime: '👑', amai10: '💧', infinity: '∞', vitalicio: '✦', outro: '•' };
+// cor da bolinha de situação (legenda no topo da lista, como no Pocket)
+const STATUS_DOT: Record<CommercialStatus, string> = { ativo: '#2E7D32', legado: '#7C3AED', inativo: '#F59E0B', rascunho: '#94A3B8', arquivado: '#475569' };
+const ADV_FIELDS: AdvField[] = [
+  { key: 'name', label: 'Plano', kind: 'text' },
+  { key: 'family', label: 'Família', kind: 'select', options: Object.entries(FAMILY) },
+  { key: 'status', label: 'Situação', kind: 'select', options: Object.entries(COMMERCIAL).map(([k, v]) => [k, v.label]) },
+  { key: 'lote', label: 'Lote', kind: 'number', conds: ['igual'] },
+  { key: 'price', label: 'R$ aquisição (a partir de)', kind: 'number' },
+  { key: 'members', label: 'Nº de sócios', kind: 'number' },
+  { key: 'channel', label: 'Vende em', kind: 'select', options: Object.entries(CHANNEL), conds: ['igual'] },
+];
+function advPlan(r: PlanRow, v: AdvValue): boolean {
+  switch (v.field) {
+    case 'name': return advMatch(v, r.name, 'text');
+    case 'family': return advMatch(v, r.family, 'select');
+    case 'status': return advMatch(v, r.commercial_status, 'select');
+    case 'lote': return r.lotes.some((l) => advMatch(v, l, 'number'));
+    case 'price': return r.price_min != null && advMatch(v, r.price_min / 100, 'number');
+    case 'members': return advMatch(v, r.members, 'number');
+    case 'channel': return (r.sale_channels ?? []).includes(v.value as never);
+    default: return true;
+  }
+}
 
 export default function PlanosPage() {
   const perms = usePermission();
@@ -56,6 +80,9 @@ export default function PlanosPage() {
   const [selId, setSelId] = useState<string | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [confirm, setConfirm] = useState<{ plan: PlanRow; to: CommercialStatus } | null>(null);
+  const [adv, setAdv] = useState<AdvValue | null>(null);
+  const [markId, setMarkId] = useState<string | null>(null);
+  const [pageSize, setPageSize] = useState(100);
   // largura real da área (o painel ao lado só cabe com ≥ 1200 px; abaixo vira gaveta)
   const rootRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -111,11 +138,26 @@ export default function PlanosPage() {
       }
     });
     if (q.trim()) list = list.filter((r) => n(`${r.name} ${FAMILY[r.family]} ${r.contract_version ?? ''}`).includes(n(q.trim())));
+    if (adv) list = list.filter((r) => advPlan(r, adv));
     return [...list].sort((a, b) => sort === 'nome' ? a.name.localeCompare(b.name)
       : sort === 'socios' ? b.members - a.members || a.name.localeCompare(b.name)
       : a.family.localeCompare(b.family) || a.name.localeCompare(b.name));
-  }, [all, quick, q, sort]);
+  }, [all, quick, q, sort, adv]);
   const sel = all.find((r) => r.id === selId) ?? null;
+  const marked = all.find((r) => r.id === markId) ?? sel;
+  const shown = filtered.slice(0, pageSize);
+  const need = !canPlans ? 'Sem permissão para mudar planos' : !marked ? 'Marque um plano na lista' : false;
+  const dis = (x: unknown): string | false => (typeof x === 'string' ? x : false);
+  const barActions: BarAction[] = [
+    { key: 'ativar', label: 'Ativar plano (publicar)', icon: <ShieldCheck className="h-4 w-4" />, onClick: () => marked && setConfirm({ plan: marked, to: 'ativo' }),
+      disabled: dis(need || (marked!.commercial_status === 'ativo' ? 'Já está ativo' : marked!.commercial_status === 'arquivado' ? 'Plano arquivado' : false)) },
+    { key: 'inativar', label: 'Inativar plano (tirar de venda)', icon: <X className="h-4 w-4" />, onClick: () => marked && setConfirm({ plan: marked, to: 'inativo' }),
+      disabled: dis(need || (marked!.commercial_status !== 'ativo' ? 'Só plano ativo sai de venda' : false)) },
+    { key: 'legado', label: 'Marcar como legado', icon: <Box className="h-4 w-4" />, onClick: () => marked && setConfirm({ plan: marked, to: 'legado' }),
+      disabled: dis(need || (marked!.commercial_status === 'legado' || marked!.commercial_status === 'arquivado' ? 'Não se aplica' : false)) },
+    { key: 'duplicar', label: 'Duplicar versão', icon: <Copy className="h-4 w-4" />, onClick: () => marked && void duplicate(marked), disabled: dis(need) },
+    ...(canExport ? [{ key: 'exportar', label: 'Exportar lista (Excel)', icon: <Download className="h-4 w-4" />, onClick: () => void doExport(), disabled: filtered.length ? false as const : 'Nada para exportar' }] : []),
+  ];
 
   const kpis = [
     { label: 'Produtos cadastrados', value: rows ? count((r) => r.commercial_status !== 'arquivado') : null, icon: <Layers className="h-5 w-5" />, tone: 'text-[var(--accent-primary)] bg-[var(--color-accent-subtle)]' },
@@ -161,11 +203,16 @@ export default function PlanosPage() {
           </div>
         </div>
         <div className="flex max-w-full flex-wrap gap-2">
-          {canPlans && <Button onClick={() => setNewOpen(true)}><Plus className="h-4 w-4" /> Novo plano</Button>}
-          {canExport && <Button variant="outline" onClick={() => void doExport()} disabled={!filtered.length}><Download className="h-4 w-4" /> Exportar</Button>}
           <Link to="/socios" className="inline-flex h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--color-border-card)] px-3 text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]"><Users className="h-4 w-4" /> Sócios</Link>
         </div>
       </header>
+
+      <ActionBar actions={barActions}
+        onNew={canPlans ? () => setNewOpen(true) : undefined} newLabel="Novo"
+        onEdit={() => marked && navigate(`/planos/${marked.id}`)} editDisabled={marked ? false : 'Marque um plano na lista'}
+        onDelete={canPlans ? () => marked && setConfirm({ plan: marked, to: 'arquivado' }) : undefined} deleteLabel="Arquivar"
+        deleteDisabled={!marked ? 'Marque um plano na lista' : marked.commercial_status === 'arquivado' ? 'Já está arquivado' : false}
+        right={<AdvancedFilter fields={ADV_FIELDS} active={adv} onApply={setAdv} onClear={() => setAdv(null)} />} />
 
       <div className="grid grid-cols-2 gap-3 @min-[760px]/pl:grid-cols-3 @min-[1100px]/pl:grid-cols-5">
         {kpis.map((k, i) => (
@@ -180,8 +227,16 @@ export default function PlanosPage() {
       <div className={`grid min-h-0 flex-1 gap-4 ${sel && wide ? 'grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
         <section className={`${boxCls} flex min-w-0 flex-col`}>
           <div className="flex flex-col gap-3 border-b border-[var(--color-border-soft)] p-3">
+            <StatusLegend items={(['ativo', 'legado', 'inativo', 'rascunho', 'arquivado'] as CommercialStatus[]).map((k) => ({ label: COMMERCIAL[k].label, color: STATUS_DOT[k] }))} />
             <ChipsBar chips={chips} value={quick} onChange={(k) => setQuick(k as Quick)} />
+            {adv && <p className="text-xs font-medium text-[var(--accent-primary)]">Filtro avançado ligado: {ADV_FIELDS.find((f) => f.key === adv.field)?.label} · {adv.value}</p>}
             <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 text-sm text-[var(--color-text-secondary)]">Exibir
+                <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} aria-label="Quantos exibir"
+                  className="h-10 rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] px-2 text-sm text-[var(--color-text-primary)]">
+                  {[25, 50, 100, 500].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
               <label className="relative min-w-[200px] flex-1">
                 <span className="sr-only">Buscar plano</span>
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-muted)]" />
@@ -212,22 +267,27 @@ export default function PlanosPage() {
                 <table className="w-full table-fixed text-sm">
                   <thead>
                     <tr className="border-b border-[var(--color-border-soft)] text-left text-xs text-[var(--color-text-muted)]">
+                      <th className="w-[70px] px-1.5 py-2.5"><span className="sr-only">Editar / ver</span></th>
+                      <th className="w-8 px-1 py-2.5"><span className="sr-only">Marcar</span></th>
+                      <th className="w-7 px-1 py-2.5"><span className="sr-only">Situação</span></th>
                       <th className="px-3 py-2.5 font-medium">Produto / plano</th>
-                      <th className="w-[10%] px-2 py-2.5 font-medium">Vigência</th>
+                      <th className="w-[9%] px-2 py-2.5 font-medium">Vigência</th>
                       <th className="w-[7%] px-2 py-2.5 font-medium" title="Pessoas pagantes com preço cadastrado">Pessoas</th>
-                      <th className="w-[15%] px-2 py-2.5 font-medium">Aquisição vigente</th>
+                      <th className="w-[13%] px-2 py-2.5 font-medium">Aquisição vigente</th>
                       <th className="w-[8%] px-2 py-2.5 font-medium">Manutenção</th>
                       <th className="w-[8%] px-2 py-2.5 font-medium">Transfere</th>
-                      <th className="w-[10%] px-2 py-2.5 font-medium">Aditivo</th>
-                      <th className="w-[13%] px-2 py-2.5 font-medium">Estado</th>
+                      <th className="w-[9%] px-2 py-2.5 font-medium">Aditivo</th>
+                      <th className="w-[11%] px-2 py-2.5 font-medium">Estado</th>
                       <th className="w-[7%] px-2 py-2.5 text-right font-medium">Sócios</th>
-                      <th className="w-10 px-2 py-2.5"><span className="sr-only">Ações</span></th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filtered.map((r) => (
-                      <tr key={r.id} onClick={() => setSelId(r.id)} aria-selected={r.id === selId}
+                    {shown.map((r) => (
+                      <tr key={r.id} onClick={() => { setSelId(r.id); setMarkId(r.id); }} aria-selected={r.id === selId}
                         className={`cursor-pointer border-b border-[var(--color-border-soft)] hover:bg-[var(--color-surface-hover)] ${r.id === selId ? 'bg-[var(--color-accent-subtle)]' : ''}`}>
+                        <td className="px-1.5 py-2"><RowButtons label={r.name} onEdit={() => navigate(`/planos/${r.id}`)} onView={() => setSelId(r.id)} /></td>
+                        <td className="px-1 py-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Marcar ${r.name}`} checked={r.id === markId} onChange={(e) => setMarkId(e.target.checked ? r.id : null)} /></td>
+                        <td className="px-1 py-2"><StatusDot color={STATUS_DOT[r.commercial_status]} title={COMMERCIAL[r.commercial_status].label} /></td>
                         <td className="px-3 py-2">
                           <div className="flex min-w-0 items-center gap-2">
                             <span className="w-5 shrink-0 text-center" aria-hidden>{FAM_ICON[r.family]}</span>
@@ -245,20 +305,17 @@ export default function PlanosPage() {
                         <td className="px-2 py-2">{r.addendum ? <Pill l={ADDENDUM_DOC[r.addendum.status]} /> : <span className="text-[var(--color-text-muted)]">—</span>}</td>
                         <td className="px-2 py-2"><Pill l={COMMERCIAL[r.commercial_status]} /></td>
                         <td className="px-2 py-2 text-right tabular-nums text-[var(--color-text-secondary)]" title={`${r.members_active} com contrato vigente`}>{r.members}</td>
-                        <td className="px-1 py-1 text-right" onClick={(e) => e.stopPropagation()}>
-                          <Link to={`/planos/${r.id}`} aria-label={`Abrir ${r.name}`} className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]"><Pencil className="h-4 w-4" /></Link>
-                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
               <ul className="flex flex-col gap-2 p-2 @min-[960px]/pl:hidden">
-                {filtered.map((r) => (
+                {shown.map((r) => (
                   <li key={r.id}>
                     <button type="button" onClick={() => setSelId(r.id)} className={`w-full rounded-[var(--radius-card)] border p-3 text-left ${r.id === selId ? 'border-[var(--accent-primary)] bg-[var(--color-accent-subtle)]' : 'border-[var(--color-border-soft)]'}`}>
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0"><div className="break-words text-[15px] font-semibold text-[var(--color-text-primary)]">{FAM_ICON[r.family]} {r.name}</div>
+                        <div className="min-w-0"><div className="break-words text-[15px] font-semibold text-[var(--color-text-primary)]"><StatusDot color={STATUS_DOT[r.commercial_status]} title={COMMERCIAL[r.commercial_status].label} /> {r.name}</div>
                           <div className="text-xs text-[var(--color-text-muted)]">{FAMILY[r.family]} · v{r.version} · {termText(r)}</div></div>
                         <Pill l={COMMERCIAL[r.commercial_status]} />
                       </div>
@@ -270,7 +327,7 @@ export default function PlanosPage() {
                   </li>
                 ))}
               </ul>
-              <footer className="border-t border-[var(--color-border-soft)] px-3 py-2.5 text-sm text-[var(--color-text-secondary)]">Mostrando {filtered.length} de {visible.length} plano(s)</footer>
+              <footer className="border-t border-[var(--color-border-soft)] px-3 py-2.5 text-sm text-[var(--color-text-secondary)]">Mostrando {shown.length} de {filtered.length} plano(s){filtered.length !== visible.length ? ` (${visible.length} no total)` : ''}</footer>
             </>
           )}
         </section>

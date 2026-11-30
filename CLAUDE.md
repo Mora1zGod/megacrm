@@ -1170,6 +1170,12 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   `_soc_plan_channels` zera os canais de plano que não é "ativo" (legado continua existindo para os sócios, mas não vende em canal nenhum).
   Vitrine do site: `soc_public_plans(org)` (só ativo + canal site + preço vigente; SEM grant para anon — o site chama pelo servidor).
 - Menu: grupo "Parque" (Sócios, Planos e passaportes, Recadastramento) — onde entram bilheteria, quiosques, totens e site.
+- Barra no modelo do Pocket (30/11/2026, `socios/ActionBar.tsx`): Ações ▾ · + Novo · Editar · (Planos: Arquivar) + Filtro avançado
+  (Campo · Condição · Valor) + legenda de situação + botões editar/ver e bolinha de situação em cada linha. Sócios: as Ações valem para os
+  MARCADOS (sem marcados, o aberto no resumo) — contrato pendente/ativar/inativar/transferir/rescindir passam um a um por
+  `soc_member_set_contract` com o motivo (`BatchContractDialog` mostra quem o banco recusou); baixa manual e contrato abrem a aba do sócio.
+  O filtro avançado de Sócios vira os filtros do servidor (`soc_members_page`); o de Planos filtra na tela. Sem "Excluir" de sócio (não se
+  apaga); Resetar senha/Link de pagamento/Inadimplente manual do Pocket ficam de fora até existirem (portal, cobrança, financeiro calculado).
 - Telas: lista (`SociosPage` + `SociosListParts`), cadastro (`MemberEditorPage` + `MemberTabs`, `formParts`), planos (`planos/PlanosPage`,
   `planos/PlanEditorPage`). Painéis laterais decidem pela LARGURA DA ÁREA (ResizeObserver/ref), não da janela. Testes: `pw_soc2.js` (lista),
   `pw_full.js` (telas 2–4) e `rules.test.mjs` (regras) no scratchpad; SQL testado em Postgres local com stubs.

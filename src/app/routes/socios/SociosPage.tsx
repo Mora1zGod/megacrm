@@ -2,19 +2,35 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, ArrowLeftRight, ArrowUpDown, BadgeCheck, CheckCircle2, ChevronLeft, ChevronRight, Clock, Columns3, Download,
-  Info, Layers, Loader2, PanelRightOpen, Plus, RefreshCw, Search, SlidersHorizontal, Users, X,
+  AlertTriangle, ArrowLeftRight, ArrowUpDown, Ban, BadgeCheck, CheckCircle2, CheckCheck, ChevronLeft, ChevronRight, Clock, Columns3, Download,
+  FileText, Info, Layers, Loader2, PanelRightOpen, Printer, RefreshCw, Search, SlidersHorizontal, Users, Wallet, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar } from '@/components/ui/Avatar';
 import { getSupabase } from '@/lib/supabase';
 import { exportExcel } from '@/lib/table-export';
 import { usePermission } from '../../providers/PermissionsProvider';
+import { Dialog } from '@/components/ui/dialog';
+import { ActionBar, AdvancedFilter, RowButtons, StatusDot, StatusLegend, type AdvField, type AdvValue, type BarAction } from './ActionBar';
 import { ChipsBar, FiltersDrawer, NoteDialog, RowMenu, SidePanel, filterCount, type Chip, type Filters, type RowAction } from './SociosListParts';
 import {
   ACCESS, ADDENDUM, CONTRACT, FACIAL, FAMILY, FINANCIAL, ORIGIN, REGISTRATION, Pill, boxCls, copyText, dbError, fmtDate, waLink,
-  type MemberRow, type Plan, type Summary,
+  inputCls, labelCls, type ContractStatus, type MemberRow, type Plan, type Summary,
 } from './sociosShared';
+
+// bolinha de situação (como a legenda do Pocket): contrato + financeiro
+const DOTS = { pendente: '#B0B7C3', ativo: '#2E7D32', inadimplente: '#E53935', encerrado: '#111827', transferido: '#F48FB1', rescindido: '#8D2B2B' };
+function memberDot(r: MemberRow): { color: string; label: string } {
+  if (r.contract_status === 'rescindido') return { color: DOTS.rescindido, label: 'Rescindido' };
+  if (r.contract_status === 'transferido') return { color: DOTS.transferido, label: 'Transferido' };
+  if (r.contract_status === 'encerrado') return { color: DOTS.encerrado, label: 'Encerrado / inativo' };
+  if (r.contract_status === 'vigente') return r.financial_status === 'inadimplente' ? { color: DOTS.inadimplente, label: 'Inadimplente' } : { color: DOTS.ativo, label: 'Ativo (contrato vigente)' };
+  return { color: DOTS.pendente, label: 'Pendente' };
+}
+const LEGEND = [
+  { label: 'Pendente', color: DOTS.pendente }, { label: 'Ativo', color: DOTS.ativo }, { label: 'Inadimplente', color: DOTS.inadimplente },
+  { label: 'Encerrado / inativo', color: DOTS.encerrado }, { label: 'Transferido', color: DOTS.transferido }, { label: 'Rescindido', color: DOTS.rescindido },
+];
 
 // Sócios — tela 1 (listagem). Lista paginada no servidor (soc_members_page), indicadores (soc_members_summary),
 // situações separadas, CPF mascarado, painel do selecionado e ações por linha.
@@ -89,6 +105,8 @@ export default function SociosPage() {
   });
   const [noteFor, setNoteFor] = useState<MemberRow | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [adv, setAdv] = useState<AdvValue | null>(null);
+  const [batch, setBatch] = useState<{ to: ContractStatus; list: MemberRow[] } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
   // Filtros mudaram → volta para a 1ª página.
@@ -237,6 +255,39 @@ export default function SociosPage() {
   const to = Math.min(total, (page + 1) * pageSize);
   const empty = !loading && !error && rows?.length === 0;
   const anyFilter = quick !== 'todos' || !!q || nf > 0;
+  // alvo das ações: os marcados; sem marcados, o sócio aberto no resumo
+  const targets: MemberRow[] = checked.size ? [...checked.values()] : sel ? [sel] : [];
+  const one = targets.length === 1 ? targets[0] : null;
+  const needMany = !canManage ? 'Sem permissão para mudar sócios' : !targets.length ? 'Marque um ou mais sócios na lista' : false;
+  const needOne = !one ? 'Marque um sócio só' : false;
+  const contractAct = (key: string, label: string, to: ContractStatus, icon: React.ReactNode): BarAction =>
+    ({ key, label, icon, disabled: needMany, onClick: () => setBatch({ to, list: targets }) });
+  const barActions: BarAction[] = [
+    contractAct('pendente', 'Contrato pendente (aguardando documentos)', 'aguardando_documentos', <AlertTriangle className="h-4 w-4" />),
+    contractAct('ativar', 'Ativar (contrato vigente)', 'vigente', <CheckCheck className="h-4 w-4" />),
+    contractAct('inativar', 'Inativar (encerrar contrato)', 'encerrado', <Ban className="h-4 w-4" />),
+    { key: 'baixa', label: 'Baixa manual (parcelas)', icon: <Wallet className="h-4 w-4" />, disabled: needOne, onClick: () => one && navigate(`/socios/${one.id}?aba=parcelas`) },
+    contractAct('transferir', 'Transferir', 'transferido', <ArrowLeftRight className="h-4 w-4" />),
+    contractAct('rescindir', 'Rescindir', 'rescindido', <FileText className="h-4 w-4" />),
+    { key: 'contrato', label: 'Contrato e documentos', icon: <Printer className="h-4 w-4" />, disabled: needOne, onClick: () => one && navigate(`/socios/${one.id}?aba=documentos`) },
+    ...(canExport ? [{ key: 'exportar', label: checked.size ? 'Exportar marcados' : 'Exportar lista (Excel)', icon: <Download className="h-4 w-4" />, disabled: total ? false as const : 'Nada para exportar', onClick: () => void doExport(checked.size > 0) }] : []),
+  ];
+  const advFields: AdvField[] = [
+    { key: 'q', label: 'Nome, CPF, nº ou celular', kind: 'text', conds: ['contem'] },
+    { key: 'plan_id', label: 'Plano', kind: 'select', conds: ['igual'], options: plans.map((p) => [p.id, p.name]) },
+    { key: 'contract', label: 'Situação do contrato', kind: 'select', conds: ['igual'], options: Object.entries(CONTRACT).map(([k, v]) => [k, v.label]) },
+    { key: 'financial', label: 'Financeiro', kind: 'select', conds: ['igual'], options: Object.entries(FINANCIAL).map(([k, v]) => [k, v.label]) },
+    { key: 'access', label: 'Acesso', kind: 'select', conds: ['igual'], options: Object.entries(ACCESS).map(([k, v]) => [k, v.label]) },
+    { key: 'registration', label: 'Cadastro', kind: 'select', conds: ['igual'], options: Object.entries(REGISTRATION).map(([k, v]) => [k, v.label]) },
+    { key: 'addendum', label: 'Aditivo', kind: 'select', conds: ['igual'], options: Object.entries(ADDENDUM).map(([k, v]) => [k, v.label]) },
+    { key: 'origin', label: 'Origem', kind: 'select', conds: ['igual'], options: Object.entries(ORIGIN) },
+  ];
+  const applyAdv = (v: AdvValue) => {
+    if (adv && adv.field !== 'q') setFilters((f) => ({ ...f, [adv.field]: undefined }));
+    if (v.field === 'q') setQRaw(v.value); else setFilters((f) => ({ ...f, [v.field]: v.value }));
+    setAdv(v);
+  };
+  const clearAdv = () => { if (adv) { if (adv.field === 'q') setQRaw(''); else setFilters((f) => ({ ...f, [adv.field]: undefined })); } setAdv(null); };
   const panelVisible = panelOpen && !!sel;
 
   const pageNums = (() => {
@@ -259,11 +310,15 @@ export default function SociosPage() {
           </div>
         </div>
         <div className="flex max-w-full flex-wrap gap-2">
-          {canManage && <Button onClick={() => navigate('/socios/novo')}><Plus className="h-4 w-4" /> Novo sócio</Button>}
           <Button variant="outline" onClick={() => navigate('/planos')}><Layers className="h-4 w-4" /> Planos</Button>
           {canExport && <Button variant="outline" onClick={() => void doExport(false)} loading={exporting} disabled={!total}><Download className="h-4 w-4" /> Exportar</Button>}
         </div>
       </header>
+
+      <ActionBar actions={barActions}
+        onNew={canManage ? () => navigate('/socios/novo') : undefined}
+        onEdit={() => one && navigate(`/socios/${one.id}`)} editDisabled={needOne}
+        right={<AdvancedFilter fields={advFields} active={adv} onApply={applyAdv} onClear={clearAdv} />} />
 
       <div className="flex items-start gap-2 rounded-[var(--radius-control)] border border-[var(--color-border-soft)] bg-[var(--color-surface)] px-3 py-2 text-xs text-[var(--color-text-secondary)]">
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" />
@@ -292,8 +347,15 @@ export default function SociosPage() {
       <div className={`grid min-h-0 flex-1 gap-4 ${panelVisible ? '@min-[1280px]/soc:grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
         <section className={`${boxCls} flex min-w-0 flex-col`}>
           <div className="flex flex-col gap-3 border-b border-[var(--color-border-soft)] p-3">
+            <StatusLegend items={LEGEND} />
             <ChipsBar chips={chips} value={quick} onChange={(k) => setQuick(k as Quick)} />
             <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 text-sm text-[var(--color-text-secondary)]">Exibir
+                <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} aria-label="Quantos exibir por página"
+                  className="h-10 rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] px-2 text-sm text-[var(--color-text-primary)]">
+                  {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
               <label className="relative min-w-[200px] flex-1">
                 <span className="sr-only">Buscar sócio</span>
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-muted)]" />
@@ -382,15 +444,17 @@ export default function SociosPage() {
                   <table className="w-full table-fixed text-sm">
                     <thead>
                       <tr className="border-b border-[var(--color-border-soft)] text-left text-xs text-[var(--color-text-muted)]">
-                        <th className="w-10 px-3 py-2.5"><input type="checkbox" aria-label="Selecionar todos da página" checked={allOnPage} onChange={(e) => checkPage(e.target.checked)} /></th>
+                        <th className="w-[70px] px-1.5 py-2.5"><span className="sr-only">Editar / ver</span></th>
+                        <th className="w-8 px-1 py-2.5"><input type="checkbox" aria-label="Selecionar todos da página" checked={allOnPage} onChange={(e) => checkPage(e.target.checked)} /></th>
+                        <th className="w-7 px-1 py-2.5"><span className="sr-only">Situação</span></th>
                         <th className="px-2 py-2.5 font-medium">Titular</th>
-                        {show('plano') && <th className="w-[13%] px-2 py-2.5 font-medium">Plano</th>}
+                        {show('plano') && <th className="w-[11%] px-2 py-2.5 font-medium">Plano</th>}
                         {show('composicao') && <th className="w-[7%] px-2 py-2.5 font-medium" title="Titular + dependentes cadastrados">Tit./Dep.</th>}
-                        {show('contrato') && <th className="w-[13%] px-2 py-2.5 font-medium">Contrato</th>}
-                        {show('financeiro') && <th className="w-[12%] px-2 py-2.5 font-medium">Financeiro</th>}
-                        {show('aditivo') && <th className="w-[10%] px-2 py-2.5 font-medium">Aditivo</th>}
+                        {show('contrato') && <th className="w-[12%] px-2 py-2.5 font-medium">Contrato</th>}
+                        {show('financeiro') && <th className="w-[10%] px-2 py-2.5 font-medium">Financeiro</th>}
+                        {show('aditivo') && <th className="w-[9%] px-2 py-2.5 font-medium">Aditivo</th>}
                         {show('vencimento') && <th className="w-[9%] px-2 py-2.5 font-medium">Próx. venc.</th>}
-                        {show('acesso') && <th className="w-[12%] px-2 py-2.5 font-medium">Acesso</th>}
+                        {show('acesso') && <th className="w-[11%] px-2 py-2.5 font-medium">Acesso</th>}
                         {show('cadastro') && <th className="w-[11%] px-2 py-2.5 font-medium">Cadastro</th>}
                         {show('origem') && <th className="w-[9%] px-2 py-2.5 font-medium">Origem</th>}
                         <th className="w-12 px-2 py-2.5"><span className="sr-only">Ações</span></th>
@@ -400,7 +464,9 @@ export default function SociosPage() {
                       {rows!.map((r) => (
                         <tr key={r.id} onClick={() => openRow(r)} aria-selected={r.id === selId}
                           className={`cursor-pointer border-b border-[var(--color-border-soft)] transition-colors hover:bg-[var(--color-surface-hover)] ${r.id === selId ? 'bg-[var(--color-accent-subtle)]' : ''}`}>
-                          <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Selecionar ${r.holder_name}`} checked={checked.has(r.id)} onChange={(e) => check(r, e.target.checked)} /></td>
+                          <td className="px-1.5 py-2"><RowButtons label={r.holder_name} onEdit={() => navigate(`/socios/${r.id}`)} onView={() => openRow(r)} /></td>
+                          <td className="px-1 py-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Selecionar ${r.holder_name}`} checked={checked.has(r.id)} onChange={(e) => check(r, e.target.checked)} /></td>
+                          <td className="px-1 py-2"><StatusDot {...(({ color, label }) => ({ color, title: label }))(memberDot(r))} /></td>
                           <td className="px-2 py-2">
                             <div className="flex min-w-0 items-center gap-2.5">
                               <Avatar name={r.holder_name} size="sm" />
@@ -434,7 +500,7 @@ export default function SociosPage() {
                       <div className="flex items-start gap-2">
                         <input type="checkbox" className="mt-1.5" aria-label={`Selecionar ${r.holder_name}`} checked={checked.has(r.id)} onChange={(e) => check(r, e.target.checked)} />
                         <button type="button" onClick={() => openRow(r)} className="min-w-0 flex-1 text-left">
-                          <div className="break-words text-[15px] font-semibold leading-snug text-[var(--color-text-primary)]">{r.holder_name}</div>
+                          <div className="break-words text-[15px] font-semibold leading-snug text-[var(--color-text-primary)]"><StatusDot color={memberDot(r).color} title={memberDot(r).label} /> {r.holder_name}</div>
                           <div className="text-xs text-[var(--color-text-muted)]">{r.titulo ? `Nº ${r.titulo}` : 'Sem nº'} · {r.plan_name ?? 'Sem plano'} · 1 + {r.dep_count} dep.</div>
                           <div className="mt-2 flex flex-wrap gap-1.5">
                             <Pill l={CONTRACT[r.contract_status]} />
@@ -487,6 +553,7 @@ export default function SociosPage() {
       {sheetRow && <SidePanel sheet row={rows?.find((r) => r.id === sheetRow.id) ?? sheetRow} onClose={() => setSheetRow(null)} onAction={(a) => onAction(sheetRow, a)} />}
       {filtersOpen && <FiltersDrawer value={filters} plans={plans} onClose={() => setFiltersOpen(false)} onApply={(f) => { setFilters(f); setFiltersOpen(false); }} />}
       {noteFor && <NoteDialog row={noteFor} onClose={() => setNoteFor(null)} />}
+      {batch && <BatchContractDialog to={batch.to} list={batch.list} onClose={() => setBatch(null)} onDone={() => { setBatch(null); setChecked(new Map()); reload(); }} />}
     </div>
   );
 }
@@ -505,4 +572,52 @@ function filterLabel(k: string, v: string, plans: Plan[]): string {
     case 'due_to': return `Venc. até ${fmtDate(v)}`;
     default: return v;
   }
+}
+
+// Mudar a situação do contrato de um ou vários sócios (Ações). Cada um passa pela função do banco com o motivo (fica no histórico);
+// o banco recusa o que a regra não permite (ex.: transferir plano que não transfere) e a tela mostra quem falhou.
+const NEEDS_REASON: ContractStatus[] = ['encerrado', 'rescindido', 'transferido'];
+function BatchContractDialog({ to, list, onClose, onDone }: { to: ContractStatus; list: MemberRow[]; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [fails, setFails] = useState<{ name: string; msg: string }[] | null>(null);
+  const need = NEEDS_REASON.includes(to);
+  const ok = !need || reason.trim().length >= 5;
+  async function go() {
+    setBusy(true);
+    const bad: { name: string; msg: string }[] = [];
+    for (const m of list) {
+      const { error } = await getSupabase().rpc('soc_member_set_contract', { p_member: m.id, p_status: to, p_reason: reason.trim() || null });
+      if (error) bad.push({ name: m.holder_name, msg: dbError(error.message) });
+    }
+    setBusy(false);
+    const done = list.length - bad.length;
+    if (done) toast.success(`${done} sócio(s): contrato ${CONTRACT[to].label.toLowerCase()}`);
+    if (bad.length) setFails(bad); else onDone();
+  }
+  return (
+    <Dialog open onClose={() => { if (!busy) (fails ? onDone() : onClose()); }} title={`Contrato: ${CONTRACT[to].label}`}>
+      {fails ? (
+        <>
+          <p className="text-sm text-[var(--color-text-secondary)]">Estes não mudaram:</p>
+          <ul className="mt-2 max-h-60 space-y-1 overflow-y-auto text-sm">{fails.map((f) => <li key={f.name}><b className="text-[var(--color-text-primary)]">{f.name}</b> — <span className="text-[var(--color-error)]">{f.msg}</span></li>)}</ul>
+          <div className="mt-4 flex justify-end"><Button onClick={onDone}>Fechar</Button></div>
+        </>
+      ) : (
+        <>
+          <p className="text-sm text-[var(--color-text-secondary)]">
+            {list.length === 1 ? <>Sócio: <b className="text-[var(--color-text-primary)]">{list[0].holder_name}</b></> : <><b className="text-[var(--color-text-primary)]">{list.length} sócios</b> marcados</>}.
+            {' '}A mudança fica no histórico de cada um, com o motivo.
+          </p>
+          <label className={`${labelCls} mt-3`}>Motivo{need ? ' (obrigatório, mínimo 5 letras)' : ' (opcional)'}
+            <input className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} autoFocus />
+          </label>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="outline" onClick={onClose} disabled={busy}>Cancelar</Button>
+            <Button variant={to === 'rescindido' || to === 'encerrado' ? 'destructive' : 'default'} disabled={!ok} loading={busy} onClick={() => void go()}>Confirmar</Button>
+          </div>
+        </>
+      )}
+    </Dialog>
+  );
 }

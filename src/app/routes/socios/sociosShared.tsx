@@ -11,7 +11,7 @@ export type FinancialStatus = 'sem_lancamentos' | 'em_dia' | 'inadimplente' | 'a
 export type AccessStatus = 'apto' | 'facial_pendente' | 'bloqueado';
 export type FacialStatus = 'nao_cadastrado' | 'pendente' | 'cadastrado';
 export type AddendumStatus = 'nao_aplicavel' | 'disponivel' | 'enviado' | 'aceito' | 'recusado' | 'revogado';
-export type Origin = 'crm' | 'recadastro' | 'importacao' | 'pocket';
+export type Origin = 'crm' | 'recadastro' | 'importacao' | 'pocket' | 'site';
 export type PlanFamily = 'amai10' | 'infinity' | 'prime' | 'vitalicio' | 'outro';
 export type CommercialStatus = 'rascunho' | 'ativo' | 'inativo' | 'legado' | 'arquivado';
 export type TriState = 'nao' | 'sim' | 'a_validar';
@@ -120,7 +120,7 @@ export const ADDENDUM: Record<AddendumStatus, Lbl> = {
   recusado: { label: 'Recusado', tone: 'bad' },
   revogado: { label: 'Revogado', tone: 'muted' },
 };
-export const ORIGIN: Record<Origin, string> = { crm: 'Cadastro no CRM', recadastro: 'Recadastramento', importacao: 'Importação', pocket: 'Pocket' };
+export const ORIGIN: Record<Origin, string> = { crm: 'Cadastro no CRM', recadastro: 'Recadastramento', importacao: 'Importação', pocket: 'Pocket', site: 'Compra no site' };
 export const FAMILY: Record<PlanFamily, string> = { amai10: 'AMAI 10', infinity: 'AMAI Infinity', prime: 'AMAI PRIME', vitalicio: 'Passaporte Vitalício', outro: 'Outro / legado' };
 export const COMMERCIAL: Record<CommercialStatus, Lbl> = {
   rascunho: { label: 'Rascunho', tone: 'muted' },
