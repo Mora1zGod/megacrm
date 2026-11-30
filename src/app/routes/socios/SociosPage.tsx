@@ -36,8 +36,8 @@ const LEGEND = [
 // situações separadas, CPF mascarado, painel do selecionado e ações por linha.
 
 type Quick = 'todos' | 'vigentes' | 'pendentes' | 'inadimplentes' | 'bloqueados' | 'facial_pendente' | 'transferidos' | 'encerrados' | 'divergencia';
-type Sort = 'nome' | 'nome_desc' | 'vencimento' | 'recentes' | 'contrato';
-const SORTS: Record<Sort, string> = { nome: 'Nome (A–Z)', nome_desc: 'Nome (Z–A)', vencimento: 'Próximo vencimento', recentes: 'Cadastrados por último', contrato: 'Situação do contrato' };
+type Sort = 'numero' | 'nome' | 'nome_desc' | 'vencimento' | 'recentes' | 'contrato';
+const SORTS: Record<Sort, string> = { numero: 'Nº do passaporte (1, 2, 3…)', nome: 'Nome (A–Z)', nome_desc: 'Nome (Z–A)', vencimento: 'Próximo vencimento', recentes: 'Cadastrados por último', contrato: 'Situação do contrato' };
 const PAGE_SIZES = [10, 25, 50, 100];
 
 type ColKey = 'plano' | 'composicao' | 'contrato' | 'financeiro' | 'aditivo' | 'vencimento' | 'acesso' | 'cadastro' | 'origem';
@@ -79,7 +79,7 @@ export default function SociosPage() {
   const [qRaw, setQRaw] = useState('');
   const q = useDebounced(qRaw.trim(), 300);
   const [filters, setFilters] = useState<Filters>({});
-  const [sort, setSort] = useState<Sort>('nome');
+  const [sort, setSort] = useState<Sort>('numero');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
 
@@ -447,6 +447,7 @@ export default function SociosPage() {
                         <th className="w-[70px] px-1.5 py-2.5"><span className="sr-only">Editar / ver</span></th>
                         <th className="w-8 px-1 py-2.5"><input type="checkbox" aria-label="Selecionar todos da página" checked={allOnPage} onChange={(e) => checkPage(e.target.checked)} /></th>
                         <th className="w-7 px-1 py-2.5"><span className="sr-only">Situação</span></th>
+                        <th className="w-[64px] px-2 py-2.5 font-medium" title="Nº do passaporte (título)">Nº</th>
                         <th className="px-2 py-2.5 font-medium">Titular</th>
                         {show('plano') && <th className="w-[11%] px-2 py-2.5 font-medium">Plano</th>}
                         {show('composicao') && <th className="w-[7%] px-2 py-2.5 font-medium" title="Titular + dependentes cadastrados">Tit./Dep.</th>}
@@ -467,12 +468,13 @@ export default function SociosPage() {
                           <td className="px-1.5 py-2"><RowButtons label={r.holder_name} onEdit={() => navigate(`/socios/${r.id}`)} onView={() => openRow(r)} /></td>
                           <td className="px-1 py-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Selecionar ${r.holder_name}`} checked={checked.has(r.id)} onChange={(e) => check(r, e.target.checked)} /></td>
                           <td className="px-1 py-2"><StatusDot {...(({ color, label }) => ({ color, title: label }))(memberDot(r))} /></td>
+                          <td className="truncate px-2 py-2 font-semibold tabular-nums text-[var(--color-text-primary)]" title={r.titulo ?? 'Sem nº'}>{r.titulo ?? <span className="font-normal text-[var(--color-text-muted)]">—</span>}</td>
                           <td className="px-2 py-2">
                             <div className="flex min-w-0 items-center gap-2.5">
                               <Avatar name={r.holder_name} size="sm" />
                               <div className="min-w-0">
                                 <div className="truncate font-semibold text-[var(--color-text-primary)]" title={r.holder_name}>{r.holder_name}</div>
-                                <div className="truncate text-xs text-[var(--color-text-muted)]">{r.titulo ? `Nº ${r.titulo}` : 'Sem nº'}{r.cpf_masked ? ` · ${r.cpf_masked}` : ''}</div>
+                                <div className="truncate text-xs text-[var(--color-text-muted)]">{r.cpf_masked ?? (r.titulo ? '' : 'Sem nº')}</div>
                               </div>
                               {r.divergence && <span title={`Divergência com o Pocket: ${r.divergence}`} className="h-2 w-2 shrink-0 rounded-full bg-[#EAB308]" />}
                             </div>
