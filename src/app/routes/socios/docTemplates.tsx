@@ -2,6 +2,7 @@
 // rascunho = edita; vigente = publicado (não muda; "Nova versão" copia); substituido = versão antiga guardada.
 // Variáveis {{nome}}, {{cpf}}… são trocadas pelos dados do sócio na hora de gerar. Sem o dado, sai "________" para preencher à mão.
 import { useEffect, useMemo, useState } from 'react';
+import qrcode from 'qrcode-generator';
 import { toast } from 'sonner';
 import { ArrowDown, ArrowUp, CopyPlus, Eye, FileSignature, Plus, Printer, Save, Send, Trash2 } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
@@ -116,22 +117,50 @@ export function printHtml(html: string) {
 }
 
 // ------------------------------------------------------------------ carteirinha (titular + dependentes ativos)
+// Carteirinha no modelo oficial do AMAI (cartão RFID 85,6 × 54 mm): frente = arte, verso = arte com nome/plano, código e QR Code.
+// Uma face por página (@page do tamanho do cartão) — é o que a impressora de cartão espera (frente, verso, frente, verso…).
+// Código: titular = nº do passaporte; dependentes = nº-1, nº-2… (na ordem de cadastro). Sem nº de passaporte não imprime.
+export function cardCodes(m: Member, deps: Dependent[]): { name: string; role: string; code: string }[] {
+  if (!m.titulo) return [];
+  const active = deps.filter((d) => d.status === 'ativo');
+  return [{ name: m.holder_name, role: 'Titular', code: m.titulo },
+    ...active.map((d, i) => ({ name: d.name, role: REL[d.relationship] ?? 'Dependente', code: `${m.titulo}-${i + 1}` }))];
+}
+function qrSvg(text: string): string {
+  const q = qrcode(0, 'M'); q.addData(text); q.make();
+  return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+}
 export function cardsHtml(m: Member, plan: Plan | null, deps: Dependent[]): string {
-  const people = [{ name: m.holder_name, role: 'TITULAR' }, ...deps.filter((d) => d.status === 'ativo').map((d) => ({ name: d.name, role: (REL[d.relationship] ?? 'Dependente').toUpperCase() }))];
-  const card = (p: { name: string; role: string }) => `<div class="card"><div class="top"><img src="${location.origin}/site/logo.png" alt=""><span>SÓCIO</span></div>
-    <div class="name">${esc(p.name)}</div><div class="role">${esc(p.role)}</div>
-    <div class="row"><div><small>PLANO</small>${esc(plan?.name ?? '—')}</div><div><small>Nº</small>${esc(m.titulo ?? '—')}</div><div><small>VALIDADE</small>${m.renewal_date ? fmtDate(m.renewal_date) : '—'}</div></div></div>`;
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Carteirinhas — ${esc(m.holder_name)}</title><style>
-  @page { size: A4; margin: 12mm; } body { font-family: Arial, sans-serif; margin: 0; }
-  .grid { display: grid; grid-template-columns: repeat(2, 85.6mm); gap: 6mm; }
-  .card { width: 85.6mm; height: 54mm; box-sizing: border-box; border: 1px dashed #999; border-radius: 3.5mm; padding: 4mm; background: linear-gradient(135deg, #0057D6 0%, #00C6E6 100%); color: #fff; break-inside: avoid; position: relative; overflow: hidden; }
-  .top { display: flex; justify-content: space-between; align-items: center; } .top img { height: 11mm; background: #fff; border-radius: 2mm; padding: 1mm; }
-  .top span { font-weight: bold; letter-spacing: 1px; color: #FFC700; font-size: 10pt; }
-  .name { margin-top: 4mm; font-size: 12pt; font-weight: bold; line-height: 1.15; } .role { font-size: 8pt; opacity: .9; margin-top: 1mm; }
-  .row { position: absolute; left: 4mm; right: 4mm; bottom: 3.5mm; display: flex; gap: 4mm; font-size: 8.5pt; font-weight: bold; }
-  .row small { display: block; font-size: 6pt; font-weight: normal; opacity: .85; }
-  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  </style></head><body><div class="grid">${people.map(card).join('')}</div></body></html>`;
+  const base = location.origin;
+  const people = cardCodes(m, deps);
+  const valid = m.renewal_date ? `Validade ${fmtDate(m.renewal_date)}` : '';
+  const face = (p: { name: string; role: string; code: string }) => `
+    <section class="face"><img class="bg" src="${base}/site/cartao/frente.jpg" alt=""></section>
+    <section class="face"><img class="bg" src="${base}/site/cartao/verso.jpg" alt="">
+      <div class="who"><b style="font-size:${p.name.length <= 26 ? 9 : p.name.length <= 34 ? 7.4 : p.name.length <= 40 ? 6.4 : 5.6}pt">${esc(p.name)}</b><span>${esc(p.role)} · ${esc(plan?.name ?? 'Sócio')}${valid ? ' · ' + esc(valid) : ''}</span></div>
+      <div class="code">${esc(p.code)}</div>
+      <div class="qr">${qrSvg(p.code)}</div>
+    </section>`;
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Carteirinhas — ${esc(m.holder_name)}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&display=swap" rel="stylesheet"><style>
+  @page { size: 85.6mm 54mm; margin: 0; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html, body { margin: 0; padding: 0; background: #fff; }
+  body { font-family: 'Fredoka', 'Arial Rounded MT Bold', Arial, sans-serif; }
+  .face { position: relative; width: 85.6mm; height: 54mm; overflow: hidden; break-after: page; page-break-after: always; }
+  .face:last-child { break-after: auto; page-break-after: auto; }
+  .bg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .who { position: absolute; left: 5.2%; top: 65.9%; width: 68.3%; height: 12.5%; border-radius: 999px; border: .35mm solid #9ED3FF;
+         background: linear-gradient(180deg, #0A5BD0 0%, #003A93 100%); color: #fff; display: flex; flex-direction: column; justify-content: center;
+         padding: 0 4mm; line-height: 1.05; }
+  .who b { font-size: 9pt; font-weight: 700; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .who span { font-size: 5.6pt; font-weight: 600; opacity: .95; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .code { position: absolute; left: 40.5%; top: 81.2%; width: 28.2%; height: 7.1%; display: flex; align-items: center; justify-content: center;
+          color: #0B2A6E; font-weight: 700; font-size: 11pt; letter-spacing: .2mm; white-space: nowrap; }
+  .qr { position: absolute; left: 77.6%; top: 59.9%; width: 14.2%; aspect-ratio: 1; }
+  .qr svg { width: 100%; height: 100%; display: block; }
+  @media screen { body { background: #e9eef6; padding: 8mm; } .face { margin: 0 auto 6mm; box-shadow: 0 2px 10px rgba(0,0,0,.2); border-radius: 3.2mm; } }
+  </style></head><body>${people.map(face).join('')}</body></html>`;
 }
 
 // ------------------------------------------------------------------ editor
@@ -310,6 +339,8 @@ export function TemplateEditor({ planId, kind, addendumId, canEdit, canPublish, 
 // ------------------------------------------------------------------ gerar documentos do sócio
 export function MemberDocsGenerator({ member, plan, deps, addendum, canCpf }: { member: Member; plan: Plan | null; deps: Dependent[]; addendum: Addendum | null; canCpf: boolean }) {
   const [tpls, setTpls] = useState<DocTemplate[]>([]);
+  const cardBlock = !member.titulo ? 'Sem nº de passaporte: informe o nº antes de imprimir a carteirinha.'
+    : ['encerrado', 'rescindido', 'transferido'].includes(member.contract_status) ? 'Contrato encerrado, rescindido ou transferido: não imprime carteirinha.' : '';
   useEffect(() => {
     if (!member.plan_id) return;
     void getSupabase().from('soc_doc_templates').select(TPL_COLS).eq('plan_id', member.plan_id).in('status', ['vigente', 'rascunho']).order('version', { ascending: false })
@@ -340,8 +371,9 @@ export function MemberDocsGenerator({ member, plan, deps, addendum, canCpf }: { 
             <Printer className="h-3.5 w-3.5" /> Aditivo preenchido{aditivo?.status === 'rascunho' ? ' (minuta)' : ''}
           </Button>
         )}
-        <Button size="sm" variant="outline" onClick={() => printHtml(cardsHtml(member, plan, deps))}><Printer className="h-3.5 w-3.5" /> Carteirinhas</Button>
+        <Button size="sm" variant="outline" disabled={!!cardBlock} title={cardBlock || undefined} onClick={() => printHtml(cardsHtml(member, plan, deps))}><Printer className="h-3.5 w-3.5" /> Carteirinhas</Button>
       </div>
+      {cardBlock && <p className="text-xs text-[var(--color-text-muted)]">Carteirinha: {cardBlock}</p>}
       {!canCpf && <p className="text-xs text-[var(--color-text-muted)]">Sem a permissão “Ver CPF completo”, o CPF sai em branco para preencher à mão.</p>}
     </div>
   );
