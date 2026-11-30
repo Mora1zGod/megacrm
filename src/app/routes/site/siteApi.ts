@@ -15,6 +15,7 @@ export interface SiteData {
     sales_whatsapp: string | null; sales_email: string | null; address: string | null; hero_title: string | null;
     hero_subtitle: string | null; about: string | null; notice: string | null; attractions: Attraction[]; faq: Faq[];
     hero_images?: string[];
+    social?: { instagram?: string; facebook?: string; youtube?: string; tiktok?: string };
   };
   can_buy: boolean;
   plans: SitePlan[];
@@ -64,6 +65,8 @@ export function rememberedCpf(code: string): string | null {
   try { return sessionStorage.getItem(`amai_site_order:${code}`); } catch { return null; }
 }
 
+export const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
+export const maskCep = (v: string) => v.replace(/\D/g, '').slice(0, 8).replace(/^(\d{5})(\d)/, '$1-$2');
 export const maskCpf = (v: string) => v.replace(/\D/g, '').slice(0, 11)
   .replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d{1,2})$/, '.$1-$2');
 export const maskPhone = (v: string) => {

@@ -1175,6 +1175,11 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   `pw_full.js` (telas 2–4) e `rules.test.mjs` (regras) no scratchpad; SQL testado em Postgres local com stubs.
 
 ## Site e vendas de passaportes (30/11/2026) — `20261130090000_site_vendas.sql`, rotas `/site/:slug/*` (pública) e `/parque/site`
+- Layout no modelo dos sites de parque do Pocket (pedido do Gabriel, 30/11): barra escura + menu em pílula aqua, faixa azul com título amarelo
+  contornado e onda, atalhos, carrossel de atrações, cards "Eu quero!", redes sociais (`site_settings.social`, só links https), rodapé em colunas,
+  botão flutuante de WhatsApp. Compra em 3 PASSOS (`/comprar` → passaporte; `/comprar/:planId` começa no 2 → quantidade com +/−; 3 → carrinho,
+  Nome/E-mail/CPF/Telefone/CEP/Cidade/Estado, CEP preenche cidade/UF, dependentes opcionais, aceite, "Pagamento via PIX"). Pedido guarda CEP/cidade/UF
+  e o sócio criado recebe o endereço. Sem cupom e sem botão de cartão até existirem de verdade.
 - Site público (sem login, `routes/site/SitePublic.tsx`): início (capa, atrações com fotos, passaportes, quem somos, dúvidas), `comprar/:planId`,
   `pedido/:code` (Pix + acompanha a cada 5 s), `minhas-compras` (CPF + e-mail). `/site` redireciona para `/site/amai`. Cores fixas do manual.
   Fotos padrão em `public/site/img/<nome>.jpg` (+ `-p.jpg` menor); a equipe troca em Parque → Site (bucket PÚBLICO `whatsapp-hub-site/<org>/…`,

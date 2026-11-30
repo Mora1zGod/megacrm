@@ -14,14 +14,14 @@ type Tab = 'pedidos' | 'conteudo' | 'config';
 interface Settings {
   org_id: string; enabled: boolean; public_slug: string | null; sales_whatsapp: string | null; sales_email: string | null; address: string | null;
   hero_title: string | null; hero_subtitle: string | null; about: string | null; notice: string | null; attractions: Attraction[]; faq: Faq[];
-  hero_images: string[]; pix_enabled: boolean; updated_at?: string;
+  hero_images: string[]; social: { instagram?: string; facebook?: string; youtube?: string }; pix_enabled: boolean; updated_at?: string;
 }
 type Order = SiteOrder & { id: string; holder_cpf: string; holder_email: string; holder_phone: string; member_id: string | null; error_message: string | null; dependents: unknown[] };
 const ORDER_COLS = 'id, code, status, plan_name, people, amount_cents, holder_name, holder_cpf, holder_email, holder_phone, created_at, due_date, paid_at, member_id, error_message, dependents';
-const SETTINGS_COLS = 'org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, pix_enabled, updated_at';
+const SETTINGS_COLS = 'org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, social, pix_enabled, updated_at';
 const EMPTY: Omit<Settings, 'org_id'> = {
   enabled: false, public_slug: 'amai', sales_whatsapp: null, sales_email: null, address: null, hero_title: null, hero_subtitle: null, about: null,
-  notice: null, attractions: [], faq: [], hero_images: [], pix_enabled: true,
+  notice: null, attractions: [], faq: [], hero_images: [], social: {}, pix_enabled: true,
 };
 const btn = 'inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--color-border-card)] px-3 text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)] disabled:opacity-50';
 const maskCpf = (c: string) => `***.***.${c.slice(6, 9)}-${c.slice(9)}`;
@@ -184,6 +184,8 @@ function SettingsEditor({ tab, canManage }: { tab: 'conteudo' | 'config'; canMan
 
   const save = async () => {
     if (form.public_slug && !/^[a-z0-9-]{2,40}$/.test(form.public_slug)) { toast.error('Apelido do site: só letras minúsculas, números e hífen (2 a 40).'); return; }
+    const bad = Object.values(form.social ?? {}).find((u) => u && !/^https:\/\/[^\s]+$/.test(u));
+    if (bad) { toast.error('Links das redes sociais precisam começar com https://'); return; }
     const wa = (form.sales_whatsapp ?? '').replace(/\D/g, '');
     if (wa && !/^\d{10,13}$/.test(wa)) { toast.error('WhatsApp de vendas: DDD + número (pode ter o 55 na frente).'); return; }
     setSaving(true);
@@ -214,6 +216,12 @@ function SettingsEditor({ tab, canManage }: { tab: 'conteudo' | 'config'; canMan
               <Field label="WhatsApp de vendas"><input className={inputCls} disabled={ro} inputMode="tel" value={txt('sales_whatsapp')} onChange={(e) => set('sales_whatsapp', e.target.value)} placeholder="68999999999" /></Field>
               <Field label="E-mail de contato"><input className={inputCls} disabled={ro} value={txt('sales_email')} onChange={(e) => set('sales_email', e.target.value || null)} /></Field>
               <Field label="Endereço do parque" className="md:col-span-2"><input className={inputCls} disabled={ro} value={txt('address')} onChange={(e) => set('address', e.target.value || null)} /></Field>
+              {(['instagram', 'facebook', 'youtube'] as const).map((k) => (
+                <Field key={k} label={`Link do ${k === 'youtube' ? 'YouTube' : k[0].toUpperCase() + k.slice(1)}`}>
+                  <input className={inputCls} disabled={ro} placeholder="https://…" value={form.social?.[k] ?? ''}
+                    onChange={(e) => set('social', { ...(form.social ?? {}), [k]: e.target.value.trim() || undefined })} />
+                </Field>
+              ))}
             </div>
           </Card>
           <Notice>

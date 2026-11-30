@@ -80,6 +80,20 @@ CREATE INDEX IF NOT EXISTS site_orders_cpf_idx ON whatsapp_hub.site_orders (hold
 CREATE UNIQUE INDEX IF NOT EXISTS site_orders_asaas_uq ON whatsapp_hub.site_orders (asaas_payment_id) WHERE asaas_payment_id IS NOT NULL;
 
 ALTER TABLE whatsapp_hub.site_settings ADD COLUMN IF NOT EXISTS hero_images jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE whatsapp_hub.site_settings ADD COLUMN IF NOT EXISTS social jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE whatsapp_hub.site_orders ADD COLUMN IF NOT EXISTS holder_cep text;
+ALTER TABLE whatsapp_hub.site_orders ADD COLUMN IF NOT EXISTS holder_city text;
+ALTER TABLE whatsapp_hub.site_orders ADD COLUMN IF NOT EXISTS holder_uf text;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'site_orders_addr_chk') THEN
+    ALTER TABLE whatsapp_hub.site_orders ADD CONSTRAINT site_orders_addr_chk CHECK ((holder_cep IS NULL OR holder_cep ~ '^[0-9]{8}$')
+      AND (holder_uf IS NULL OR holder_uf ~ '^[A-Z]{2}$') AND coalesce(length(holder_city), 0) <= 80);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'site_settings_social_chk') THEN
+    ALTER TABLE whatsapp_hub.site_settings ADD CONSTRAINT site_settings_social_chk CHECK (jsonb_typeof(social) = 'object');
+  END IF;
+END $$;
 
 -- fotos do site (capa e atrações): bucket PÚBLICO (o site é público); a equipe com site.manage sobe em <org>/…
 -- Sem policy de UPDATE/DELETE: trocar foto = subir outra e apontar para ela (a antiga fica guardada).
@@ -177,10 +191,11 @@ BEGIN
     IF v_member IS NULL THEN
       INSERT INTO soc_members (org_id, plan_id, price_id, acquisition_cents, contract_lote, people_count, contract_status, registration_status, origin,
                                external_ref, holder_name, holder_cpf, holder_birth, holder_phone, holder_email, contract_date, contract_version,
-                               cedente_name, cedente_cnpj, start_milestone)
+                               cedente_name, cedente_cnpj, start_milestone, address_cep, address_city, address_uf)
       VALUES (o.org_id, o.plan_id, o.price_id, coalesce(p_value_cents, o.amount_cents), v_price.lote, o.people, 'aguardando_documentos',
               'pendente_analise', 'site', 'site:' || o.code, o.holder_name, o.holder_cpf, o.holder_birth, o.holder_phone, o.holder_email,
-              v_day, coalesce(o.terms_version, v_plan.contract_version), v_plan.cedente_name, v_plan.cedente_cnpj, coalesce(v_plan.start_milestone, 'a_validar'))
+              v_day, coalesce(o.terms_version, v_plan.contract_version), v_plan.cedente_name, v_plan.cedente_cnpj, coalesce(v_plan.start_milestone, 'a_validar'),
+              o.holder_cep, o.holder_city, o.holder_uf)
       RETURNING id INTO v_member;
       v_created := true;
       FOR d IN SELECT * FROM jsonb_array_elements(o.dependents) LOOP

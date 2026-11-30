@@ -26,6 +26,7 @@ const SLUG_RE = /^[a-z0-9-]{2,40}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODE_RE = /^[A-Z0-9]{8}$/;
 const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
+const UFS = new Set(['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO']);
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const REL = new Set(['pai', 'mae', 'sogro', 'sogra', 'conjuge', 'filho', 'outro']);
 const MAX_PER_IP = 5;
@@ -112,7 +113,7 @@ function tooManyLookups(ip: string | null): boolean {
 async function loadSite(db: Db, slug: string) {
   const { data } = await db
     .from('site_settings')
-    .select('org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, pix_enabled')
+    .select('org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, social, pix_enabled')
     .eq('public_slug', slug)
     .maybeSingle();
   const s = data as (Record<string, unknown> & { org_id: string; enabled: boolean; pix_enabled: boolean }) | null;
@@ -217,7 +218,7 @@ Deno.serve(async (req) => {
         org: { name: site.org.name, logo_url: site.org.logo_url },
         site: {
           sales_whatsapp: s.sales_whatsapp, sales_email: s.sales_email, address: s.address, hero_title: s.hero_title,
-          hero_subtitle: s.hero_subtitle, about: s.about, notice: s.notice, attractions: s.attractions, faq: s.faq, hero_images: s.hero_images,
+          hero_subtitle: s.hero_subtitle, about: s.about, notice: s.notice, attractions: s.attractions, faq: s.faq, hero_images: s.hero_images, social: s.social,
         },
         can_buy: !!s.pix_enabled && asaasReady,
         plans: plans.map((p) => ({ ...p, prices: currentPrices(p), contract: contracts[p.id] ?? null })),
@@ -247,6 +248,12 @@ Deno.serve(async (req) => {
       if (!EMAIL_RE.test(email)) return fail('E-mail inválido.');
       if (!/^\d{10,11}$/.test(phone)) return fail('Celular inválido. Use DDD + número.');
       if (h.birth && !birth) return fail('Data de nascimento do titular inválida.');
+      const cep = digits(h.cep);
+      const city = clean(h.city, 80);
+      const uf = typeof h.uf === 'string' ? h.uf.trim().toUpperCase() : '';
+      if (cep.length !== 8) return fail('CEP inválido.');
+      if (!city || city.length < 2) return fail('Informe a cidade.');
+      if (!UFS.has(uf)) return fail('Escolha o estado.');
 
       const depsIn = Array.isArray(body.dependents) ? body.dependents : [];
       if (depsIn.length > MAX_DEPENDENTS) return fail('Muitos dependentes neste pedido.');
@@ -306,7 +313,7 @@ Deno.serve(async (req) => {
         const { data, error } = await db.from('site_orders').insert({
           org_id: orgId, code: newCode(), plan_id: planId, price_id: priceId, plan_name: plan.name, people: price.people,
           amount_cents: price.price_cents, holder_name: name, holder_cpf: cpf, holder_email: email, holder_phone: phone,
-          holder_birth: birth, dependents: deps, terms_version: termsVersion, terms_accepted_at: new Date().toISOString(),
+          holder_birth: birth, holder_cep: cep, holder_city: city, holder_uf: uf, dependents: deps, terms_version: termsVersion, terms_accepted_at: new Date().toISOString(),
           due_date: due, ip, user_agent: (req.headers.get('user-agent') ?? '').slice(0, 300),
         }).select('id, code').single();
         if (data) order = data as { id: string; code: string };
