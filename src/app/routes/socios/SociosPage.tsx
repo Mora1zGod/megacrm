@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, ArrowLeftRight, ArrowUpDown, Ban, BadgeCheck, CheckCircle2, CheckCheck, ChevronLeft, ChevronRight, Clock, Columns3, Download,
+  AlertTriangle, ArrowLeftRight, ArrowDown, ArrowUp, ArrowUpDown, Ban, BadgeCheck, CheckCircle2, CheckCheck, ChevronLeft, ChevronRight, Clock, Columns3, Download,
   FileText, Info, Layers, Loader2, PanelRightOpen, Printer, RefreshCw, Search, SlidersHorizontal, Users, Wallet, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -36,8 +36,22 @@ const LEGEND = [
 // situações separadas, CPF mascarado, painel do selecionado e ações por linha.
 
 type Quick = 'todos' | 'vigentes' | 'pendentes' | 'inadimplentes' | 'bloqueados' | 'facial_pendente' | 'transferidos' | 'encerrados' | 'divergencia';
-type Sort = 'numero' | 'nome' | 'nome_desc' | 'vencimento' | 'recentes' | 'contrato';
-const SORTS: Record<Sort, string> = { numero: 'Nº do passaporte (1, 2, 3…)', nome: 'Nome (A–Z)', nome_desc: 'Nome (Z–A)', vencimento: 'Próximo vencimento', recentes: 'Cadastrados por último', contrato: 'Situação do contrato' };
+type Sort = 'numero_desc' | 'numero' | 'nome' | 'nome_desc' | 'vencimento' | 'vencimento_desc' | 'recentes' | 'contrato' | 'contrato_desc';
+const SORTS: Record<Sort, string> = { numero_desc: 'Nº (maior primeiro)', numero: 'Nº (menor primeiro)', nome: 'Nome (A–Z)', nome_desc: 'Nome (Z–A)', vencimento: 'Próximo vencimento', vencimento_desc: 'Vencimento (mais distante)', recentes: 'Cadastrados por último', contrato: 'Situação do contrato', contrato_desc: 'Situação do contrato (Z–A)' };
+// clique no título da coluna: 1º clique = ordem crescente, 2º = decrescente (Nº começa decrescente, como no Pocket)
+const COL_SORT: Record<string, [Sort, Sort]> = { numero: ['numero_desc', 'numero'], nome: ['nome', 'nome_desc'], vencimento: ['vencimento', 'vencimento_desc'], contrato: ['contrato', 'contrato_desc'] };
+function SortHead({ col, label, sort, setSort, className, title }: { col: keyof typeof COL_SORT; label: string; sort: Sort; setSort: (s: Sort) => void; className: string; title?: string }) {
+  const [first, second] = COL_SORT[col];
+  const on = sort === first || sort === second;
+  const asc = sort === 'numero' || sort === 'nome' || sort === 'vencimento' || sort === 'contrato';
+  return (
+    <th className={className} title={title} aria-sort={on ? (asc ? 'ascending' : 'descending') : 'none'}>
+      <button type="button" onClick={() => setSort(sort === first ? second : first)} className={`inline-flex items-center gap-1 font-medium hover:text-[var(--color-text-primary)] ${on ? 'text-[var(--color-text-primary)]' : ''}`}>
+        {label}{on ? (asc ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />) : <ArrowUpDown className="h-3.5 w-3.5 opacity-40" />}
+      </button>
+    </th>
+  );
+}
 const PAGE_SIZES = [10, 25, 50, 100];
 
 type ColKey = 'plano' | 'composicao' | 'contrato' | 'financeiro' | 'aditivo' | 'vencimento' | 'acesso' | 'cadastro' | 'origem';
@@ -79,7 +93,7 @@ export default function SociosPage() {
   const [qRaw, setQRaw] = useState('');
   const q = useDebounced(qRaw.trim(), 300);
   const [filters, setFilters] = useState<Filters>({});
-  const [sort, setSort] = useState<Sort>('numero');
+  const [sort, setSort] = useState<Sort>('numero_desc');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
 
@@ -447,14 +461,14 @@ export default function SociosPage() {
                         <th className="w-[70px] px-1.5 py-2.5"><span className="sr-only">Editar / ver</span></th>
                         <th className="w-8 px-1 py-2.5"><input type="checkbox" aria-label="Selecionar todos da página" checked={allOnPage} onChange={(e) => checkPage(e.target.checked)} /></th>
                         <th className="w-7 px-1 py-2.5"><span className="sr-only">Situação</span></th>
-                        <th className="w-[64px] px-2 py-2.5 font-medium" title="Nº do passaporte (título)">Nº</th>
-                        <th className="px-2 py-2.5 font-medium">Titular</th>
+                        <SortHead col="numero" label="Nº" sort={sort} setSort={setSort} className="w-[70px] px-2 py-2.5" title="Nº do passaporte (título do Pocket)" />
+                        <SortHead col="nome" label="Titular" sort={sort} setSort={setSort} className="px-2 py-2.5" />
                         {show('plano') && <th className="w-[11%] px-2 py-2.5 font-medium">Plano</th>}
                         {show('composicao') && <th className="w-[7%] px-2 py-2.5 font-medium" title="Titular + dependentes cadastrados">Tit./Dep.</th>}
-                        {show('contrato') && <th className="w-[12%] px-2 py-2.5 font-medium">Contrato</th>}
+                        {show('contrato') && <SortHead col="contrato" label="Contrato" sort={sort} setSort={setSort} className="w-[12%] px-2 py-2.5" />}
                         {show('financeiro') && <th className="w-[10%] px-2 py-2.5 font-medium">Financeiro</th>}
                         {show('aditivo') && <th className="w-[9%] px-2 py-2.5 font-medium">Aditivo</th>}
-                        {show('vencimento') && <th className="w-[9%] px-2 py-2.5 font-medium">Próx. venc.</th>}
+                        {show('vencimento') && <SortHead col="vencimento" label="Próx. venc." sort={sort} setSort={setSort} className="w-[9%] px-2 py-2.5" />}
                         {show('acesso') && <th className="w-[11%] px-2 py-2.5 font-medium">Acesso</th>}
                         {show('cadastro') && <th className="w-[11%] px-2 py-2.5 font-medium">Cadastro</th>}
                         {show('origem') && <th className="w-[9%] px-2 py-2.5 font-medium">Origem</th>}

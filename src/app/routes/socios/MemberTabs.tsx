@@ -16,6 +16,7 @@ import {
   openSocFile, parseBRL, todayAcre, uploadSocFile, withReason, DEP_COLS, FIELD,
   type Acceptance, type Addendum, type ContractStatus, type Dependent, type FacialStatus, type Installment, type Member, type Plan, type PlanPrice,
   type RegistrationStatus, type SocDoc, type SocEvent,
+  MEMBER_COLS,
 } from './sociosShared';
 
 export interface Ctx {
@@ -225,7 +226,7 @@ export function ContractTab({ ctx, onChanged }: { ctx: Ctx; onChanged: (m: Membe
     </div>
   );
 }
-export const MEMBER_SELECT = 'id, titulo, plan_id, contract_status, registration_status, has_agreement, facial_status, addendum_status, origin, external_ref, last_sync_at, pocket_status, holder_name, holder_birth, holder_phone, holder_email, address, start_date, renewal_date, people_count, notes, contact_id, recad_submission_id, created_at, updated_at, holder_rg, holder_rg_issuer, address_cep, address_street, address_number, address_district, address_city, address_uf, fin_resp_name, fin_resp_phone, contract_date, start_milestone, contract_version, cedente_name, cedente_cnpj, price_id, acquisition_cents, contract_lote';
+export const MEMBER_SELECT = MEMBER_COLS;
 function pick(m: Member) {
   return {
     titulo: m.titulo ?? '', contract_date: m.contract_date ?? '', start_milestone: (m.start_milestone ?? 'a_validar') as string, start_date: m.start_date ?? '',

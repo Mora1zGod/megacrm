@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner';
 import {
   AlertTriangle, ArrowLeft, CalendarClock, Eye, FileText, History, Layers, Loader2, MapPin, MessageCircle, MoreHorizontal, Phone, Receipt, RefreshCw,
-  ScanFace, ShieldCheck, StickyNote, UserRound, UsersRound, Wallet,
+  ScanFace, ShieldCheck, StickyNote, UserRound, UsersRound, Wallet, UploadCloud,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar } from '@/components/ui/Avatar';
@@ -14,6 +14,7 @@ import { useOperators, operatorLabel } from '@/hooks/useOperators';
 import { usePermission } from '../../providers/PermissionsProvider';
 import { Card, Field, Notice, SaveBar, Select, TabsBar } from './formParts';
 import { NoteDialog } from './SociosListParts';
+import { PocketTab } from './PocketTab';
 import {
   AddendumTab, ContractStatusDialog, ContractTab, DependentsTab, DocumentsTab, FacialTab, HistoryTab, InstallmentsTab, MEMBER_SELECT, type Ctx,
 } from './MemberTabs';
@@ -25,12 +26,13 @@ import {
 } from './sociosShared';
 
 // Tela 3 — cadastro e edição do sócio. /socios/novo cria; /socios/:id abre com abas (?aba=…).
-type Tab = 'resumo' | 'titular' | 'dependentes' | 'contrato' | 'parcelas' | 'documentos' | 'aditivos' | 'facial' | 'historico';
+type Tab = 'resumo' | 'titular' | 'dependentes' | 'contrato' | 'parcelas' | 'documentos' | 'aditivos' | 'facial' | 'pocket' | 'historico';
 const TABS: { key: Tab; label: string; icon: React.ReactNode }[] = [
   { key: 'resumo', label: 'Resumo', icon: <Layers className="h-4 w-4" /> }, { key: 'titular', label: 'Titular', icon: <UserRound className="h-4 w-4" /> },
   { key: 'dependentes', label: 'Dependentes', icon: <UsersRound className="h-4 w-4" /> }, { key: 'contrato', label: 'Contrato', icon: <ShieldCheck className="h-4 w-4" /> },
   { key: 'parcelas', label: 'Parcelas', icon: <Receipt className="h-4 w-4" /> }, { key: 'documentos', label: 'Documentos', icon: <FileText className="h-4 w-4" /> },
   { key: 'aditivos', label: 'Aceites/Aditivos', icon: <StickyNote className="h-4 w-4" /> }, { key: 'facial', label: 'Acesso facial', icon: <ScanFace className="h-4 w-4" /> },
+  { key: 'pocket', label: 'Pocket', icon: <UploadCloud className="h-4 w-4" /> },
   { key: 'historico', label: 'Histórico', icon: <History className="h-4 w-4" /> },
 ];
 const LEGACY_TAB: Record<string, Tab> = { dependentes: 'dependentes', parcelas: 'parcelas', historico: 'historico' };
@@ -436,6 +438,7 @@ function ExistingMember({ id }: { id: string }) {
           {tab === 'documentos' && <DocumentsTab ctx={ctx} addendum={addendum} />}
           {tab === 'aditivos' && <AddendumTab ctx={ctx} addendum={addendum} />}
           {tab === 'facial' && <FacialTab ctx={ctx} onChanged={(m) => { setMember(m); void load(); }} />}
+          {tab === 'pocket' && <PocketTab ctx={ctx} onChanged={(p) => setMember((m) => (m ? { ...m, ...p } : m))} />}
           {tab === 'historico' && <HistoryTab ctx={ctx} />}
           {canManage && <SaveBar dirty={dirty} saving={saving} onSave={() => void saveHolder()} onDiscard={() => setH(base)} />}
         </div>

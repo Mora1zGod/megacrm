@@ -1199,3 +1199,21 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   "aguardando documentos"/"pendente de análise", dependentes que não passam nas regras vão para o histórico; erro vira `error_message`).
   Estorno/contestação só marcam o pedido. Permissões `site.view` / `site.manage` (dadas a quem tem `socios.manage`).
 - Cartão (Getnet) ainda não. Domínio amaipark.com ainda não aponta para o site.
+
+## Sócios ↔ Pocket na transição (30/11/2026)
+- Importação do Pocket (script `pocketimp.py` na VPS, fora do repo): planilha "Exportar" de Associados + situação (bolinha) lida da tela.
+  Sócio novo = origin 'pocket', `external_ref = 'pocket:<Título>'`, `pocket_status`; quem já existia (mesmo CPF) só tem os campos VAZIOS completados.
+  Repetir não duplica. O Exportar do Pocket não traz telefone/endereço/nascimento/dependentes — isso vem do recadastramento.
+- `titulo` (nº do passaporte) = Título do Pocket (`20261130160000_socios_numero.sql`). Lista ordena por nº DECRESCENTE por padrão
+  (`soc_members_page` sort `numero_desc`, igual ao Pocket); títulos das colunas Nº/Titular/Contrato/Próx. venc. ordenam ao clicar.
+- Campos do Pocket no cadastro (`20261130140000_socios_pocket_campos.sql`): `holder_phone2`, `process_number`, `payment_day`,
+  `maintenance_frequency`, `maintenance_cents`, `payment_method_note`. `MEMBER_SELECT` = `MEMBER_COLS` (uma lista só: coluna fora da lista
+  carrega vazia e o salvar apagaria o valor).
+- Aba "Pocket" do sócio (`PocketTab.tsx`, `20261130200000_socios_lancar_pocket.sql`): campos com `data-pocket` (mesmos nomes da Central de
+  Recadastramento + titulo, titular_rg/telefone/cep/endereco/numero/bairro/complemento/cidade/uf, pessoas, data_inicio, data_renovacao,
+  dia_pagamento, frequencia, manutencao, nr_processo, forma_pagamento; dependentes em `data-pocket-dependente`) e botão
+  `data-pocket-action="marcar-lancado"` → `soc_member_pocket_launched(p_member, p_undo)` (`pocket_launched_at/by`, só pela função, histórico).
+- Ligação recadastramento → sócio pelo CPF: script `socpocket.py` (SQL `recad_link.sql` no scratchpad): 1 envio por CPF (lançado > conferido >
+  pendente > em análise > novo), só completa campos vazios, dependentes só se o sócio não tem nenhum; erro num sócio não para os outros.
+- Carteirinha (`cardsHtml`): arte oficial em `public/site/cartao/frente.jpg|verso.jpg` (verso com QR e código apagados), 1 face por página
+  85,6×54 mm; código = nº do passaporte (dependentes nº-1, nº-2…); QR com `qrcode-generator` 1.4.4.

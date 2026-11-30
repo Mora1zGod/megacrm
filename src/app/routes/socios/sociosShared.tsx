@@ -58,6 +58,7 @@ export interface Member {
   price_id: string | null; acquisition_cents: number | null; contract_lote: number | null;
   holder_phone2: string | null; process_number: string | null; payment_day: number | null;
   maintenance_frequency: 'mensal' | 'anual' | 'vitalicia' | null; maintenance_cents: number | null; payment_method_note: string | null;
+  pocket_launched_at: string | null; pocket_launched_by: string | null;
 }
 // Linha calculada da lista (soc_members_page).
 export interface MemberRow {
@@ -79,7 +80,7 @@ export const DEP_COLS = 'id, member_id, name, cpf, birth_date, relationship, sta
 export interface Installment { id: string; member_id: string; number: number; due_date: string; amount_cents: number; status: 'aberta' | 'paga' | 'cancelada'; paid_at: string | null; source?: string }
 export interface SocEvent { id: string; kind: string; meta: Record<string, unknown>; actor: string | null; at: string }
 
-export const MEMBER_COLS = 'id, titulo, plan_id, contract_status, registration_status, has_agreement, facial_status, addendum_status, origin, external_ref, last_sync_at, pocket_status, holder_name, holder_birth, holder_phone, holder_email, address, start_date, renewal_date, people_count, notes, contact_id, recad_submission_id, created_at, updated_at, holder_rg, holder_rg_issuer, address_cep, address_street, address_number, address_district, address_city, address_uf, fin_resp_name, fin_resp_phone, contract_date, start_milestone, contract_version, cedente_name, cedente_cnpj, price_id, acquisition_cents, contract_lote, holder_phone2, process_number, payment_day, maintenance_frequency, maintenance_cents, payment_method_note';
+export const MEMBER_COLS = 'id, titulo, plan_id, contract_status, registration_status, has_agreement, facial_status, addendum_status, origin, external_ref, last_sync_at, pocket_status, holder_name, holder_birth, holder_phone, holder_email, address, start_date, renewal_date, people_count, notes, contact_id, recad_submission_id, created_at, updated_at, holder_rg, holder_rg_issuer, address_cep, address_street, address_number, address_district, address_city, address_uf, fin_resp_name, fin_resp_phone, contract_date, start_milestone, contract_version, cedente_name, cedente_cnpj, price_id, acquisition_cents, contract_lote, holder_phone2, process_number, payment_day, maintenance_frequency, maintenance_cents, payment_method_note, pocket_launched_at, pocket_launched_by';
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'muted' | 'violet';
 type Lbl = { label: string; tone: Tone };
@@ -301,6 +302,8 @@ export function eventText(e: SocEvent): string {
   const parc = () => (m.numero === 0 ? 'de entrada' : `nº ${m.numero}`);
   switch (e.kind) {
     case 'criado': return 'Sócio cadastrado';
+    case 'lancado_pocket': return 'Marcado como lançado no Pocket';
+    case 'pocket_lancamento_desfeito': return 'Desfeita a marcação de lançado no Pocket';
     case 'criado_do_recadastro': return 'Sócio criado a partir do recadastramento';
     case 'status': return `Situação (antiga): ${m.de} → ${m.para}`;
     case 'contrato': return `Contrato: ${de(CONTRACT)}`;
