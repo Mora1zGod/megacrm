@@ -70,11 +70,15 @@ export interface MemberRow {
   access_status: AccessStatus; facial_status: FacialStatus; addendum_status: AddendumStatus;
   origin: Origin; pocket_status: string | null; divergence: string | null;
   inst_total: number; inst_paid: number; inst_late: number; next_due: string | null; created_at: string;
+  pocket_launched_at?: string | null;
 }
 export interface Summary {
   total: number; vigentes: number; pendentes: number; inadimplentes: number; transferidos: number; encerrados: number;
   facial_pendente: number; bloqueados: number; divergencia: number; com_pocket: number;
+  pocket_ativos?: number; nao_lancados?: number;
 }
+// situação do sócio no Pocket (bolinha da lista do Pocket; vem da importação)
+export const POCKET_STATUS: Record<string, string> = { pendente: 'Pendente', ativo: 'Ativo', inadimplente: 'Inadimplente', inativo: 'Inativo', transferido: 'Transferido', rescindido: 'Rescindido' };
 export interface Dependent { id: string; member_id: string; name: string; cpf: string | null; birth_date: string | null; relationship: string; status: 'ativo' | 'retirado'; doc_status: 'pendente' | 'conferido' | 'faltante'; removed_at: string | null; removed_reason: string | null; created_at: string }
 export const DEP_COLS = 'id, member_id, name, cpf, birth_date, relationship, status, doc_status, removed_at, removed_reason, created_at';
 export interface Installment { id: string; member_id: string; number: number; due_date: string; amount_cents: number; status: 'aberta' | 'paga' | 'cancelada'; paid_at: string | null; source?: string }
@@ -328,6 +332,10 @@ export function eventText(e: SocEvent): string {
     case 'parcela_cancelada': return `Parcela ${parc()} cancelada`;
     case 'parcela_aberta': return `Parcela ${parc()} voltou para aberta`;
     case 'parcela_editada': return `Parcela ${parc()} alterada`;
+    case 'cobranca_emitida': return `Cobrança ${m.forma === 'BOLETO' ? 'por boleto' : 'Pix'} emitida (parcela ${m.parcela === 0 ? 'de entrada' : `nº ${m.parcela}`}, ${brl(Number(m.valor))})`;
+    case 'cobranca_cancelada': return `Cobrança ${m.forma === 'BOLETO' ? 'por boleto' : 'Pix'} cancelada`;
+    case 'cobranca_paga': return `Parcela ${m.parcela === 0 ? 'de entrada' : `nº ${m.parcela}`} paga pelo ASAAS (${m.forma === 'BOLETO' ? 'boleto' : 'Pix'}, ${brl(Number(m.valor))})`;
+    case 'cobranca_estornada': return `Pagamento da parcela ${m.parcela === 0 ? 'de entrada' : `nº ${m.parcela}`} estornado no ASAAS`;
     default: return e.kind;
   }
 }

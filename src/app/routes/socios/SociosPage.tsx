@@ -15,12 +15,17 @@ import { ActionBar, AdvancedFilter, RowButtons, StatusDot, StatusLegend, type Ad
 import { ChipsBar, FiltersDrawer, NoteDialog, RowMenu, SidePanel, filterCount, type Chip, type Filters, type RowAction } from './SociosListParts';
 import {
   ACCESS, ADDENDUM, CONTRACT, FACIAL, FAMILY, FINANCIAL, ORIGIN, REGISTRATION, Pill, boxCls, copyText, dbError, fmtDate, waLink,
-  inputCls, labelCls, type ContractStatus, type MemberRow, type Plan, type Summary,
+  inputCls, labelCls, POCKET_STATUS, type ContractStatus, type MemberRow, type Plan, type Summary,
 } from './sociosShared';
 
 // bolinha de situação (como a legenda do Pocket): contrato + financeiro
 const DOTS = { pendente: '#B0B7C3', ativo: '#2E7D32', inadimplente: '#E53935', encerrado: '#111827', transferido: '#F48FB1', rescindido: '#8D2B2B' };
 function memberDot(r: MemberRow): { color: string; label: string } {
+  // enquanto o Pocket é o oficial, quem tem situação do Pocket e ainda não tem contrato vigente no CRM mostra a bolinha do Pocket
+  if (r.pocket_status && r.contract_status !== 'vigente') {
+    const c = r.pocket_status === 'inativo' ? DOTS.encerrado : (DOTS as Record<string, string>)[r.pocket_status] ?? DOTS.pendente;
+    return { color: c, label: `Pocket: ${POCKET_STATUS[r.pocket_status] ?? r.pocket_status}` };
+  }
   if (r.contract_status === 'rescindido') return { color: DOTS.rescindido, label: 'Rescindido' };
   if (r.contract_status === 'transferido') return { color: DOTS.transferido, label: 'Transferido' };
   if (r.contract_status === 'encerrado') return { color: DOTS.encerrado, label: 'Encerrado / inativo' };
@@ -35,7 +40,7 @@ const LEGEND = [
 // Sócios — tela 1 (listagem). Lista paginada no servidor (soc_members_page), indicadores (soc_members_summary),
 // situações separadas, CPF mascarado, painel do selecionado e ações por linha.
 
-type Quick = 'todos' | 'vigentes' | 'pendentes' | 'inadimplentes' | 'bloqueados' | 'facial_pendente' | 'transferidos' | 'encerrados' | 'divergencia';
+type Quick = 'todos' | 'vigentes' | 'pendentes' | 'inadimplentes' | 'bloqueados' | 'facial_pendente' | 'transferidos' | 'encerrados' | 'divergencia' | 'pocket_ativos' | 'nao_lancados';
 type Sort = 'numero_desc' | 'numero' | 'nome' | 'nome_desc' | 'vencimento' | 'vencimento_desc' | 'recentes' | 'contrato' | 'contrato_desc';
 const SORTS: Record<Sort, string> = { numero_desc: 'Nº (maior primeiro)', numero: 'Nº (menor primeiro)', nome: 'Nome (A–Z)', nome_desc: 'Nome (Z–A)', vencimento: 'Próximo vencimento', vencimento_desc: 'Vencimento (mais distante)', recentes: 'Cadastrados por último', contrato: 'Situação do contrato', contrato_desc: 'Situação do contrato (Z–A)' };
 // clique no título da coluna: 1º clique = ordem crescente, 2º = decrescente (Nº começa decrescente, como no Pocket)
@@ -262,6 +267,10 @@ export default function SociosPage() {
     { key: 'transferidos', label: 'Transferidos', count: s?.transferidos, dot: '#8B5CF6' },
     { key: 'encerrados', label: 'Encerrados / rescindidos', count: s?.encerrados, dot: '#94A3B8' },
     { key: 'divergencia', label: 'Divergência Pocket', count: s?.divergencia, dot: '#EAB308' },
+    ...(s?.nao_lancados != null ? [
+      { key: 'pocket_ativos', label: 'Ativos no Pocket', count: s.pocket_ativos, dot: DOTS.ativo },
+      { key: 'nao_lancados', label: 'Não lançados no Pocket', count: s.nao_lancados, dot: '#0057D6' },
+    ] : []),
   ];
   const nf = filterCount(filters);
   const show = (k: ColKey) => cols.has(k);
@@ -276,7 +285,18 @@ export default function SociosPage() {
   const needOne = !one ? 'Marque um sócio só' : false;
   const contractAct = (key: string, label: string, to: ContractStatus, icon: React.ReactNode): BarAction =>
     ({ key, label, icon, disabled: needMany, onClick: () => setBatch({ to, list: targets }) });
+  async function markLaunched(list: MemberRow[]) {
+    let ok = 0; const fail: string[] = [];
+    for (const m of list) {
+      const { error: e } = await getSupabase().rpc('soc_member_pocket_launched', { p_member: m.id, p_undo: false });
+      if (e) fail.push(`${m.holder_name}: ${dbError(e.message)}`); else ok++;
+    }
+    if (ok) toast.success(`${ok} marcado(s) como lançado no Pocket`);
+    if (fail.length) toast.error(`${fail.length} não marcado(s)`, { description: fail.slice(0, 3).join(' · ') });
+    setChecked(new Map()); reload();
+  }
   const barActions: BarAction[] = [
+    { key: 'lancado', label: 'Marcar como lançado no Pocket', icon: <CheckCheck className="h-4 w-4" />, disabled: needMany, onClick: () => void markLaunched(targets) },
     contractAct('pendente', 'Contrato pendente (aguardando documentos)', 'aguardando_documentos', <AlertTriangle className="h-4 w-4" />),
     contractAct('ativar', 'Ativar (contrato vigente)', 'vigente', <CheckCheck className="h-4 w-4" />),
     contractAct('inativar', 'Inativar (encerrar contrato)', 'encerrado', <Ban className="h-4 w-4" />),
@@ -295,6 +315,8 @@ export default function SociosPage() {
     { key: 'registration', label: 'Cadastro', kind: 'select', conds: ['igual'], options: Object.entries(REGISTRATION).map(([k, v]) => [k, v.label]) },
     { key: 'addendum', label: 'Aditivo', kind: 'select', conds: ['igual'], options: Object.entries(ADDENDUM).map(([k, v]) => [k, v.label]) },
     { key: 'origin', label: 'Origem', kind: 'select', conds: ['igual'], options: Object.entries(ORIGIN) },
+    { key: 'pocket', label: 'Situação no Pocket', kind: 'select', conds: ['igual'], options: [...Object.entries(POCKET_STATUS), ['sem', 'Sem dado do Pocket']] },
+    { key: 'launched', label: 'Lançado no Pocket', kind: 'select', conds: ['igual'], options: [['sim', 'Sim'], ['nao', 'Não']] },
   ];
   const applyAdv = (v: AdvValue) => {
     if (adv && adv.field !== 'q') setFilters((f) => ({ ...f, [adv.field]: undefined }));
@@ -461,15 +483,15 @@ export default function SociosPage() {
                         <th className="w-[70px] px-1.5 py-2.5"><span className="sr-only">Editar / ver</span></th>
                         <th className="w-8 px-1 py-2.5"><input type="checkbox" aria-label="Selecionar todos da página" checked={allOnPage} onChange={(e) => checkPage(e.target.checked)} /></th>
                         <th className="w-7 px-1 py-2.5"><span className="sr-only">Situação</span></th>
-                        <SortHead col="numero" label="Nº" sort={sort} setSort={setSort} className="w-[70px] px-2 py-2.5" title="Nº do passaporte (título do Pocket)" />
+                        <SortHead col="numero" label="Nº" sort={sort} setSort={setSort} className="w-[64px] px-2 py-2.5" title="Nº do passaporte (título do Pocket)" />
                         <SortHead col="nome" label="Titular" sort={sort} setSort={setSort} className="px-2 py-2.5" />
-                        {show('plano') && <th className="w-[11%] px-2 py-2.5 font-medium">Plano</th>}
-                        {show('composicao') && <th className="w-[7%] px-2 py-2.5 font-medium" title="Titular + dependentes cadastrados">Tit./Dep.</th>}
-                        {show('contrato') && <SortHead col="contrato" label="Contrato" sort={sort} setSort={setSort} className="w-[12%] px-2 py-2.5" />}
-                        {show('financeiro') && <th className="w-[10%] px-2 py-2.5 font-medium">Financeiro</th>}
-                        {show('aditivo') && <th className="w-[9%] px-2 py-2.5 font-medium">Aditivo</th>}
-                        {show('vencimento') && <SortHead col="vencimento" label="Próx. venc." sort={sort} setSort={setSort} className="w-[9%] px-2 py-2.5" />}
-                        {show('acesso') && <th className="w-[11%] px-2 py-2.5 font-medium">Acesso</th>}
+                        {show('plano') && <th className="w-[10%] px-2 py-2.5 font-medium">Plano</th>}
+                        {show('composicao') && <th className="w-[6%] px-2 py-2.5 font-medium" title="Titular + dependentes cadastrados">Tit./Dep.</th>}
+                        {show('contrato') && <SortHead col="contrato" label="Contrato" sort={sort} setSort={setSort} className="w-[11%] px-2 py-2.5" />}
+                        {show('financeiro') && <th className="w-[9%] px-2 py-2.5 font-medium">Financeiro</th>}
+                        {show('aditivo') && <th className="w-[8%] px-2 py-2.5 font-medium">Aditivo</th>}
+                        {show('vencimento') && <SortHead col="vencimento" label="Próx. venc." sort={sort} setSort={setSort} className="w-[8%] px-2 py-2.5" />}
+                        {show('acesso') && <th className="w-[10%] px-2 py-2.5 font-medium">Acesso</th>}
                         {show('cadastro') && <th className="w-[11%] px-2 py-2.5 font-medium">Cadastro</th>}
                         {show('origem') && <th className="w-[9%] px-2 py-2.5 font-medium">Origem</th>}
                         <th className="w-12 px-2 py-2.5"><span className="sr-only">Ações</span></th>
@@ -482,7 +504,7 @@ export default function SociosPage() {
                           <td className="px-1.5 py-2"><RowButtons label={r.holder_name} onEdit={() => navigate(`/socios/${r.id}`)} onView={() => openRow(r)} /></td>
                           <td className="px-1 py-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Selecionar ${r.holder_name}`} checked={checked.has(r.id)} onChange={(e) => check(r, e.target.checked)} /></td>
                           <td className="px-1 py-2"><StatusDot {...(({ color, label }) => ({ color, title: label }))(memberDot(r))} /></td>
-                          <td className="truncate px-2 py-2 font-semibold tabular-nums text-[var(--color-text-primary)]" title={r.titulo ?? 'Sem nº'}>{r.titulo ?? <span className="font-normal text-[var(--color-text-muted)]">—</span>}</td>
+                          <td className="truncate px-2 py-2 font-semibold tabular-nums text-[var(--color-text-primary)]" title={r.titulo ?? 'Sem nº'}>{r.titulo ?? <span className="font-normal text-[var(--color-text-muted)]">—</span>}{r.pocket_launched_at && <span className="block text-[10px] font-medium text-[var(--color-success)]" title={`Lançado no Pocket em ${fmtDate(r.pocket_launched_at)}`}>✓ Pocket</span>}</td>
                           <td className="px-2 py-2">
                             <div className="flex min-w-0 items-center gap-2.5">
                               <Avatar name={r.holder_name} size="sm" />
@@ -584,6 +606,8 @@ function filterLabel(k: string, v: string, plans: Plan[]): string {
     case 'access': return `Acesso: ${ACCESS[v as keyof typeof ACCESS]?.label ?? v}`;
     case 'addendum': return `Aditivo: ${ADDENDUM[v as keyof typeof ADDENDUM]?.label ?? v}`;
     case 'origin': return `Origem: ${ORIGIN[v as keyof typeof ORIGIN] ?? v}`;
+    case 'pocket': return `Pocket: ${v === 'sem' ? 'sem dado' : POCKET_STATUS[v] ?? v}`;
+    case 'launched': return v === 'sim' ? 'Lançado no Pocket' : 'Não lançado no Pocket';
     case 'due_from': return `Venc. a partir de ${fmtDate(v)}`;
     case 'due_to': return `Venc. até ${fmtDate(v)}`;
     default: return v;

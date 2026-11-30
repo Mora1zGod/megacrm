@@ -15,7 +15,7 @@ import { getSupabase } from '@/lib/supabase';
 import { formatPhoneDisplay } from '@/lib/phone';
 import {
   ACCESS, ADDENDUM, CONTRACT, FACIAL, FAMILY, FINANCIAL, ORIGIN, REGISTRATION, Pill, accessReason, boxCls, copyText, dbError,
-  fmtDate, inputCls, labelCls, waLink,
+  fmtDate, inputCls, labelCls, waLink, POCKET_STATUS,
   type AccessStatus, type AddendumStatus, type ContractStatus, type FinancialStatus, type MemberRow, type Origin, type Plan,
   type RegistrationStatus,
 } from './sociosShared';
@@ -102,6 +102,7 @@ export function ChipsBar({ chips, value, onChange }: { chips: Chip[]; value: str
 export interface Filters {
   family?: string; plan_id?: string; contract?: ContractStatus; registration?: RegistrationStatus; financial?: FinancialStatus;
   access?: AccessStatus; origin?: Origin; addendum?: AddendumStatus; due_from?: string; due_to?: string;
+  pocket?: string; launched?: 'sim' | 'nao';
 }
 export const filterCount = (f: Filters) => Object.values(f).filter(Boolean).length;
 
@@ -145,6 +146,8 @@ export function FiltersDrawer({ value, plans, onApply, onClose }: { value: Filte
           {sel('access', 'Acesso ao parque', Object.entries(ACCESS).map(([k, v]) => [k, v.label]))}
           {sel('addendum', 'Aditivo', Object.entries(ADDENDUM).map(([k, v]) => [k, v.label]))}
           {sel('origin', 'Origem do dado', Object.entries(ORIGIN))}
+          {sel('pocket', 'Situação no Pocket', [...Object.entries(POCKET_STATUS), ['sem', 'Sem dado do Pocket']])}
+          {sel('launched', 'Lançado no Pocket', [['sim', 'Sim'], ['nao', 'Não']])}
           <div className="grid grid-cols-2 gap-3">
             <label className={labelCls}>Próx. vencimento de<input type="date" className={inputCls} value={f.due_from ?? ''} onChange={set('due_from')} /></label>
             <label className={labelCls}>até<input type="date" className={inputCls} value={f.due_to ?? ''} onChange={set('due_to')} /></label>

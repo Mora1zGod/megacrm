@@ -12,6 +12,8 @@
 //
 // Pedido do SITE (externalReference = 'site:<pedido>', 30/11/2026): pago → site_order_paid (cria o sócio,
 // idempotente); estorno/cancelamento só registram o evento no pedido (a equipe decide o que fazer com o sócio).
+// Parcela de SÓCIO (externalReference = 'soc:<cobrança>', soc-cobranca): pago → soc_charge_paid (parcela 'paga'),
+// estorno → soc_charge_refunded (parcela volta a 'aberta'), apagada/vencida → só marca a cobrança.
 // ============================================================================
 
 import { getAdminClient } from '../_shared/supabase-admin.ts';
@@ -55,6 +57,7 @@ Deno.serve(async (req) => {
   const db = getAdminClient();
   const ext = typeof pay.externalReference === 'string' ? pay.externalReference : '';
   if (ext.startsWith('site:')) return await handleSiteOrder(db, org, ext.slice(5), event, pay);
+  if (ext.startsWith('soc:')) return await handleMemberCharge(db, org, ext.slice(4), event, pay);
   let { data: charge } = await db.from('fin_charges').select('id, org_id, status').eq('provider', 'asaas').eq('provider_id', providerId).maybeSingle();
   // Fallback: externalReference = id da cobrança no CRM (corrida entre criar e o 1º evento).
   if (!charge && typeof pay.externalReference === 'string' && UUID_RE.test(pay.externalReference)) {
@@ -112,6 +115,35 @@ async function handleSiteOrder(db: ReturnType<typeof getAdminClient>, org: strin
     }
   } catch (err) {
     console.error(JSON.stringify({ event: 'site_order_webhook_error', asaas_event: event, message: err instanceof Error ? err.message : String(err) }));
+    return jsonResponse({ ok: false }, { status: 500 });
+  }
+  return jsonResponse({ ok: true });
+}
+
+// Parcela de sócio (Sócios → Parcelas → Pix/Boleto).
+async function handleMemberCharge(db: ReturnType<typeof getAdminClient>, org: string, chargeId: string, event: string, pay: Record<string, unknown>) {
+  if (!UUID_RE.test(chargeId)) return jsonResponse({ ok: true, ignored: 'cobrança inválida' });
+  const { data } = await db.from('soc_charges').select('id, org_id, status').eq('id', chargeId).maybeSingle();
+  const c = data as { id: string; org_id: string; status: string } | null;
+  if (!c || c.org_id !== org) return jsonResponse({ ok: true, ignored: 'cobrança desconhecida' });
+  try {
+    if (event === 'PAYMENT_RECEIVED' || event === 'PAYMENT_CONFIRMED' || event === 'PAYMENT_RECEIVED_IN_CASH') {
+      const paidDate = String(pay.clientPaymentDate ?? pay.paymentDate ?? pay.confirmedDate ?? '').slice(0, 10) || null;
+      const { error } = await db.rpc('soc_charge_paid', { p_charge: c.id, p_paid_date: paidDate, p_value_cents: asaasToCents(pay.value), p_event: event });
+      if (error) throw error;
+    } else if (event === 'PAYMENT_REFUNDED') {
+      const { error } = await db.rpc('soc_charge_refunded', { p_charge: c.id, p_event: event });
+      if (error) throw error;
+    } else if (event === 'PAYMENT_DELETED') {
+      if (c.status !== 'paid') await db.from('soc_charges').update({ status: 'canceled', last_event: event }).eq('id', c.id);
+    } else if (event === 'PAYMENT_OVERDUE') {
+      // vencida no ASAAS: a parcela continua aberta no CRM (o atraso é calculado pela data)
+      await db.from('soc_charges').update({ last_event: event }).eq('id', c.id);
+    } else {
+      await db.from('soc_charges').update({ last_event: event }).eq('id', c.id);
+    }
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'soc_charge_webhook_error', asaas_event: event, message: err instanceof Error ? err.message : String(err) }));
     return jsonResponse({ ok: false }, { status: 500 });
   }
   return jsonResponse({ ok: true });

@@ -1217,3 +1217,16 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   pendente > em análise > novo), só completa campos vazios, dependentes só se o sócio não tem nenhum; erro num sócio não para os outros.
 - Carteirinha (`cardsHtml`): arte oficial em `public/site/cartao/frente.jpg|verso.jpg` (verso com QR e código apagados), 1 face por página
   85,6×54 mm; código = nº do passaporte (dependentes nº-1, nº-2…); QR com `qrcode-generator` 1.4.4.
+- Lista na transição (`20261130240000_socios_pocket_lista.sql`): bolinha = situação do Pocket enquanto o contrato no CRM não é vigente;
+  chips "Ativos no Pocket" e "Não lançados no Pocket" (sem marcação, ignorando rescindido/transferido/inativo); filtros `pocket` e `launched`;
+  Ações → "Marcar como lançado no Pocket" para os marcados; "✓ Pocket" embaixo do nº.
+
+## Cobrança das parcelas dos sócios (30/11/2026) — `20261130260000_socios_cobranca.sql`, edge `soc-cobranca`
+- `soc_charges` (1 em aberto por parcela, índice `soc_charges_one_open`); a tela só LÊ (socios.view); grava só a edge (service role).
+- `soc-cobranca` (`socios.finance`): `create {installment_id, billing_type PIX|BOLETO}` → cliente ASAAS pelo CPF do titular (procura antes de
+  criar; guarda `soc_members.asaas_customer_id`), vencimento passado vira hoje (Acre), boleto ≥ R$ 5, `externalReference = 'soc:<cobrança>'`;
+  `cancel {charge_id}` (DELETE no ASAAS). Mesma conta ASAAS do Financeiro (credenciais da org).
+- `fin-asaas-webhook`: `soc:` → `soc_charge_paid` (parcela 'paga' com a data do pagamento, idempotente) / `soc_charge_refunded` (volta a 'aberta').
+  Eventos `cobranca_emitida/cancelada/paga/estornada` no histórico.
+- Tela (`memberCharges.tsx`, aba Parcelas): botões Pix/Boleto por parcela aberta; com cobrança em aberto: Copiar Pix, Copiar link, Abrir,
+  WhatsApp (wa.me com texto pronto — não envia sozinho) e Cancelar; "Paga"/cancelar manual somem enquanto há cobrança em aberto.

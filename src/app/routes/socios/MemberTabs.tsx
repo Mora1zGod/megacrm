@@ -1,5 +1,6 @@
 // Abas do cadastro do sócio (tela 3): Dependentes, Contrato, Parcelas, Documentos, Aceites/Aditivos, Acesso facial, Histórico.
 import { MemberDocsGenerator } from './docTemplates';
+import { InstallmentCharge, useMemberCharges } from './memberCharges';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -323,6 +324,7 @@ const INST_LABEL = { paga: 'Paga', cancelada: 'Cancelada', vencida: 'Vencida', a
 const INST_COLOR = { paga: 'text-[var(--color-success)]', cancelada: 'text-[var(--color-text-muted)] line-through', vencida: 'text-[var(--color-error)]', aberta: 'text-[var(--color-text-secondary)]' } as const;
 export function InstallmentsTab({ ctx, addendum, onChanged }: { ctx: Ctx; addendum: Addendum | null; onChanged: (m: Member) => void }) {
   const { member, inst, canFinance } = ctx;
+  const { charges, missing: chargesMissing, reload: reloadCharges } = useMemberCharges(member.id);
   const [gen, setGen] = useState(false);
   const [cancel, setCancel] = useState<Installment | null>(null);
   const paidSum = inst.filter((i) => i.status === 'paga').reduce((s, i) => s + i.amount_cents, 0);
@@ -360,7 +362,8 @@ export function InstallmentsTab({ ctx, addendum, onChanged }: { ctx: Ctx; addend
                   <span className="w-28 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">{brl(i.amount_cents)}</span>
                   <span className={`min-w-[110px] font-semibold ${INST_COLOR[st]}`}>{INST_LABEL[st]}{i.paid_at ? ` em ${fmtDate(i.paid_at)}` : ''}</span>
                   <span className="text-xs text-[var(--color-text-muted)]">Origem: {i.source === 'importacao' ? 'importação' : i.source === 'pocket' ? 'Pocket' : 'CRM'}</span>
-                  {canFinance && <span className="ml-auto flex gap-1">
+                  {!chargesMissing && <span className="ml-auto"><InstallmentCharge member={member} inst={i} charges={charges} canFinance={canFinance} onChanged={() => { void reloadCharges(); ctx.reload(); }} /></span>}
+                  {canFinance && !charges.some((c) => c.installment_id === i.id && (c.status === 'open' || c.status === 'pending')) && <span className={`${chargesMissing ? 'ml-auto ' : ''}flex gap-1`}>
                     {i.status === 'aberta' ? <>
                       <Button size="sm" variant="outline" onClick={() => void setStatus(i, 'paga')}><Check className="h-3.5 w-3.5" /> Paga</Button>
                       <Button size="icon" variant="ghost" aria-label="Cancelar parcela" onClick={() => setCancel(i)}><X /></Button>
@@ -371,7 +374,8 @@ export function InstallmentsTab({ ctx, addendum, onChanged }: { ctx: Ctx; addend
             })}
           </ul>
         )}
-        {!canFinance && <p className="mt-2 text-xs text-[var(--color-text-muted)]">Lançar e baixar parcelas exige a permissão financeira dos sócios.</p>}
+        {!canFinance && <p className="mt-2 text-xs text-[var(--color-text-muted)]">Lançar, cobrar e baixar parcelas exige a permissão financeira dos sócios.</p>}
+        {canFinance && !chargesMissing && inst.some((i) => i.status === 'aberta') && <p className="mt-2 text-xs text-[var(--color-text-muted)]">Pix/Boleto gera a cobrança no ASAAS (mesma conta do Financeiro). Quando o sócio pagar, a parcela é baixada sozinha.</p>}
       </Card>
       <Card title="Manutenção mensal (separada da aquisição)">
         {addendum ? (
