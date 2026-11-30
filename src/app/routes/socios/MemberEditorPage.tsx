@@ -39,13 +39,22 @@ type Holder = {
   holder_name: string; holder_cpf: string; holder_birth: string; holder_rg: string; holder_rg_issuer: string; holder_phone: string; holder_email: string;
   address_cep: string; address_street: string; address_number: string; address_district: string; address_city: string; address_uf: string; address: string;
   fin_resp_name: string; fin_resp_phone: string; notes: string;
+  holder_phone2: string; process_number: string; payment_day: string; maintenance_frequency: string; maintenance_value: string; payment_method_note: string;
 };
 const holderOf = (m: Member | null): Holder => ({
   holder_name: m?.holder_name ?? '', holder_cpf: '', holder_birth: m?.holder_birth ?? '', holder_rg: m?.holder_rg ?? '', holder_rg_issuer: m?.holder_rg_issuer ?? '',
   holder_phone: m?.holder_phone ? maskPhoneBR(m.holder_phone) : '', holder_email: m?.holder_email ?? '', address_cep: m?.address_cep ?? '',
   address_street: m?.address_street ?? '', address_number: m?.address_number ?? '', address_district: m?.address_district ?? '', address_city: m?.address_city ?? '',
   address_uf: m?.address_uf ?? '', address: m?.address ?? '', fin_resp_name: m?.fin_resp_name ?? '', fin_resp_phone: m?.fin_resp_phone ? maskPhoneBR(m.fin_resp_phone) : '', notes: m?.notes ?? '',
+  holder_phone2: m?.holder_phone2 ? maskPhoneBR(m.holder_phone2) : '', process_number: m?.process_number ?? '', payment_day: m?.payment_day != null ? String(m.payment_day) : '',
+  maintenance_frequency: m?.maintenance_frequency ?? '', maintenance_value: m?.maintenance_cents != null ? (m.maintenance_cents / 100).toFixed(2).replace('.', ',') : '',
+  payment_method_note: m?.payment_method_note ?? '',
 });
+const moneyCents = (s: string): number | null => {
+  const t = s.trim(); if (!t) return null;
+  const n = Number(t.replace(/\./g, '').replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : NaN;
+};
 function validateHolder(h: Holder, isNew: boolean): string | null {
   if (h.holder_name.trim().length < 3) return 'Informe o nome completo do titular.';
   const cpf = onlyDigits(h.holder_cpf);
@@ -58,6 +67,10 @@ function validateHolder(h: Holder, isNew: boolean): string | null {
   if (h.address_uf && !/^[A-Za-z]{2}$/.test(h.address_uf)) return 'UF com 2 letras.';
   const fp = onlyDigits(h.fin_resp_phone);
   if (fp && (fp.length < 10 || fp.length > 11)) return 'Celular do responsável com DDD.';
+  const p2 = onlyDigits(h.holder_phone2);
+  if (p2 && (p2.length < 10 || p2.length > 11)) return 'Telefone fixo com DDD (10 ou 11 números).';
+  if (h.payment_day && !(Number(h.payment_day) >= 1 && Number(h.payment_day) <= 31)) return 'Dia de pagamento entre 1 e 31.';
+  if (Number.isNaN(moneyCents(h.maintenance_value))) return 'Valor da manutenção inválido.';
   return null;
 }
 function holderRow(h: Holder): Record<string, unknown> {
@@ -67,6 +80,8 @@ function holderRow(h: Holder): Record<string, unknown> {
     holder_phone: onlyDigits(h.holder_phone) || null, holder_email: n(h.holder_email)?.toLowerCase() ?? null, address_cep: onlyDigits(h.address_cep) || null,
     address_street: n(h.address_street), address_number: n(h.address_number), address_district: n(h.address_district), address_city: n(h.address_city),
     address_uf: n(h.address_uf)?.toUpperCase() ?? null, address: n(h.address), fin_resp_name: n(h.fin_resp_name), fin_resp_phone: onlyDigits(h.fin_resp_phone) || null, notes: n(h.notes),
+    holder_phone2: onlyDigits(h.holder_phone2) || null, process_number: n(h.process_number), payment_day: h.payment_day ? Number(h.payment_day) : null,
+    maintenance_frequency: h.maintenance_frequency || null, maintenance_cents: moneyCents(h.maintenance_value), payment_method_note: n(h.payment_method_note),
   };
 }
 
@@ -103,6 +118,7 @@ function HolderForm({ h, setH, isNew, canEdit, canCpf, onRevealCpf }: { h: Holde
       <Card title="Contato" icon={<Phone className="h-4 w-4" />}>
         <div className="grid gap-3 @min-[560px]/mem:grid-cols-2">
           <Field label="Celular / WhatsApp"><input className={inputCls} inputMode="tel" value={h.holder_phone} onChange={(e) => setH({ ...h, holder_phone: maskPhoneBR(e.target.value) })} disabled={!canEdit} placeholder="(68) 99999-9999" /></Field>
+          <Field label="Telefone fixo"><input className={inputCls} inputMode="tel" value={h.holder_phone2} onChange={(e) => setH({ ...h, holder_phone2: maskPhoneBR(e.target.value) })} disabled={!canEdit} placeholder="(68) 3222-0000" /></Field>
           <Field label="E-mail"><input className={inputCls} type="email" value={h.holder_email} onChange={set('holder_email')} disabled={!canEdit} maxLength={254} /></Field>
           <Field label="Responsável financeiro (se não for o titular)"><input className={inputCls} value={h.fin_resp_name} onChange={set('fin_resp_name')} disabled={!canEdit} maxLength={120} /></Field>
           <Field label="Celular do responsável"><input className={inputCls} inputMode="tel" value={h.fin_resp_phone} onChange={(e) => setH({ ...h, fin_resp_phone: maskPhoneBR(e.target.value) })} disabled={!canEdit} /></Field>
@@ -117,6 +133,19 @@ function HolderForm({ h, setH, isNew, canEdit, canCpf, onRevealCpf }: { h: Holde
           <Field label="Cidade" className="@min-[560px]/mem:col-span-3"><input className={inputCls} value={h.address_city} onChange={set('address_city')} disabled={!canEdit} maxLength={80} /></Field>
           <Field label="UF"><input className={inputCls} value={h.address_uf} onChange={(e) => setH({ ...h, address_uf: e.target.value.toUpperCase().slice(0, 2) })} disabled={!canEdit} /></Field>
           <Field label="Complemento" className="@min-[560px]/mem:col-span-6"><input className={inputCls} value={h.address} onChange={set('address')} disabled={!canEdit} maxLength={300} /></Field>
+        </div>
+      </Card>
+      <Card title="Pagamento e manutenção" icon={<Receipt className="h-4 w-4" />} className="@min-[1000px]/mem:col-span-2">
+        <div className="grid gap-3 @min-[560px]/mem:grid-cols-4">
+          <Field label="Dia de pagamento"><input className={inputCls} inputMode="numeric" value={h.payment_day} onChange={(e) => setH({ ...h, payment_day: onlyDigits(e.target.value).slice(0, 2) })} disabled={!canEdit} placeholder="1 a 31" /></Field>
+          <Field label="Frequência da manutenção">
+            <select className={inputCls} value={h.maintenance_frequency} onChange={(e) => setH({ ...h, maintenance_frequency: e.target.value })} disabled={!canEdit}>
+              <option value="">—</option><option value="mensal">Mensal</option><option value="anual">Anual</option><option value="vitalicia">Vitalícia</option>
+            </select>
+          </Field>
+          <Field label="R$ manutenção (titular + dependentes)" help="Valor combinado com o sócio. Não gera cobrança sozinho."><input className={inputCls} inputMode="decimal" value={h.maintenance_value} onChange={set('maintenance_value')} disabled={!canEdit} placeholder="0,00" /></Field>
+          <Field label="Nº do processo"><input className={inputCls} value={h.process_number} onChange={set('process_number')} disabled={!canEdit} maxLength={60} /></Field>
+          <Field label="Forma de pagamento" className="@min-[560px]/mem:col-span-4"><textarea aria-label="Forma de pagamento" className={`${inputCls} h-16 py-2`} value={h.payment_method_note} onChange={set('payment_method_note')} disabled={!canEdit} maxLength={500} /></Field>
         </div>
       </Card>
       <Card title="Observações internas" icon={<StickyNote className="h-4 w-4" />} className="@min-[1000px]/mem:col-span-2">

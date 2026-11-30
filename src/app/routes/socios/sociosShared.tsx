@@ -56,6 +56,8 @@ export interface Member {
   address_district: string | null; address_city: string | null; address_uf: string | null; fin_resp_name: string | null; fin_resp_phone: string | null;
   contract_date: string | null; start_milestone: Milestone; contract_version: string | null; cedente_name: string | null; cedente_cnpj: string | null;
   price_id: string | null; acquisition_cents: number | null; contract_lote: number | null;
+  holder_phone2: string | null; process_number: string | null; payment_day: number | null;
+  maintenance_frequency: 'mensal' | 'anual' | 'vitalicia' | null; maintenance_cents: number | null; payment_method_note: string | null;
 }
 // Linha calculada da lista (soc_members_page).
 export interface MemberRow {
@@ -77,7 +79,7 @@ export const DEP_COLS = 'id, member_id, name, cpf, birth_date, relationship, sta
 export interface Installment { id: string; member_id: string; number: number; due_date: string; amount_cents: number; status: 'aberta' | 'paga' | 'cancelada'; paid_at: string | null; source?: string }
 export interface SocEvent { id: string; kind: string; meta: Record<string, unknown>; actor: string | null; at: string }
 
-export const MEMBER_COLS = 'id, titulo, plan_id, contract_status, registration_status, has_agreement, facial_status, addendum_status, origin, external_ref, last_sync_at, pocket_status, holder_name, holder_birth, holder_phone, holder_email, address, start_date, renewal_date, people_count, notes, contact_id, recad_submission_id, created_at, updated_at, holder_rg, holder_rg_issuer, address_cep, address_street, address_number, address_district, address_city, address_uf, fin_resp_name, fin_resp_phone, contract_date, start_milestone, contract_version, cedente_name, cedente_cnpj, price_id, acquisition_cents, contract_lote';
+export const MEMBER_COLS = 'id, titulo, plan_id, contract_status, registration_status, has_agreement, facial_status, addendum_status, origin, external_ref, last_sync_at, pocket_status, holder_name, holder_birth, holder_phone, holder_email, address, start_date, renewal_date, people_count, notes, contact_id, recad_submission_id, created_at, updated_at, holder_rg, holder_rg_issuer, address_cep, address_street, address_number, address_district, address_city, address_uf, fin_resp_name, fin_resp_phone, contract_date, start_milestone, contract_version, cedente_name, cedente_cnpj, price_id, acquisition_cents, contract_lote, holder_phone2, process_number, payment_day, maintenance_frequency, maintenance_cents, payment_method_note';
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'muted' | 'violet';
 type Lbl = { label: string; tone: Tone };
@@ -337,7 +339,7 @@ export const FIELD: Record<string, string> = {
   address_district: 'bairro', address_city: 'cidade', address_uf: 'UF', fin_resp_name: 'responsável financeiro', fin_resp_phone: 'celular do responsável',
   titulo: 'nº do passaporte', start_date: 'início da vigência', renewal_date: 'fim da vigência', people_count: 'pessoas no contrato', notes: 'observações',
   contract_date: 'data do contrato', start_milestone: 'marco de início', contract_version: 'versão contratual', cedente_name: 'cedente',
-  cedente_cnpj: 'CNPJ do cedente', price_id: 'preço contratado', acquisition_cents: 'valor de aquisição', contract_lote: 'lote',
+  cedente_cnpj: 'CNPJ do cedente', price_id: 'preço contratado', acquisition_cents: 'valor de aquisição', contract_lote: 'lote', holder_phone2: 'telefone fixo', process_number: 'nº do processo', payment_day: 'dia de pagamento', maintenance_frequency: 'frequência da manutenção', maintenance_cents: 'valor da manutenção', payment_method_note: 'forma de pagamento',
   name: 'nome', cpf: 'CPF', birth_date: 'nascimento', relationship: 'parentesco', doc_status: 'documentação', status: 'situação',
   due_date: 'vencimento', amount_cents: 'valor', number: 'número',
 };
