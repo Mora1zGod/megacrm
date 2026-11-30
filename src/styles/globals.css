@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&display=swap");
 @import "tailwindcss";
 
 /* =============================================================================
@@ -12,48 +12,51 @@
    Suporta tema escuro (padrão) e claro, por organização — ver bloco
    :root[data-theme='light']. Accent/CTA/highlight são os MESMOS nos dois
    temas — é a mesma marca, só fundo/texto invertem.
+   Identidade AMAI Park (29/11/2026): verde-selva #062720 (base do escuro e texto do
+   claro), turquesa #0E9AA0 (marca; texto/fundo em tons conferidos ≥ 4,5:1),
+   amarelo-sol #F2B937 (destaque), coral #F0503F (CTA). Títulos em Bricolage Grotesque.
    ============================================================================= */
 
 @theme {
   /* ---- Superfícies -------------------------------------------------------- */
-  --color-bg-primary: #0A1120;
-  --color-surface: #101A2E;
-  --color-surface-raised: #152239;
-  --color-surface-hover: #1A2945;
-  --color-bg-card: #152239;
+  --color-bg-primary: #051C18;
+  --color-surface: #0A2621;
+  --color-surface-raised: #0F2F29;
+  --color-surface-hover: #153A32;
+  --color-bg-card: #0F2F29;
 
   /* ---- Bordas --------------------------------------------------------------- */
-  --color-border-card: #223252;
-  --color-border-soft: #1B2944;
-  --color-border-divider: #1B2944;
+  --color-border-card: #22493F;
+  --color-border-soft: #183D35;
+  --color-border-divider: #183D35;
 
   /* ---- Accent — AMAI teal, só onde tem função ------------------------------ */
   /* MegaCRM (24/09/2026): azul vivo. --accent-primary = TEXTO/ícone/borda
      (contraste ≥ 5,2:1 em todas as superfícies escuras); fundo com texto
      branco usa --accent-fill (5,2:1). Barras de gráfico: --color-accent-secondary. */
-  --color-accent-primary: #5B9BFF;
-  --color-accent-secondary: #3B82F6;
-  --color-accent-subtle: rgba(59, 130, 246, 0.15);
+  --color-accent-primary: #3CC7CC;
+  --color-accent-secondary: #17B3B9;
+  --color-accent-subtle: rgba(14, 154, 160, 0.18);
 
   /* ---- CTA / destaque institucional (uso pontual) -------------------------- */
   --color-cta: #F0503F;
   --color-highlight: #F2B937;
 
   /* ---- Texto ----------------------------------------------------------------- */
-  --color-text-primary: #E7EDF8;
-  --color-text-secondary: #A6B3CC;
-  --color-text-label: #C1CAD9;
-  --color-text-muted: #8190AB;
+  --color-text-primary: #E8F3EF;
+  --color-text-secondary: #A9C4BB;
+  --color-text-label: #C5DAD3;
+  --color-text-muted: #88A89E;
 
   /* ---- Semântico --------------------------------------------------------------- */
   --color-success: #22C55E;
   --color-warning: #F59E0B;
   --color-error: #EF4444;
-  --color-info: #3B82F6;
+  --color-info: #17B3B9;
 
   /* ---- Tipografia --------------------------------------------------------------- */
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque", "Inter", ui-sans-serif, system-ui, sans-serif;
 
   /* ---- Raio ----------------------------------------------------------------------- */
   --radius-card: 12px;
@@ -80,13 +83,13 @@
   --amai-warning: var(--color-warning);
   --amai-danger: var(--color-error);
 
-  --accent-primary: #5B9BFF;
-  --accent-secondary: #3B82F6;
-  --accent-fill: #2563EB;
-  --accent-fill-hover: #1D4ED8;
+  --accent-primary: #3CC7CC;
+  --accent-secondary: #17B3B9;
+  --accent-fill: #0B8287;
+  --accent-fill-hover: #0A7479;
   /* Balão de mensagem enviada (atendimento) */
-  --color-bubble-out: #1F3B70;
-  --color-bubble-out-text: #EEF3FF;
+  --color-bubble-out: #0C4A45;
+  --color-bubble-out-text: #E8F7F5;
   /* Nota interna (atendimento) */
   --color-note-bg: rgba(245, 181, 68, 0.09);
   --color-note-border: rgba(245, 181, 68, 0.38);
@@ -128,26 +131,27 @@
    ----------------------------------------------------------------------------- */
 :root[data-theme='light'] {
   color-scheme: light;
-  --color-bg-primary: #F3F5F9;
+  --color-bg-primary: #F2F7F5;
   --color-surface: #FFFFFF;
   --color-surface-raised: #FFFFFF;
-  --color-surface-hover: #EEF2F8;
+  --color-surface-hover: #E7F1EE;
   --color-bg-card: #FFFFFF;
-  --color-border-card: #DAE1EC;
-  --color-border-soft: #E6EBF2;
-  --color-border-divider: #E6EBF2;
-  --color-text-primary: #0F1B2E;
-  --color-text-secondary: #475569;
-  --color-text-label: #334155;
-  --color-text-muted: #5B687D;
-  --color-accent-primary: #1D4ED8;
-  --color-accent-secondary: #2563EB;
-  --color-accent-subtle: #E7EFFD;
-  --accent-primary: #1D4ED8;
-  --accent-secondary: #2563EB;
-  --accent-fill: #1D4ED8;
-  --accent-fill-hover: #1E40AF;
-  --color-bubble-out: #1D4ED8;
+  --color-border-card: #D3E3DE;
+  --color-border-soft: #E2EDE9;
+  --color-border-divider: #E2EDE9;
+  --color-text-primary: #062720;
+  --color-text-secondary: #3E5A52;
+  --color-text-label: #2A453E;
+  --color-text-muted: #4F6D66;
+  --color-accent-primary: #087075;
+  --color-accent-secondary: #0E9AA0;
+  --color-accent-subtle: #DFF3F2;
+  --color-info: #0E9AA0;
+  --accent-primary: #087075;
+  --accent-secondary: #0E9AA0;
+  --accent-fill: #087075;
+  --accent-fill-hover: #065B5F;
+  --color-bubble-out: #087075;
   --color-bubble-out-text: #FFFFFF;
   --color-note-bg: #FFF8EA;
   --color-note-border: #EFCF8E;
@@ -173,7 +177,7 @@
    Ver ImageLightbox.tsx e Header.tsx: ficaram de fora de propósito (overlay
    fullscreen sempre escuro / faixa teal sempre colorida — não são tema). */
 :root[data-theme='light'] {
-  --color-fill-subtle: #EEF2F8;
+  --color-fill-subtle: #EBF3F0;
 }
 :root {
   --color-fill-subtle: rgba(255, 255, 255, 0.04);
@@ -181,7 +185,7 @@
 
 :root[data-theme='light'] select option {
   background-color: #FFFFFF;
-  color: #14181C;
+  color: #062720;
 }
 
 /* -----------------------------------------------------------------------------
@@ -190,12 +194,14 @@
    ----------------------------------------------------------------------------- */
 @layer components {
   .text-display {
+    font-family: var(--font-display);
     font-size: 2rem;       /* 32px */
     font-weight: 700;
     letter-spacing: -0.02em;
     line-height: 1.15;
   }
   .text-page-title {
+    font-family: var(--font-display);
     font-size: 1.5rem;     /* 24px */
     font-weight: 700;
     letter-spacing: -0.015em;

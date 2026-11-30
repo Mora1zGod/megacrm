@@ -85,8 +85,8 @@ export function MobileNav({ open, onClose }: MobileNavProps) {
             </button>
           </div>
           <svg className="pointer-events-none absolute bottom-0 right-0 h-10 w-44" viewBox="0 0 176 40" preserveAspectRatio="none" aria-hidden>
-            <path d="M0 40 C 70 38 120 26 176 0 L176 40 Z" fill="#22C55E" />
-            <path d="M40 40 C 100 38 140 28 176 10 L176 40 Z" fill="#1D4ED8" />
+            <path d="M0 40 C 70 38 120 26 176 0 L176 40 Z" fill="#F2B937" />
+            <path d="M40 40 C 100 38 140 28 176 10 L176 40 Z" fill="#0E9AA0" />
           </svg>
         </div>
 

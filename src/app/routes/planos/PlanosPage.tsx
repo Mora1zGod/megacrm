@@ -91,7 +91,7 @@ export default function PlanosPage() {
     { key: 'infinity', label: 'AMAI Infinity', count: rows ? count((r) => r.family === 'infinity' && r.commercial_status !== 'arquivado') : null },
     { key: 'legados', label: 'Vitalício / legados', count: rows ? count((r) => r.commercial_status === 'legado' || r.family === 'vitalicio') : null, dot: '#8B5CF6' },
     { key: 'ativos', label: 'Ativos para venda', count: rows ? count((r) => r.commercial_status === 'ativo') : null, dot: '#22C55E' },
-    { key: 'site', label: 'No site', count: rows ? count((r) => (r.sale_channels ?? []).includes('site')) : null, dot: '#3B82F6' },
+    { key: 'site', label: 'No site', count: rows ? count((r) => (r.sale_channels ?? []).includes('site')) : null, dot: '#0E9AA0' },
     { key: 'inativos', label: 'Inativos', count: rows ? count((r) => r.commercial_status === 'inativo') : null, dot: '#F59E0B' },
     { key: 'rascunhos', label: 'Rascunhos', count: rows ? count((r) => r.commercial_status === 'rascunho') : null, dot: '#94A3B8' },
     { key: 'arquivados', label: 'Arquivados', count: rows ? count((r) => r.commercial_status === 'arquivado') : null },

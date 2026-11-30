@@ -556,6 +556,14 @@ supabase/functions/
 
 ---
 
+## Identidade AMAI Park (29/11/2026) — substitui o azul abaixo
+- Cores dos brinquedos/logo: verde-selva `#062720`, turquesa `#0E9AA0`, amarelo-sol `#F2B937`, coral `#F0503F`. Títulos (`.text-display`,
+  `.text-page-title`) em Bricolage Grotesque; corpo continua Inter.
+- Escuro: fundo `#051C18`, superfícies `#0A2621`/`#0F2F29`, hover `#153A32`, bordas `#22493F`/`#183D35`, texto `#E8F3EF`/`#A9C4BB`/`#88A89E`,
+  `--accent-primary` `#3CC7CC` (texto/ícone), `--accent-fill` `#0B8287` (fundo com texto branco, 4,6:1), balão enviado `#0C4A45`.
+- Claro: fundo `#F2F7F5`, cartões brancos, texto `#062720`/`#3E5A52`/`#4F6D66`, `--accent-primary` = `--accent-fill` `#087075`, sutil `#DFF3F2`.
+- Mesmas regras de antes (só token, nunca hex de tema no JSX). A tabela abaixo ficou como histórico do tema azul.
+
 ## Design System — MegaCRM (azul-marinho + azul, atualizado 24/09/2026)
 
 Fonte de verdade: `src/styles/globals.css`. Escuro (azul-marinho) é o padrão das

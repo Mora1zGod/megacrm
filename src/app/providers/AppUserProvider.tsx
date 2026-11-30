@@ -173,7 +173,7 @@ export function AppUserProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', effectiveTheme);
     // Barra de status do celular/PWA acompanha o tema (antes ficava sempre escura).
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', effectiveTheme === 'dark' ? '#0A1120' : '#F3F5F9');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', effectiveTheme === 'dark' ? '#051C18' : '#F2F7F5');
     document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', effectiveTheme);
   }, [effectiveTheme]);
 

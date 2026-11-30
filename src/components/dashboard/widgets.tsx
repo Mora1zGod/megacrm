@@ -32,7 +32,7 @@ const TOOLTIP_STYLE = {
   color: 'var(--color-text-primary)',
 } as const;
 
-const PALETTE = ['#3B82F6', '#8FE3DC', '#10B981', '#FBBF24', '#A78BFA', '#F87171', '#94A3B8'];
+const PALETTE = ['#0E9AA0', '#F2B937', '#10B981', '#FBBF24', '#A78BFA', '#F87171', '#94A3B8'];
 
 // "2026-07-20" → "20 de julho"; pontos horários ("2026-07-20T14:00") → "14h".
 const fmtDayLabel = (d: unknown) => {
@@ -374,7 +374,7 @@ export function OriginBarsWidget({
   labelMap,
   emptyText,
   unit = 'leads',
-  color = '#3B82F6',
+  color = '#0E9AA0',
 }: {
   title: string;
   data: NameCount[];
@@ -422,7 +422,7 @@ export function OriginBarsWidget({
 // em qualquer lugar do sistema que precise diferenciar categorias/métricas.
 const KPI_TONES = {
   accent: { bg: 'var(--color-accent-subtle)', fg: 'var(--accent-primary)' },
-  blue: { bg: 'rgba(59,130,246,0.12)', fg: 'var(--color-info)' },
+  blue: { bg: 'rgba(14,154,160,0.14)', fg: 'var(--color-info)' },
   purple: { bg: 'rgba(168,85,247,0.12)', fg: '#A855F7' },
   amber: { bg: 'rgba(245,158,11,0.12)', fg: 'var(--color-warning)' },
   green: { bg: 'rgba(34,197,94,0.12)', fg: 'var(--color-success)' },
