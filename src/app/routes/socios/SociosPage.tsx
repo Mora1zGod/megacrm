@@ -52,7 +52,7 @@ function SortHead({ col, label, sort, setSort, className, title }: { col: keyof 
     </th>
   );
 }
-const PAGE_SIZES = [10, 25, 50, 100];
+const PAGE_SIZES = [10, 25, 50, 100, 250, 500, 1000];
 
 type ColKey = 'plano' | 'composicao' | 'contrato' | 'financeiro' | 'aditivo' | 'vencimento' | 'acesso' | 'cadastro' | 'origem';
 const COLS: { key: ColKey; label: string; def: boolean }[] = [
