@@ -1,0 +1,390 @@
+// ============================================================================
+// site-public  (PÚBLICA — sem verificação de JWT)
+// ----------------------------------------------------------------------------
+// Site institucional + venda de passaportes (/site). A org sai do APELIDO do site (site_settings.public_slug, site
+// ligado); nada de org/preço vem do navegador.
+//
+//   { action: 'site',      site }                                   → textos do site + vitrine (soc_public_plans) + contrato
+//   { action: 'checkout',  site, plan_id, price_id, holder, dependents?, accept_terms: true }
+//                                                                   → pedido + cobrança Pix no ASAAS → { code }
+//   { action: 'status',    site, code, cpf }                        → situação do pedido (+ Pix enquanto aguarda)
+//   { action: 'my_orders', site, cpf, email }                       → "Minhas compras" (CPF + e-mail do pedido)
+//
+// Pagamento: Pix no ASAAS da org (mesma conta do Financeiro), vence amanhã, externalReference = 'site:<pedido>'.
+// O aviso de pago chega no fin-asaas-webhook → site_order_paid() (cria o sócio "aguardando documentos").
+// Cartão (Getnet) ainda não: precisa das credenciais e da documentação.
+// Limites: 5 pedidos por IP a cada 30 min; 3 pedidos por CPF em 24 h; 300 pedidos por site por hora; "Minhas
+// compras" 20 consultas por IP a cada 10 min (contadas em memória por instância — trava leve contra robô).
+// ============================================================================
+
+import { getAdminClient } from '../_shared/supabase-admin.ts';
+import { jsonResponse, preflight } from '../_shared/cors.ts';
+import { AsaasError, asaasFetch, centsToAsaas, loadAsaas } from '../_shared/asaas.ts';
+import { getCredential } from '../_shared/credentials.ts';
+
+const SLUG_RE = /^[a-z0-9-]{2,40}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CODE_RE = /^[A-Z0-9]{8}$/;
+const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const REL = new Set(['pai', 'mae', 'sogro', 'sogra', 'conjuge', 'filho', 'outro']);
+const MAX_PER_IP = 5;
+const MAX_PER_CPF_DAY = 3;
+const MAX_PER_SITE_HOUR = 300;
+const MAX_DEPENDENTS = 30;
+const SOCIOS_BUCKET = 'whatsapp-hub-socios';
+
+type Db = ReturnType<typeof getAdminClient>;
+type Price = { id: string; lote: number | null; people: number; price_cents: number };
+type PublicPlan = { id: string; name: string; prices: Price[] } & Record<string, unknown>;
+
+function fail(error: string, status = 400, extra: Record<string, unknown> = {}) {
+  return jsonResponse({ ok: false, error, ...extra }, { status });
+}
+
+function clean(v: unknown, max = 120): string | null {
+  if (typeof v !== 'string') return null;
+  const t = v.trim().replace(/\s+/g, ' ');
+  return t ? t.slice(0, max) : null;
+}
+
+function digits(v: unknown): string {
+  return typeof v === 'string' ? v.replace(/\D/g, '') : '';
+}
+
+function cpfValid(cpf: string): boolean {
+  if (!/^\d{11}$/.test(cpf) || /^(\d)\1{10}$/.test(cpf)) return false;
+  const calc = (len: number) => {
+    let sum = 0;
+    for (let i = 0; i < len; i++) sum += Number(cpf[i]) * (len + 1 - i);
+    const r = (sum * 10) % 11;
+    return r === 10 ? 0 : r;
+  };
+  return calc(9) === Number(cpf[9]) && calc(10) === Number(cpf[10]);
+}
+
+// AAAA-MM-DD ou DD/MM/AAAA → AAAA-MM-DD (data real, não futura).
+function parseDate(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  let y: number, m: number, d: number;
+  let mm = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (mm) { y = +mm[1]; m = +mm[2]; d = +mm[3]; } else {
+    mm = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (!mm) return null;
+    d = +mm[1]; m = +mm[2]; y = +mm[3];
+  }
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  if (y < 1900 || dt.getTime() > Date.now()) return null;
+  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+function clientIp(req: Request): string | null {
+  const xff = req.headers.get('x-forwarded-for');
+  if (xff) return xff.split(',')[0].trim().slice(0, 64) || null;
+  return (req.headers.get('cf-connecting-ip') ?? req.headers.get('x-real-ip') ?? '').trim().slice(0, 64) || null;
+}
+
+// "Hoje" no Acre (o parque) em AAAA-MM-DD, com deslocamento em dias.
+function dayInAcre(offsetDays = 0): string {
+  const d = new Date(Date.now() - 5 * 3600_000 + offsetDays * 86400_000);
+  return d.toISOString().slice(0, 10);
+}
+
+function newCode(): string {
+  const a = new Uint8Array(8);
+  crypto.getRandomValues(a);
+  return Array.from(a).map((b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
+}
+
+const lookups = new Map<string, number[]>();
+function tooManyLookups(ip: string | null): boolean {
+  const k = ip ?? '?';
+  const now = Date.now();
+  const arr = (lookups.get(k) ?? []).filter((t) => now - t < 10 * 60_000);
+  arr.push(now);
+  lookups.set(k, arr);
+  if (lookups.size > 5000) lookups.clear();
+  return arr.length > 20;
+}
+
+async function loadSite(db: Db, slug: string) {
+  const { data } = await db
+    .from('site_settings')
+    .select('org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, pix_enabled')
+    .eq('public_slug', slug)
+    .maybeSingle();
+  const s = data as (Record<string, unknown> & { org_id: string; enabled: boolean; pix_enabled: boolean }) | null;
+  if (!s || !s.enabled) return null;
+  const { data: org } = await db.from('organizations').select('name, status, logo_url').eq('id', s.org_id).maybeSingle();
+  const o = org as { name: string; status: string; logo_url: string | null } | null;
+  if (!o || o.status !== 'active') return null;
+  return { settings: s, org: o };
+}
+
+async function publicPlans(db: Db, orgId: string): Promise<PublicPlan[]> {
+  const { data, error } = await db.rpc('soc_public_plans', { p_org: orgId });
+  if (error) throw error;
+  return (Array.isArray(data) ? data : []) as PublicPlan[];
+}
+
+// Preço que vale para cada quantidade de pessoas: o do lote mais alto vigente.
+function currentPrices(plan: PublicPlan): Price[] {
+  const byPeople = new Map<number, Price>();
+  for (const p of plan.prices ?? []) {
+    const cur = byPeople.get(p.people);
+    if (!cur || (p.lote ?? 0) > (cur.lote ?? 0)) byPeople.set(p.people, p);
+  }
+  return [...byPeople.values()].sort((a, b) => a.people - b.people);
+}
+
+function orderView(o: Record<string, unknown>, withPix: boolean) {
+  return {
+    code: o.code,
+    status: o.status,
+    plan_name: o.plan_name,
+    people: o.people,
+    amount_cents: o.amount_cents,
+    holder_name: o.holder_name,
+    created_at: o.created_at,
+    due_date: o.due_date,
+    paid_at: o.paid_at,
+    ...(withPix && o.status === 'aguardando_pagamento' ? { pix_payload: o.pix_payload, pix_image: o.pix_image, invoice_url: o.invoice_url } : {}),
+  };
+}
+
+const ORDER_COLS = 'id, code, status, plan_name, people, amount_cents, holder_name, holder_cpf, holder_email, created_at, due_date, paid_at, pix_payload, pix_image, invoice_url, asaas_payment_id, org_id';
+
+// Pedido aguardando com vencimento passado → expirado (e a cobrança é apagada no ASAAS, para não ser paga depois).
+async function expireIfLate(db: Db, o: Record<string, unknown>) {
+  if (o.status !== 'aguardando_pagamento' || !o.due_date || String(o.due_date) >= dayInAcre()) return o;
+  await db.from('site_orders').update({ status: 'expirado' }).eq('id', o.id as string).eq('status', 'aguardando_pagamento');
+  if (o.asaas_payment_id) {
+    try {
+      const ctx = await loadAsaas(o.org_id as string);
+      await asaasFetch(ctx, `/payments/${o.asaas_payment_id}`, { method: 'DELETE' });
+    } catch { /* se já foi paga, o webhook marca como paga */ }
+  }
+  const { data } = await db.from('site_orders').select(ORDER_COLS).eq('id', o.id as string).maybeSingle();
+  return (data ?? o) as Record<string, unknown>;
+}
+
+Deno.serve(async (req) => {
+  const pre = preflight(req);
+  if (pre) return pre;
+  if (req.method !== 'POST') return fail('Método não permitido.', 405);
+
+  let body: Record<string, unknown>;
+  try {
+    body = await req.json();
+  } catch {
+    return fail('Dados inválidos.');
+  }
+  const slug = typeof body.site === 'string' ? body.site.trim().toLowerCase() : '';
+  if (!SLUG_RE.test(slug)) return fail('Site não encontrado.', 404);
+  const action = String(body.action ?? '');
+
+  try {
+    const db = getAdminClient();
+    const site = await loadSite(db, slug);
+    if (!site) return fail('Site não encontrado.', 404);
+    const orgId = site.settings.org_id;
+
+    // ------------------------------------------------------------------ site
+    if (action === 'site') {
+      const plans = await publicPlans(db, orgId);
+      const ids = plans.map((p) => p.id);
+      const contracts: Record<string, { url: string; title: string; version: string | null }> = {};
+      if (ids.length) {
+        const { data: docs } = await db
+          .from('soc_plan_documents')
+          .select('plan_id, title, version_label, path, uploaded_at')
+          .in('plan_id', ids)
+          .eq('kind', 'contrato')
+          .is('deleted_at', null)
+          .order('uploaded_at', { ascending: false });
+        for (const d of (docs ?? []) as Array<{ plan_id: string; title: string; version_label: string | null; path: string }>) {
+          if (contracts[d.plan_id]) continue;
+          const { data: signed } = await db.storage.from(SOCIOS_BUCKET).createSignedUrl(d.path, 3600);
+          if (signed?.signedUrl) contracts[d.plan_id] = { url: signed.signedUrl, title: d.title, version: d.version_label };
+        }
+      }
+      const asaasReady = !!(await getCredential(orgId, 'asaas_api_key').catch(() => null));
+      const s = site.settings;
+      return jsonResponse({
+        ok: true,
+        org: { name: site.org.name, logo_url: site.org.logo_url },
+        site: {
+          sales_whatsapp: s.sales_whatsapp, sales_email: s.sales_email, address: s.address, hero_title: s.hero_title,
+          hero_subtitle: s.hero_subtitle, about: s.about, notice: s.notice, attractions: s.attractions, faq: s.faq, hero_images: s.hero_images,
+        },
+        can_buy: !!s.pix_enabled && asaasReady,
+        plans: plans.map((p) => ({ ...p, prices: currentPrices(p), contract: contracts[p.id] ?? null })),
+      });
+    }
+
+    // ------------------------------------------------------------------ checkout
+    if (action === 'checkout') {
+      if (!site.settings.pix_enabled) return fail('As vendas pelo site estão pausadas no momento. Fale com a gente pelo WhatsApp.');
+      if (body.accept_terms !== true) return fail('Para comprar, leia e aceite o contrato e as regras do passaporte.');
+      const planId = String(body.plan_id ?? '');
+      const priceId = String(body.price_id ?? '');
+      if (!UUID_RE.test(planId) || !UUID_RE.test(priceId)) return fail('Escolha o passaporte de novo.');
+      const plan = (await publicPlans(db, orgId)).find((p) => p.id === planId);
+      const price = plan ? currentPrices(plan).find((p) => p.id === priceId) : null;
+      if (!plan || !price) return fail('Este passaporte ou valor não está mais à venda. Atualize a página e escolha de novo.', 409);
+
+      const h = (body.holder ?? {}) as Record<string, unknown>;
+      const name = clean(h.name, 120);
+      const cpf = digits(h.cpf);
+      const email = clean(h.email, 254)?.toLowerCase() ?? '';
+      let phone = digits(h.phone);
+      if (phone.length === 13 && phone.startsWith('55')) phone = phone.slice(2);
+      const birth = h.birth ? parseDate(h.birth) : null;
+      if (!name || name.length < 5 || !name.includes(' ')) return fail('Informe o nome completo do titular.');
+      if (!cpfValid(cpf)) return fail('CPF do titular inválido.');
+      if (!EMAIL_RE.test(email)) return fail('E-mail inválido.');
+      if (!/^\d{10,11}$/.test(phone)) return fail('Celular inválido. Use DDD + número.');
+      if (h.birth && !birth) return fail('Data de nascimento do titular inválida.');
+
+      const depsIn = Array.isArray(body.dependents) ? body.dependents : [];
+      if (depsIn.length > MAX_DEPENDENTS) return fail('Muitos dependentes neste pedido.');
+      const deps: Array<{ name: string; birth_date: string | null; relationship: string; cpf: string | null }> = [];
+      for (const [i, raw] of depsIn.entries()) {
+        const d = (raw ?? {}) as Record<string, unknown>;
+        const dn = clean(d.name, 120);
+        if (!dn || dn.length < 3) return fail(`Informe o nome do dependente ${i + 1}.`);
+        const bd = d.birth_date ? parseDate(d.birth_date) : null;
+        if (d.birth_date && !bd) return fail(`Data de nascimento inválida (${dn}).`);
+        const dc = digits(d.cpf);
+        if (dc && !cpfValid(dc)) return fail(`CPF inválido (${dn}).`);
+        if (dc && dc === cpf) return fail('O CPF do dependente não pode ser o do titular.');
+        const rel = typeof d.relationship === 'string' && REL.has(d.relationship) ? d.relationship : 'outro';
+        deps.push({ name: dn, birth_date: bd, relationship: rel, cpf: dc || null });
+      }
+      // Pagantes (titular + dependentes que pagam) não passam do número de pessoas escolhido.
+      const freeAge = typeof plan.child_free_age === 'number' ? plan.child_free_age : null;
+      const freeLimit = freeAge != null ? dayInAcre(-Math.round(freeAge * 365.25)) : null;
+      const paying = 1 + deps.filter((d) => !(freeLimit && d.birth_date && d.birth_date > freeLimit)).length;
+      if (paying > price.people) {
+        return fail(`Você escolheu ${price.people} pessoa(s), mas informou ${paying} pagantes (contando o titular). Aumente a quantidade ou tire dependentes.`);
+      }
+
+      const ip = clientIp(req);
+      const since30 = new Date(Date.now() - 30 * 60_000).toISOString();
+      const since24 = new Date(Date.now() - 24 * 3600_000).toISOString();
+      const since60 = new Date(Date.now() - 3600_000).toISOString();
+
+      // Mesmo CPF + mesmo valor ainda aguardando: devolve o mesmo pedido (clicou duas vezes / voltou na página).
+      const { data: same } = await db.from('site_orders').select(ORDER_COLS)
+        .eq('org_id', orgId).eq('holder_cpf', cpf).eq('price_id', priceId).eq('status', 'aguardando_pagamento')
+        .gte('created_at', since24).not('pix_payload', 'is', null).order('created_at', { ascending: false }).limit(1);
+      const reuse = (same ?? [])[0] as Record<string, unknown> | undefined;
+      if (reuse && String(reuse.due_date ?? '') >= dayInAcre()) return jsonResponse({ ok: true, code: reuse.code, reused: true });
+
+      if (ip) {
+        const { count } = await db.from('site_orders').select('id', { count: 'exact', head: true }).eq('ip', ip).gte('created_at', since30);
+        if ((count ?? 0) >= MAX_PER_IP) return fail('Muitos pedidos seguidos deste aparelho. Espere alguns minutos e tente de novo.', 429);
+      }
+      {
+        const { count } = await db.from('site_orders').select('id', { count: 'exact', head: true })
+          .eq('org_id', orgId).eq('holder_cpf', cpf).eq('status', 'aguardando_pagamento').gte('created_at', since24);
+        if ((count ?? 0) >= MAX_PER_CPF_DAY) return fail('Este CPF já tem pedidos aguardando pagamento. Pague um deles ou espere vencer (veja em "Minhas compras").', 429);
+      }
+      {
+        const { count } = await db.from('site_orders').select('id', { count: 'exact', head: true }).eq('org_id', orgId).gte('created_at', since60);
+        if ((count ?? 0) >= MAX_PER_SITE_HOUR) return fail('Estamos com muitos pedidos agora. Tente de novo em alguns minutos.', 429);
+      }
+
+      const { data: planRow } = await db.from('soc_plans').select('contract_version').eq('id', planId).maybeSingle();
+      const termsVersion = (planRow as { contract_version: string | null } | null)?.contract_version ?? null;
+      const due = dayInAcre(1);
+
+      let order: { id: string; code: string } | null = null;
+      for (let i = 0; i < 4 && !order; i++) {
+        const { data, error } = await db.from('site_orders').insert({
+          org_id: orgId, code: newCode(), plan_id: planId, price_id: priceId, plan_name: plan.name, people: price.people,
+          amount_cents: price.price_cents, holder_name: name, holder_cpf: cpf, holder_email: email, holder_phone: phone,
+          holder_birth: birth, dependents: deps, terms_version: termsVersion, terms_accepted_at: new Date().toISOString(),
+          due_date: due, ip, user_agent: (req.headers.get('user-agent') ?? '').slice(0, 300),
+        }).select('id, code').single();
+        if (data) order = data as { id: string; code: string };
+        else if (error && !/duplicate key|unique/i.test(error.message)) throw error;
+      }
+      if (!order) return fail('Não foi possível registrar o pedido. Tente de novo.', 500);
+
+      try {
+        const ctx = await loadAsaas(orgId);
+        let customerId = '';
+        const found = await asaasFetch(ctx, `/customers?cpfCnpj=${cpf}&limit=1`);
+        const list = Array.isArray(found.data) ? (found.data as Array<{ id?: string }>) : [];
+        if (list[0]?.id) customerId = String(list[0].id);
+        if (!customerId) {
+          const created = await asaasFetch(ctx, '/customers', {
+            method: 'POST',
+            body: JSON.stringify({ name, cpfCnpj: cpf, email, mobilePhone: phone, notificationDisabled: true }),
+          });
+          customerId = String(created.id ?? '');
+        }
+        if (!customerId) throw new AsaasError('O ASAAS não devolveu o cadastro do cliente.');
+        const pay = await asaasFetch(ctx, '/payments', {
+          method: 'POST',
+          body: JSON.stringify({
+            customer: customerId,
+            billingType: 'PIX',
+            value: centsToAsaas(price.price_cents),
+            dueDate: due,
+            description: `${plan.name} — ${price.people} pessoa(s) — pedido ${order.code}`.slice(0, 500),
+            externalReference: `site:${order.id}`,
+          }),
+        });
+        const qr = await asaasFetch(ctx, `/payments/${pay.id}/pixQrCode`);
+        const payload = typeof qr.payload === 'string' ? qr.payload : null;
+        const image = typeof qr.encodedImage === 'string' && qr.encodedImage.length < 400_000 ? qr.encodedImage : null;
+        if (!payload) throw new AsaasError('O ASAAS não devolveu o Pix.');
+        await db.from('site_orders').update({
+          asaas_customer_id: customerId, asaas_payment_id: String(pay.id), pix_payload: payload, pix_image: image,
+          invoice_url: (pay.invoiceUrl as string) ?? null,
+        }).eq('id', order.id);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : 'Falha no ASAAS.';
+        await db.from('site_orders').update({ status: 'falhou', error_message: msg.slice(0, 500) }).eq('id', order.id);
+        console.error(JSON.stringify({ event: 'site_checkout_asaas_error', order: order.code, message: msg }));
+        return fail('Não conseguimos gerar o Pix agora. Tente de novo em alguns minutos ou fale com a gente pelo WhatsApp.', 502);
+      }
+      return jsonResponse({ ok: true, code: order.code });
+    }
+
+    // ------------------------------------------------------------------ status
+    if (action === 'status') {
+      const code = String(body.code ?? '').trim().toUpperCase();
+      const cpf = digits(body.cpf);
+      if (!CODE_RE.test(code) || cpf.length !== 11) return fail('Pedido não encontrado.', 404);
+      if (tooManyLookups(clientIp(req)) && body.poll !== true) return fail('Muitas consultas seguidas. Espere alguns minutos.', 429);
+      const { data } = await db.from('site_orders').select(ORDER_COLS).eq('org_id', orgId).eq('code', code).maybeSingle();
+      let o = data as Record<string, unknown> | null;
+      if (!o || o.holder_cpf !== cpf) return fail('Pedido não encontrado.', 404);
+      o = await expireIfLate(db, o);
+      return jsonResponse({ ok: true, order: orderView(o, true) });
+    }
+
+    // ------------------------------------------------------------------ my_orders
+    if (action === 'my_orders') {
+      const cpf = digits(body.cpf);
+      const email = clean(body.email, 254)?.toLowerCase() ?? '';
+      if (!cpfValid(cpf) || !EMAIL_RE.test(email)) return fail('Informe o CPF e o e-mail usados na compra.');
+      if (tooManyLookups(clientIp(req))) return fail('Muitas consultas seguidas. Espere alguns minutos.', 429);
+      const { data } = await db.from('site_orders').select(ORDER_COLS)
+        .eq('org_id', orgId).eq('holder_cpf', cpf).eq('holder_email', email).order('created_at', { ascending: false }).limit(20);
+      const rows: Record<string, unknown>[] = [];
+      for (const r of (data ?? []) as Record<string, unknown>[]) rows.push(await expireIfLate(db, r));
+      return jsonResponse({ ok: true, orders: rows.map((r) => orderView(r, false)) });
+    }
+
+    return fail('Ação desconhecida.');
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'site_public_error', action, message: err instanceof Error ? err.message : String(err) }));
+    return fail('Algo deu errado do nosso lado. Tente de novo em alguns minutos.', 500);
+  }
+});

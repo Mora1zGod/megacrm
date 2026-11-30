@@ -556,13 +556,15 @@ supabase/functions/
 
 ---
 
-## Identidade AMAI Park (29/11/2026) — substitui o azul abaixo
-- Cores dos brinquedos/logo: verde-selva `#062720`, turquesa `#0E9AA0`, amarelo-sol `#F2B937`, coral `#F0503F`. Títulos (`.text-display`,
-  `.text-page-title`) em Bricolage Grotesque; corpo continua Inter.
-- Escuro: fundo `#051C18`, superfícies `#0A2621`/`#0F2F29`, hover `#153A32`, bordas `#22493F`/`#183D35`, texto `#E8F3EF`/`#A9C4BB`/`#88A89E`,
-  `--accent-primary` `#3CC7CC` (texto/ícone), `--accent-fill` `#0B8287` (fundo com texto branco, 4,6:1), balão enviado `#0C4A45`.
-- Claro: fundo `#F2F7F5`, cartões brancos, texto `#062720`/`#3E5A52`/`#4F6D66`, `--accent-primary` = `--accent-fill` `#087075`, sutil `#DFF3F2`.
-- Mesmas regras de antes (só token, nunca hex de tema no JSX). A tabela abaixo ficou como histórico do tema azul.
+## Identidade AMAI Park (29/11/2026) — manual "Conceito de Identidade Visual"
+- Paleta oficial: Azul Royal `#0057D6` (marca), Aqua `#00C6E6`, Turquesa `#00B9A6`, Amarelo Sol `#FFC700`, Verde Folha `#27B24A`,
+  Vermelho Coral `#FF3B30`, Marrom Madeira `#8B5A2B`, Cinza Rocha `#2E2E34`, Branco. Mascotes: Caco (macaco), Tatá (onça), Teco (arara).
+  Elementos: onda, sol, folha, splash, madeira, pedra, mosaico. Palavras: Alegria, Aventura, Família, Natureza.
+- CRM: títulos (`.text-display`, `.text-page-title`) em Fredoka; corpo Inter. Escuro = azul-noite (`#06122B` fundo, `#0B1A3A`/`#102349`
+  superfícies, texto `#EAF1FF`/`#A9BCE0`/`#8A9DC4`, `--accent-primary` `#5AA2FF`, `--accent-fill` `#1565E0`). Claro = fundo `#F3F7FD`, cartões
+  brancos, texto `#0B1F4B`/`#44557A`/`#56688C`, accent/fill `#0057D6`. Texto branco sobre turquesa/verde/amarelo REPROVA contraste —
+  nesses fundos use texto azul-marinho. A tabela abaixo é histórico.
+- Site público (`/site/:slug`): cores fixas da marca (não seguem o tema).
 
 ## Design System — MegaCRM (azul-marinho + azul, atualizado 24/09/2026)
 
@@ -1171,3 +1173,18 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - Telas: lista (`SociosPage` + `SociosListParts`), cadastro (`MemberEditorPage` + `MemberTabs`, `formParts`), planos (`planos/PlanosPage`,
   `planos/PlanEditorPage`). Painéis laterais decidem pela LARGURA DA ÁREA (ResizeObserver/ref), não da janela. Testes: `pw_soc2.js` (lista),
   `pw_full.js` (telas 2–4) e `rules.test.mjs` (regras) no scratchpad; SQL testado em Postgres local com stubs.
+
+## Site e vendas de passaportes (30/11/2026) — `20261130090000_site_vendas.sql`, rotas `/site/:slug/*` (pública) e `/parque/site`
+- Site público (sem login, `routes/site/SitePublic.tsx`): início (capa, atrações com fotos, passaportes, quem somos, dúvidas), `comprar/:planId`,
+  `pedido/:code` (Pix + acompanha a cada 5 s), `minhas-compras` (CPF + e-mail). `/site` redireciona para `/site/amai`. Cores fixas do manual.
+  Fotos padrão em `public/site/img/<nome>.jpg` (+ `-p.jpg` menor); a equipe troca em Parque → Site (bucket PÚBLICO `whatsapp-hub-site/<org>/…`,
+  só INSERT com `site.manage`; trocar = subir outra).
+- Edge `site-public` (sem JWT): `site` / `checkout` / `status` / `my_orders`. Org pelo apelido (`site_settings.public_slug`, site ligado). Vitrine =
+  `soc_public_plans(org)` (ativo + canal site + preço vigente; por pessoas vale o lote mais alto). Contrato = último `soc_plan_documents` 'contrato'
+  (link assinado 1 h). Checkout confere preço, CPF, pagantes (titular + dependentes acima de `child_free_age`) ≤ pessoas, aceite; limites 5/IP/30 min,
+  3 aguardando/CPF/24 h, 300/site/h; mesmo CPF+preço aguardando = devolve o mesmo pedido. ASAAS: cliente por CPF, Pix vence amanhã (Acre),
+  `externalReference = 'site:<pedido>'`. Vencido → `expirado` e a cobrança é apagada no ASAAS.
+- `fin-asaas-webhook`: externalReference `site:` → `site_order_paid` (idempotente; pagamento SEMPRE registrado; sócio novo origem 'site',
+  "aguardando documentos"/"pendente de análise", dependentes que não passam nas regras vão para o histórico; erro vira `error_message`).
+  Estorno/contestação só marcam o pedido. Permissões `site.view` / `site.manage` (dadas a quem tem `socios.manage`).
+- Cartão (Getnet) ainda não. Domínio amaipark.com ainda não aponta para o site.

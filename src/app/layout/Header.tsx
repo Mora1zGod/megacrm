@@ -79,7 +79,7 @@ export function Header({ onMenuClick }: HeaderProps) {
 
   const criarMenu = (compact: boolean) => (
     criarItems.length > 0 && <div className={compact ? 'relative min-w-0 flex-1' : 'relative'}>
-          <Button onClick={() => setCriarOpen((v) => !v)} className={compact ? 'h-11 w-full rounded-xl px-3 text-[15px] shadow-[0_6px_16px_rgba(8,112,117,0.3)]' : 'min-h-10'}>
+          <Button onClick={() => setCriarOpen((v) => !v)} className={compact ? 'h-11 w-full rounded-xl px-3 text-[15px] shadow-[0_6px_16px_rgba(0,87,214,0.3)]' : 'min-h-10'}>
             <Plus className="h-4 w-4" /> Criar <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-[var(--motion-fast)] ${criarOpen ? 'rotate-180' : ''}`} />
           </Button>
           {criarOpen && (
@@ -253,8 +253,8 @@ function MobileTop({ actions, children }: { onMenuClick?: () => void; actions: R
           {name.toUpperCase()} <span className="font-normal text-[var(--color-text-muted)]">CRM</span>
         </div>
         <svg className="pointer-events-none absolute -right-2 top-0 h-full w-32" viewBox="0 0 128 56" preserveAspectRatio="none" aria-hidden>
-          <path d="M30 56 C 70 50 95 30 128 0 L128 56 Z" fill="#F2B937" />
-          <path d="M48 56 C 82 50 104 34 128 12 L128 56 Z" fill="#0E9AA0" />
+          <path d="M30 56 C 70 50 95 30 128 0 L128 56 Z" fill="#FFC700" />
+          <path d="M48 56 C 82 50 104 34 128 12 L128 56 Z" fill="#00C6E6" />
         </svg>
       </div>
       <SupportBanner variant="card" />

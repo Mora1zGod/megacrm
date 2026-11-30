@@ -28,7 +28,7 @@ const PERIODS: { value: DashboardPeriod; label: string }[] = [
 
 // Recharts default colors don't mix with the dark glass theme; we hand-pick
 // palette slots that echo the sidebar / status chips used elsewhere.
-const CHART_BLUE = '#0E9AA0';
+const CHART_BLUE = '#0057D6';
 const CHART_GREEN = '#22C55E';
 const CHART_AMBER = '#F59E0B';
 const CHART_ROSE = '#EF4444';

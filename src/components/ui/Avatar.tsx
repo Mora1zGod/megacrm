@@ -40,7 +40,7 @@ function initialsFrom(name: string | null | undefined): string {
 // Cor das iniciais pelo nome (sempre a mesma para a mesma pessoa) — lista mais fácil de bater o olho.
 const TINTS = [
   'bg-[rgba(34,197,94,0.16)] text-[#15803D] [[data-theme=dark]_&]:text-[#4ADE80]',
-  'bg-[rgba(14,154,160,0.16)] text-[#087075] [[data-theme=dark]_&]:text-[#5FD6DA]',
+  'bg-[rgba(0,87,214,0.12)] text-[#0057D6] [[data-theme=dark]_&]:text-[#8EC0FF]',
   'bg-[rgba(245,158,11,0.18)] text-[#B45309] [[data-theme=dark]_&]:text-[#FBBF24]',
   'bg-[rgba(139,92,246,0.16)] text-[#6D28D9] [[data-theme=dark]_&]:text-[#C4B5FD]',
   'bg-[rgba(20,184,166,0.16)] text-[#0F766E] [[data-theme=dark]_&]:text-[#5EEAD4]',

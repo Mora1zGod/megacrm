@@ -140,9 +140,10 @@ function NewMember() {
   const [contractDate, setContractDate] = useState('');
   const [status, setStatus] = useState<ContractStatus>('aguardando_documentos');
   const [saving, setSaving] = useState(false);
+  const [plansErr, setPlansErr] = useState<string | null>(null);
   useEffect(() => {
     void getSupabase().from('soc_plans').select(PLAN_COLS).in('commercial_status', ['ativo', 'legado']).order('family').order('name')
-      .then(({ data }) => setPlans((data ?? []) as Plan[]));
+      .then(({ data, error }) => { setPlans((data ?? []) as Plan[]); setPlansErr(error ? error.message : null); });
   }, []);
   useEffect(() => {
     setPriceId('');
@@ -182,6 +183,7 @@ function NewMember() {
           <Field label="Plano" help="Só planos ativos para venda ou legados (associados antigos).">
             <select className={inputCls} value={planId} onChange={(e) => setPlanId(e.target.value)}><option value="">— sem plano por enquanto —</option>
               {plans.map((p) => <option key={p.id} value={p.id}>{p.name} · {FAMILY[p.family]}{p.commercial_status === 'legado' ? ' (legado)' : ''}</option>)}</select>
+            {plansErr && <p className="mt-1 text-xs text-[var(--color-error)]">Não foi possível carregar os planos: {plansErr}</p>}
           </Field>
           <Field label="Preço de tabela (lote × pessoas)"><select className={inputCls} value={priceId} onChange={(e) => setPriceId(e.target.value)} disabled={!prices.length}>
             <option value="">{prices.length ? '— escolha —' : 'sem preço vigente cadastrado'}</option>{prices.map((p) => <option key={p.id} value={p.id}>Lote {p.lote ?? '—'} · {p.people ?? '—'} pessoa(s) · {brl(p.price_cents)}</option>)}</select></Field>

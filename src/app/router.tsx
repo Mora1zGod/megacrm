@@ -22,6 +22,8 @@ const SociosPage = lazyRetry(() => import('./routes/socios/SociosPage'));
 const SocioMemberPage = lazyRetry(() => import('./routes/socios/MemberEditorPage'));
 const PlanosPage = lazyRetry(() => import('./routes/planos/PlanosPage'));
 const PlanEditorPage = lazyRetry(() => import('./routes/planos/PlanEditorPage'));
+const SitePublic = lazyRetry(() => import('./routes/site/SitePublic'));
+const SiteAdminPage = lazyRetry(() => import('./routes/site/SiteAdminPage'));
 const MonitorPage = lazyRetry(() => import('./routes/monitor/MonitorPage'));
 const DashboardPage = lazyRetry(() => import('./routes/dashboard/DashboardPage'));
 const InboxPage = lazyRetry(() => import('./routes/inbox/InboxPage'));
@@ -174,6 +176,16 @@ export function AppRouter() {
             </RequireSetup>
           }
         />
+        {/* Site institucional + venda de passaportes (público, sem login). */}
+        <Route path="/site" element={<Navigate to="/site/amai" replace />} />
+        <Route
+          path="/site/:slug/*"
+          element={
+            <RequireSetup>
+              <SitePublic />
+            </RequireSetup>
+          }
+        />
         {/* Recadastramento de associados pelo link público (sem login). */}
         <Route
           path="/recadastro/:token"
@@ -262,6 +274,7 @@ export function AppRouter() {
           <Route path="/socios/:id" element={<RequirePermission perm="socios.view" area="Sócios"><SocioMemberPage /></RequirePermission>} />
           <Route path="/planos" element={<RequirePermission perm="socios.view" area="Planos"><PlanosPage /></RequirePermission>} />
           <Route path="/planos/:id" element={<RequirePermission perm="socios.view" area="Planos"><PlanEditorPage /></RequirePermission>} />
+          <Route path="/parque/site" element={<RequirePermission perm="site.view" area="Site e vendas"><SiteAdminPage /></RequirePermission>} />
           <Route path="/monitoramento" element={<RequirePermission perm="dashboard.view" area="Monitoramento"><MonitorPage /></RequirePermission>} />
           <Route path="/ponto" element={<RequirePermission perm="ponto.view" area="Ponto"><PontoPage /></RequirePermission>} />
           <Route path="/compras" element={<RequirePermission perm="purchases.view" area="Compras"><PurchasesPage /></RequirePermission>} />

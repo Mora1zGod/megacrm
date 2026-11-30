@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fredoka:wght@500;600;700&display=swap");
 @import "tailwindcss";
 
 /* =============================================================================
@@ -12,51 +12,52 @@
    Suporta tema escuro (padrão) e claro, por organização — ver bloco
    :root[data-theme='light']. Accent/CTA/highlight são os MESMOS nos dois
    temas — é a mesma marca, só fundo/texto invertem.
-   Identidade AMAI Park (29/11/2026): verde-selva #062720 (base do escuro e texto do
-   claro), turquesa #0E9AA0 (marca; texto/fundo em tons conferidos ≥ 4,5:1),
-   amarelo-sol #F2B937 (destaque), coral #F0503F (CTA). Títulos em Bricolage Grotesque.
+   Identidade AMAI Park (manual de 29/11/2026): Azul Royal #0057D6 (marca), Aqua #00C6E6,
+   Turquesa #00B9A6, Amarelo Sol #FFC700, Verde Folha #27B24A, Vermelho Coral #FF3B30,
+   Marrom Madeira #8B5A2B, Cinza Rocha #2E2E34. Escuro = azul-noite puxado do royal; claro =
+   branco com texto azul-marinho. Títulos em Fredoka (arredondada, como a logo).
    ============================================================================= */
 
 @theme {
   /* ---- Superfícies -------------------------------------------------------- */
-  --color-bg-primary: #051C18;
-  --color-surface: #0A2621;
-  --color-surface-raised: #0F2F29;
-  --color-surface-hover: #153A32;
-  --color-bg-card: #0F2F29;
+  --color-bg-primary: #06122B;
+  --color-surface: #0B1A3A;
+  --color-surface-raised: #102349;
+  --color-surface-hover: #162C57;
+  --color-bg-card: #102349;
 
   /* ---- Bordas --------------------------------------------------------------- */
-  --color-border-card: #22493F;
-  --color-border-soft: #183D35;
-  --color-border-divider: #183D35;
+  --color-border-card: #223B6E;
+  --color-border-soft: #1A3060;
+  --color-border-divider: #1A3060;
 
   /* ---- Accent — AMAI teal, só onde tem função ------------------------------ */
   /* MegaCRM (24/09/2026): azul vivo. --accent-primary = TEXTO/ícone/borda
      (contraste ≥ 5,2:1 em todas as superfícies escuras); fundo com texto
      branco usa --accent-fill (5,2:1). Barras de gráfico: --color-accent-secondary. */
-  --color-accent-primary: #3CC7CC;
-  --color-accent-secondary: #17B3B9;
-  --color-accent-subtle: rgba(14, 154, 160, 0.18);
+  --color-accent-primary: #5AA2FF;
+  --color-accent-secondary: #1565E0;
+  --color-accent-subtle: rgba(0, 87, 214, 0.22);
 
   /* ---- CTA / destaque institucional (uso pontual) -------------------------- */
-  --color-cta: #F0503F;
-  --color-highlight: #F2B937;
+  --color-cta: #FF3B30;
+  --color-highlight: #FFC700;
 
   /* ---- Texto ----------------------------------------------------------------- */
-  --color-text-primary: #E8F3EF;
-  --color-text-secondary: #A9C4BB;
-  --color-text-label: #C5DAD3;
-  --color-text-muted: #88A89E;
+  --color-text-primary: #EAF1FF;
+  --color-text-secondary: #A9BCE0;
+  --color-text-label: #C4D2EC;
+  --color-text-muted: #8A9DC4;
 
   /* ---- Semântico --------------------------------------------------------------- */
   --color-success: #22C55E;
   --color-warning: #F59E0B;
   --color-error: #EF4444;
-  --color-info: #17B3B9;
+  --color-info: #3DD3EC;
 
   /* ---- Tipografia --------------------------------------------------------------- */
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Bricolage Grotesque", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fredoka", "Inter", ui-sans-serif, system-ui, sans-serif;
 
   /* ---- Raio ----------------------------------------------------------------------- */
   --radius-card: 12px;
@@ -83,19 +84,19 @@
   --amai-warning: var(--color-warning);
   --amai-danger: var(--color-error);
 
-  --accent-primary: #3CC7CC;
-  --accent-secondary: #17B3B9;
-  --accent-fill: #0B8287;
-  --accent-fill-hover: #0A7479;
+  --accent-primary: #5AA2FF;
+  --accent-secondary: #1565E0;
+  --accent-fill: #1565E0;
+  --accent-fill-hover: #0057D6;
   /* Balão de mensagem enviada (atendimento) */
-  --color-bubble-out: #0C4A45;
-  --color-bubble-out-text: #E8F7F5;
+  --color-bubble-out: #12357A;
+  --color-bubble-out-text: #EEF4FF;
   /* Nota interna (atendimento) */
   --color-note-bg: rgba(245, 181, 68, 0.09);
   --color-note-border: rgba(245, 181, 68, 0.38);
   --color-note-text: #F5B544;
-  --cta: #F0503F;
-  --highlight: #F2B937;
+  --cta: #FF3B30;
+  --highlight: #FFC700;
 
   /* ---- Motion — seção 9 do reboot: rápido, elegante, sem firula ------------ */
   --motion-fast: 120ms;
@@ -131,27 +132,27 @@
    ----------------------------------------------------------------------------- */
 :root[data-theme='light'] {
   color-scheme: light;
-  --color-bg-primary: #F2F7F5;
+  --color-bg-primary: #F3F7FD;
   --color-surface: #FFFFFF;
   --color-surface-raised: #FFFFFF;
-  --color-surface-hover: #E7F1EE;
+  --color-surface-hover: #E9F0FB;
   --color-bg-card: #FFFFFF;
-  --color-border-card: #D3E3DE;
-  --color-border-soft: #E2EDE9;
-  --color-border-divider: #E2EDE9;
-  --color-text-primary: #062720;
-  --color-text-secondary: #3E5A52;
-  --color-text-label: #2A453E;
-  --color-text-muted: #4F6D66;
-  --color-accent-primary: #087075;
-  --color-accent-secondary: #0E9AA0;
-  --color-accent-subtle: #DFF3F2;
-  --color-info: #0E9AA0;
-  --accent-primary: #087075;
-  --accent-secondary: #0E9AA0;
-  --accent-fill: #087075;
-  --accent-fill-hover: #065B5F;
-  --color-bubble-out: #087075;
+  --color-border-card: #D5E0F2;
+  --color-border-soft: #E4EBF7;
+  --color-border-divider: #E4EBF7;
+  --color-text-primary: #0B1F4B;
+  --color-text-secondary: #44557A;
+  --color-text-label: #2E3F63;
+  --color-text-muted: #56688C;
+  --color-accent-primary: #0057D6;
+  --color-accent-secondary: #0057D6;
+  --color-accent-subtle: #E3EDFC;
+  --color-info: #0057D6;
+  --accent-primary: #0057D6;
+  --accent-secondary: #00B9A6;
+  --accent-fill: #0057D6;
+  --accent-fill-hover: #0047B0;
+  --color-bubble-out: #0057D6;
   --color-bubble-out-text: #FFFFFF;
   --color-note-bg: #FFF8EA;
   --color-note-border: #EFCF8E;
@@ -177,7 +178,7 @@
    Ver ImageLightbox.tsx e Header.tsx: ficaram de fora de propósito (overlay
    fullscreen sempre escuro / faixa teal sempre colorida — não são tema). */
 :root[data-theme='light'] {
-  --color-fill-subtle: #EBF3F0;
+  --color-fill-subtle: #EDF2FB;
 }
 :root {
   --color-fill-subtle: rgba(255, 255, 255, 0.04);
@@ -185,7 +186,7 @@
 
 :root[data-theme='light'] select option {
   background-color: #FFFFFF;
-  color: #062720;
+  color: #0B1F4B;
 }
 
 /* -----------------------------------------------------------------------------

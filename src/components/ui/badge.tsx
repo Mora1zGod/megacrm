@@ -8,7 +8,7 @@ const TONE_CLASSES: Record<BadgeTone, string> = {
   success: 'bg-[rgba(34,197,94,0.12)] text-[var(--color-success)]',
   warning: 'bg-[rgba(245,158,11,0.12)] text-[var(--color-warning)]',
   danger: 'bg-[rgba(239,68,68,0.12)] text-[var(--color-error)]',
-  info: 'bg-[rgba(14,154,160,0.14)] text-[var(--color-info)]',
+  info: 'bg-[rgba(0,87,214,0.12)] text-[var(--color-info)]',
   accent: 'bg-[var(--color-accent-subtle)] text-[var(--accent-primary)]',
 };
 

@@ -1,0 +1,92 @@
+// Site público de vendas (Parque → Site). Tudo passa pela Edge Function `site-public` (sem login).
+import { getSupabase } from '@/lib/supabase';
+
+export interface SitePrice { id: string; lote: number | null; people: number; price_cents: number }
+export interface SitePlan {
+  id: string; name: string; family: string | null; summary: string | null;
+  term_kind: string | null; term_value: number | null; paying_people_max: number | null; child_free_age: number | null;
+  prices: SitePrice[]; contract: { url: string; title: string; version: string | null } | null;
+}
+export interface Attraction { title: string; text?: string; image?: string }
+export interface Faq { q: string; a: string }
+export interface SiteData {
+  org: { name: string; logo_url: string | null };
+  site: {
+    sales_whatsapp: string | null; sales_email: string | null; address: string | null; hero_title: string | null;
+    hero_subtitle: string | null; about: string | null; notice: string | null; attractions: Attraction[]; faq: Faq[];
+    hero_images?: string[];
+  };
+  can_buy: boolean;
+  plans: SitePlan[];
+}
+export interface SiteOrder {
+  code: string; status: 'aguardando_pagamento' | 'pago' | 'cancelado' | 'expirado' | 'falhou'; plan_name: string; people: number;
+  amount_cents: number; holder_name: string; created_at: string; due_date: string | null; paid_at: string | null;
+  pix_payload?: string | null; pix_image?: string | null; invoice_url?: string | null;
+}
+
+type Resp<T> = ({ ok: true } & T) | { ok: false; error: string };
+
+export async function callSite<T>(body: Record<string, unknown>): Promise<Resp<T>> {
+  try {
+    const { data, error } = await getSupabase().functions.invoke('site-public', { body });
+    if (data) return data as Resp<T>;
+    const ctx = (error as { context?: Response } | null)?.context;
+    if (ctx && typeof ctx.json === 'function') {
+      try { return (await ctx.json()) as Resp<T>; } catch { /* ignore */ }
+    }
+  } catch { /* sem rede */ }
+  return { ok: false, error: 'Sem conexão com o servidor. Confira a internet e tente de novo.' };
+}
+
+export const brl = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+export function termLabel(p: Pick<SitePlan, 'term_kind' | 'term_value'>): string | null {
+  if (p.term_kind === 'meses' && p.term_value) return `${p.term_value} meses de uso`;
+  if (p.term_kind === 'anos_inauguracao' && p.term_value) return `${p.term_value} anos a partir da inauguração`;
+  if (p.term_kind === 'vitalicio') return 'Uso vitalício';
+  return null;
+}
+
+export const ORDER_STATUS: Record<SiteOrder['status'], { label: string; cls: string }> = {
+  aguardando_pagamento: { label: 'Aguardando pagamento', cls: 'bg-[#FFF3D6] text-[#7A5200]' },
+  pago: { label: 'Pago', cls: 'bg-[#DDF5EE] text-[#0B5D44]' },
+  cancelado: { label: 'Cancelado', cls: 'bg-[#EEF0EF] text-[#4A5A55]' },
+  expirado: { label: 'Vencido', cls: 'bg-[#EEF0EF] text-[#4A5A55]' },
+  falhou: { label: 'Não gerado', cls: 'bg-[#FDE4E1] text-[#9A2A1E]' },
+};
+
+// Pedido recém-criado: guarda CPF para a página do pedido acompanhar o pagamento (só nesta aba).
+export function rememberOrder(code: string, cpf: string) {
+  try { sessionStorage.setItem(`amai_site_order:${code}`, cpf); } catch { /* sem storage */ }
+}
+export function rememberedCpf(code: string): string | null {
+  try { return sessionStorage.getItem(`amai_site_order:${code}`); } catch { return null; }
+}
+
+export const maskCpf = (v: string) => v.replace(/\D/g, '').slice(0, 11)
+  .replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d{1,2})$/, '.$1-$2');
+export const maskPhone = (v: string) => {
+  const d = v.replace(/\D/g, '').slice(0, 11);
+  if (d.length <= 2) return d;
+  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+};
+export const maskDate = (v: string) => v.replace(/\D/g, '').slice(0, 8).replace(/^(\d{2})(\d)/, '$1/$2').replace(/^(\d{2})\/(\d{2})(\d)/, '$1/$2/$3');
+
+// Fotos do parque (public/site/img). Legendas descritivas — a equipe troca pelas atrações em Parque → Site.
+export const PARK_PHOTOS: Array<{ key: string; title: string }> = [
+  { key: 'complexo-toboaguas', title: 'Complexo de toboáguas' },
+  { key: 'fortaleza', title: 'Fortaleza aquática' },
+  { key: 'funil', title: 'Toboágua funil' },
+  { key: 'multipista', title: 'Escorregador multipista' },
+  { key: 'torre', title: 'Torre dos toboáguas' },
+  { key: 'tobo-tubular', title: 'Toboágua tubular' },
+  { key: 'piscina-rampa', title: 'Piscinas e toboágua de rampa' },
+  { key: 'bubuia', title: '#Bubuia' },
+  { key: 'torneiras', title: 'Área das torneiras' },
+  { key: 'baby', title: 'Área Baby' },
+  { key: 'arvores', title: 'Espaço das árvores' },
+];
+export const photo = (key: string, small = false) => `/site/img/${key}${small ? '-p' : ''}.jpg`;

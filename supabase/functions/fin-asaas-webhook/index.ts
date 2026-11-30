@@ -9,6 +9,9 @@
 // PAYMENT_REFUNDED                     → estorno automático da baixa
 // PAYMENT_DELETED                      → cobrança cancelada
 // Demais eventos: só registra o último evento na cobrança.
+//
+// Pedido do SITE (externalReference = 'site:<pedido>', 30/11/2026): pago → site_order_paid (cria o sócio,
+// idempotente); estorno/cancelamento só registram o evento no pedido (a equipe decide o que fazer com o sócio).
 // ============================================================================
 
 import { getAdminClient } from '../_shared/supabase-admin.ts';
@@ -50,6 +53,8 @@ Deno.serve(async (req) => {
   if (!event.startsWith('PAYMENT_') || !providerId) return jsonResponse({ ok: true, ignored: event });
 
   const db = getAdminClient();
+  const ext = typeof pay.externalReference === 'string' ? pay.externalReference : '';
+  if (ext.startsWith('site:')) return await handleSiteOrder(db, org, ext.slice(5), event, pay);
   let { data: charge } = await db.from('fin_charges').select('id, org_id, status').eq('provider', 'asaas').eq('provider_id', providerId).maybeSingle();
   // Fallback: externalReference = id da cobrança no CRM (corrida entre criar e o 1º evento).
   if (!charge && typeof pay.externalReference === 'string' && UUID_RE.test(pay.externalReference)) {
@@ -84,3 +89,30 @@ Deno.serve(async (req) => {
   }
   return jsonResponse({ ok: true });
 });
+
+// Pedido do site (Parque → Site). Pago = sócio criado por site_order_paid; o resto só marca o pedido.
+async function handleSiteOrder(db: ReturnType<typeof getAdminClient>, org: string, orderId: string, event: string, pay: Record<string, unknown>) {
+  if (!UUID_RE.test(orderId)) return jsonResponse({ ok: true, ignored: 'pedido inválido' });
+  const { data } = await db.from('site_orders').select('id, org_id, status').eq('id', orderId).maybeSingle();
+  const o = data as { id: string; org_id: string; status: string } | null;
+  if (!o || o.org_id !== org) return jsonResponse({ ok: true, ignored: 'pedido desconhecido' });
+  try {
+    if (event === 'PAYMENT_RECEIVED' || event === 'PAYMENT_CONFIRMED' || event === 'PAYMENT_RECEIVED_IN_CASH') {
+      const paidDate = String(pay.clientPaymentDate ?? pay.paymentDate ?? pay.confirmedDate ?? '').slice(0, 10) || null;
+      const { error } = await db.rpc('site_order_paid', { p_order: o.id, p_paid_date: paidDate, p_value_cents: asaasToCents(pay.value), p_event: event });
+      if (error) throw error;
+    } else if (event === 'PAYMENT_REFUNDED' || event === 'PAYMENT_CHARGEBACK_REQUESTED') {
+      await db.from('site_orders').update({ last_event: event, error_message: 'Pagamento estornado/contestado no ASAAS — confira o sócio.' }).eq('id', o.id);
+    } else if (event === 'PAYMENT_DELETED' || event === 'PAYMENT_OVERDUE') {
+      const upd: Record<string, unknown> = { last_event: event };
+      if (o.status === 'aguardando_pagamento') upd.status = event === 'PAYMENT_DELETED' ? 'cancelado' : 'expirado';
+      await db.from('site_orders').update(upd).eq('id', o.id);
+    } else {
+      await db.from('site_orders').update({ last_event: event }).eq('id', o.id);
+    }
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'site_order_webhook_error', asaas_event: event, message: err instanceof Error ? err.message : String(err) }));
+    return jsonResponse({ ok: false }, { status: 500 });
+  }
+  return jsonResponse({ ok: true });
+}
