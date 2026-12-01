@@ -115,7 +115,7 @@ export function DependentsTab({ ctx }: { ctx: Ctx }) {
   );
 }
 
-function DependentDialog({ memberId, dep, onClose, onSaved }: { memberId: string; dep: Dependent | null; onClose: () => void; onSaved: () => void }) {
+export function DependentDialog({ memberId, dep, onClose, onSaved }: { memberId: string; dep: Dependent | null; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(dep?.name ?? '');
   const [cpf, setCpf] = useState(maskCpf(dep?.cpf ?? ''));
   const [birth, setBirth] = useState(dep?.birth_date ?? '');
@@ -207,7 +207,7 @@ export function ContractTab({ ctx, onChanged }: { ctx: Ctx; onChanged: (m: Membe
         <p className="mt-3 text-xs text-[var(--color-text-muted)]">Trocar o plano é migração (com motivo e histórico), nunca troca simples. O preço contratado fica guardado mesmo se a tabela mudar.</p>
       </Card>
 
-      <Card title="Dados do instrumento assinado">
+      <Card title="Dados do instrumento assinado" icon={<FileText className="h-4 w-4" />}>
         <div className="grid gap-3 @min-[700px]/mem:grid-cols-3">
           <Field label="Nº do passaporte / contrato"><input className={inputCls} value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} disabled={!canManage} maxLength={40} /></Field>
           <Field label="Data do contrato"><input className={inputCls} type="date" value={f.contract_date} onChange={(e) => setF({ ...f, contract_date: e.target.value })} disabled={!canManage} /></Field>

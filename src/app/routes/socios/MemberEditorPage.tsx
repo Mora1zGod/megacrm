@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, ArrowLeft, CalendarClock, Eye, FileText, History, Layers, Loader2, MapPin, MessageCircle, MoreHorizontal, Phone, Receipt, RefreshCw,
-  ScanFace, ShieldCheck, StickyNote, UserRound, UsersRound, Wallet, UploadCloud,
+  Activity, AlertCircle, AlertTriangle, ArrowLeft, CalendarClock, CalendarDays, CheckCircle2, CreditCard, Eye, FileText, Hash, History, Home, Info, Layers, Loader2, Lock, Mail,
+  MapPin, MessageCircle, MessageSquare, MoreHorizontal, Pencil, Phone, Plus, Receipt, RefreshCw, Save, ScanFace, ShieldCheck, StickyNote, UserRound, UsersRound, Wallet,
+  UploadCloud,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar } from '@/components/ui/Avatar';
@@ -16,12 +17,12 @@ import { Card, Field, Notice, SaveBar, Select, TabsBar } from './formParts';
 import { NoteDialog } from './SociosListParts';
 import { PocketTab } from './PocketTab';
 import {
-  AddendumTab, ContractStatusDialog, ContractTab, DependentsTab, DocumentsTab, FacialTab, HistoryTab, InstallmentsTab, MEMBER_SELECT, type Ctx,
+  AddendumTab, ContractStatusDialog, ContractTab, DependentDialog, DependentsTab, DocumentsTab, FacialTab, HistoryTab, InstallmentsTab, MEMBER_SELECT, type Ctx,
 } from './MemberTabs';
-import { payingPeople } from './socRules';
+import { ageOn, isFreeChild, payingPeople } from './socRules';
 import {
   ACCESS, ADDENDUM, ADDENDUM_COLS, CONTRACT, DEP_COLS, FAMILY, FINANCIAL, PLAN_COLS, Pill, REGISTRATION, accessOf, accessReason, boxCls, brl,
-  cpfValid, dbError, fmtCpf, fmtDate, financialOf, inputCls, instState, maskCpf, onlyDigits, todayAcre, waLink, withReason, fmtDateTime,
+  REL, cpfValid, dbError, fmtCpf, fmtDate, financialOf, inputCls, instState, maskCpf, onlyDigits, todayAcre, waLink, withReason, fmtDateTime,
   type Addendum, type ContractStatus, type Dependent, type Installment, type Member, type Plan, type PlanPrice, type SocEvent,
 } from './sociosShared';
 
@@ -57,6 +58,29 @@ const moneyCents = (s: string): number | null => {
   const n = Number(t.replace(/\./g, '').replace(',', '.'));
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : NaN;
 };
+const ORIGIN: Record<string, string> = { crm: 'Cadastro no CRM', recadastro: 'Recadastramento', importacao: 'Importação', pocket: 'Pocket', site: 'Site' };
+const FREQ: Record<string, string> = { mensal: 'Mensal', anual: 'Anual', vitalicia: 'Vitalícia' };
+const dash = (v: string | null | undefined) => (v && String(v).trim() ? String(v) : '—');
+
+// cartão de indicador do Resumo (ícone em bloco azul-claro + rótulo + valor)
+function Kpi({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
+  return (
+    <div className={`${boxCls} flex min-w-0 items-center gap-3 p-4`}>
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--color-accent-subtle)] text-[var(--accent-primary)] [&>svg]:h-5 [&>svg]:w-5">{icon}</span>
+      <div className="min-w-0"><div className="truncate text-sm text-[var(--color-text-secondary)]">{label}</div><div className="truncate text-lg font-bold text-[var(--color-text-primary)]">{value}</div></div>
+    </div>
+  );
+}
+// campo de leitura com ícone (Dados principais, Contato, Pagamento)
+function InfoItem({ icon, label, value, className = '' }: { icon: React.ReactNode; label: string; value: React.ReactNode; className?: string }) {
+  return (
+    <div className={`flex min-w-0 items-start gap-2.5 ${className}`}>
+      <span className="mt-0.5 shrink-0 text-[var(--color-text-muted)] [&>svg]:h-[18px] [&>svg]:w-[18px]">{icon}</span>
+      <div className="min-w-0"><dt className="text-xs text-[var(--color-text-muted)]">{label}</dt><dd className="break-words text-sm font-semibold text-[var(--color-text-primary)]">{value}</dd></div>
+    </div>
+  );
+}
+
 function validateHolder(h: Holder, isNew: boolean): string | null {
   if (h.holder_name.trim().length < 3) return 'Informe o nome completo do titular.';
   const cpf = onlyDigits(h.holder_cpf);
@@ -259,6 +283,8 @@ function ExistingMember({ id }: { id: string }) {
   const [menu, setMenu] = useState(false);
   const [note, setNote] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [newDep, setNewDep] = useState(false);
+  const [editNotes, setEditNotes] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -304,6 +330,7 @@ function ExistingMember({ id }: { id: string }) {
     if (e) { toast.error('Não foi possível salvar', { description: dbError(e.message) }); return; }
     if (!data) { toast.error('Outra pessoa alterou este cadastro agora. Recarregue para ver a versão atual (suas mudanças não foram gravadas).'); return; }
     toast.success('Titular salvo');
+    setEditNotes(false);
     if (row.holder_cpf) setCpf(null);
     void load();
   }
@@ -343,10 +370,15 @@ function ExistingMember({ id }: { id: string }) {
 
   const situation = (
     <section className={`${boxCls} p-4`} aria-label="Situação do sócio">
-      <h3 className="mb-3 text-sm font-semibold text-[var(--color-text-primary)]">Situação do sócio</h3>
-      <div className={`rounded-[var(--radius-control)] p-3 ${acc === 'apto' ? 'bg-[rgba(34,197,94,0.12)]' : acc === 'bloqueado' ? 'bg-[rgba(239,68,68,0.12)]' : 'bg-[rgba(245,158,11,0.14)]'}`}>
-        <div className="text-lg font-bold text-[var(--color-text-primary)]">{ACCESS[acc].label}</div>
-        <div className="text-xs text-[var(--color-text-secondary)]">{reason || (acc === 'apto' ? 'Contrato vigente, sem parcela vencida e facial cadastrado.' : 'Falta o cadastro facial.')}</div>
+      <h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-[var(--color-text-primary)]"><Info className="h-5 w-5 text-[var(--accent-primary)]" /> Situação do sócio</h3>
+      <div className={`flex items-center gap-3 rounded-[var(--radius-control)] p-3 ${acc === 'apto' ? 'bg-[rgba(34,197,94,0.12)]' : acc === 'bloqueado' ? 'bg-[rgba(239,68,68,0.12)]' : 'bg-[rgba(245,158,11,0.14)]'}`}>
+        <span className={`shrink-0 ${acc === 'apto' ? 'text-[var(--color-success)]' : acc === 'bloqueado' ? 'text-[var(--color-error)]' : 'text-[#B45309]'}`}>
+          {acc === 'apto' ? <CheckCircle2 className="h-6 w-6" /> : acc === 'bloqueado' ? <Lock className="h-6 w-6" /> : <AlertCircle className="h-6 w-6" />}
+        </span>
+        <div className="min-w-0">
+          <div className="text-lg font-bold text-[var(--color-text-primary)]">{ACCESS[acc].label}</div>
+          <div className="text-xs text-[var(--color-text-secondary)]">{reason || (acc === 'apto' ? 'Contrato vigente, sem parcela vencida e facial cadastrado.' : 'Falta o cadastro facial.')}</div>
+        </div>
       </div>
       <dl className="mt-2 divide-y divide-[var(--color-border-soft)] text-sm">
         {([
@@ -363,22 +395,24 @@ function ExistingMember({ id }: { id: string }) {
   return (
     <div className="@container/mem mx-auto flex w-full max-w-[1400px] flex-col gap-4">
       <Link to="/socios" className="inline-flex items-center gap-1 self-start text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"><ArrowLeft className="h-3.5 w-3.5" /> Voltar para a lista de sócios</Link>
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-3">
+      <header className="flex flex-wrap items-start justify-between gap-3 @min-[1100px]/mem:flex-nowrap">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
           <Avatar name={member.holder_name} size="lg" />
           <div className="min-w-0">
             <h1 className="break-words text-xl font-bold text-[var(--color-text-primary)] @min-[700px]/mem:text-2xl">{member.holder_name}</h1>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--color-text-secondary)]">
-              <span className="inline-flex items-center gap-1"><Layers className="h-3.5 w-3.5" />{plan ? plan.name : 'Sem plano'}</span>
-              <span>{member.titulo ? `Passaporte ${member.titulo}` : 'Sem nº de passaporte'}</span>
-              <span className="inline-flex items-center gap-1"><UserRound className="h-3.5 w-3.5" />CPF {cpf ? fmtCpf(cpf) : canCpf ? <button type="button" onClick={() => void revealCpf()} className="font-medium text-[var(--accent-primary)] hover:underline">ver</button> : 'protegido'}</span>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-[var(--color-text-secondary)]">
+              <span className="inline-flex items-center gap-1.5"><Layers className="h-4 w-4" />{plan ? plan.name : 'Sem plano'}</span>
+              <span className="hidden h-4 w-px bg-[var(--color-border-card)] @min-[560px]/mem:block" aria-hidden />
+              <span className="inline-flex items-center gap-1.5"><FileText className="h-4 w-4" />{member.titulo ? `Passaporte ${member.titulo}` : 'Sem nº de passaporte'}</span>
+              <span className="hidden h-4 w-px bg-[var(--color-border-card)] @min-[560px]/mem:block" aria-hidden />
+              <span className="inline-flex items-center gap-1.5"><UserRound className="h-4 w-4" />CPF {cpf ? fmtCpf(cpf) : canCpf ? <button type="button" onClick={() => void revealCpf()} className="font-semibold text-[var(--accent-primary)] hover:underline">ver</button> : 'protegido'}</span>
               <Pill l={CONTRACT[member.contract_status]} />
+              {alerts.map((a) => <span key={a} className="inline-flex items-center gap-1 rounded-full bg-[rgba(245,158,11,0.16)] px-2.5 py-0.5 text-xs font-semibold text-[var(--color-text-primary)]"><AlertTriangle className="h-3.5 w-3.5" /> {a}</span>)}
             </div>
-            {alerts.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{alerts.map((a) => <span key={a} className="inline-flex items-center gap-1 rounded-full bg-[rgba(245,158,11,0.14)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-text-primary)]"><AlertTriangle className="h-3 w-3" /> {a}</span>)}</div>}
           </div>
         </div>
-        <div className="relative flex max-w-full flex-wrap gap-2">
-          {canManage && <Button onClick={() => void saveHolder()} disabled={!dirty} loading={saving}>Salvar alterações</Button>}
+        <div className="relative flex max-w-full shrink-0 flex-wrap gap-2">
+          {canManage && <Button onClick={() => void saveHolder()} disabled={!dirty} loading={saving}><Save className="h-4 w-4" /> Salvar alterações</Button>}
           <Button variant="outline" onClick={() => setTab('documentos')}><FileText className="h-4 w-4" /> Documentos</Button>
           <Button variant="outline" onClick={() => setTab('historico')}><History className="h-4 w-4" /> Histórico</Button>
           <Button variant="outline" size="icon" aria-label="Mais ações" aria-expanded={menu} onClick={() => setMenu((v) => !v)}><MoreHorizontal /></Button>
@@ -403,30 +437,102 @@ function ExistingMember({ id }: { id: string }) {
           {tab === 'resumo' && (
             <div className="flex flex-col gap-4">
               <div className="@min-[1150px]/mem:hidden">{situation}</div>
-              <div className="grid gap-3 @min-[700px]/mem:grid-cols-2 @min-[1000px]/mem:grid-cols-4">
-                {([
-                  [<Wallet key="w" className="h-4 w-4" />, 'Aquisição contratada', member.acquisition_cents != null ? brl(member.acquisition_cents) : '—'],
-                  [<Receipt key="r" className="h-4 w-4" />, 'Parcelas', inst.length ? `${inst.filter((x) => x.status === 'paga').length} pagas · ${late.length} vencidas` : 'Sem parcelas'],
-                  [<CalendarClock key="c" className="h-4 w-4" />, 'Próximo vencimento', next ? `${fmtDate(next.due_date)} · ${brl(next.amount_cents)}` : '—'],
-                  [<UsersRound key="u" className="h-4 w-4" />, 'Pessoas', plan?.paying_people_max ? `${paying}/${plan.paying_people_max} pagantes` : `1 + ${activeDeps.length}`],
-                ] as [React.ReactNode, string, string][]).map(([ic, k, v]) => (
-                  <div key={k} className={`${boxCls} p-3`}><div className="flex items-center gap-1.5 text-xs text-[var(--color-text-muted)]">{ic}{k}</div><div className="mt-1 font-semibold text-[var(--color-text-primary)]">{v}</div></div>
-                ))}
+              <div className="grid gap-3 @min-[620px]/mem:grid-cols-2 @min-[1000px]/mem:grid-cols-4">
+                <Kpi icon={<Wallet />} label="Aquisição contratada" value={member.acquisition_cents != null ? brl(member.acquisition_cents) : '—'} />
+                <Kpi icon={<Receipt />} label="Parcelas" value={inst.length ? `${inst.filter((x) => x.status === 'paga').length} pagas · ${late.length} vencidas` : 'Sem parcelas'} />
+                <Kpi icon={<CalendarClock />} label="Próximo vencimento" value={next ? `${fmtDate(next.due_date)} · ${brl(next.amount_cents)}` : '—'} />
+                <Kpi icon={<UsersRound />} label="Pessoas" value={plan?.paying_people_max ? `${paying}/${plan.paying_people_max} pagantes` : `1 + ${activeDeps.length}`} />
               </div>
-              <Card title="Dados principais">
-                <dl className="grid gap-x-6 gap-y-3 text-sm @min-[700px]/mem:grid-cols-3">
-                  {([
-                    ['Celular', member.holder_phone ? formatPhoneDisplay(member.holder_phone) : '—'], ['E-mail', member.holder_email ?? '—'], ['Nascimento', fmtDate(member.holder_birth) || '—'],
-                    ['Cidade', member.address_city ? `${member.address_city}/${member.address_uf ?? ''}` : '—'], ['Cadastro', REGISTRATION[member.registration_status].label],
-                    ['Origem', member.origin === 'recadastro' ? 'Recadastramento' : member.origin === 'crm' ? 'Cadastro no CRM' : member.origin],
-                    ['Data do contrato', fmtDate(member.contract_date) || '—'], ['Vigência', member.start_date ? `${fmtDate(member.start_date)} → ${fmtDate(member.renewal_date) || '—'}` : '—'],
-                    ['Situação no Pocket', member.pocket_status ?? 'sem dado (sem integração)'],
-                  ] as [string, string][]).map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-xs text-[var(--color-text-muted)]">{k}</dt><dd className="break-words font-medium text-[var(--color-text-primary)]">{v}</dd></div>)}
+
+              <Card title="Dados principais" icon={<UserRound className="h-5 w-5" />}>
+                <dl className="grid gap-x-6 gap-y-4 @min-[560px]/mem:grid-cols-2 @min-[860px]/mem:grid-cols-3">
+                  <InfoItem icon={<Phone />} label="Celular" value={member.holder_phone ? formatPhoneDisplay(member.holder_phone) : '—'} />
+                  <InfoItem icon={<Mail />} label="E-mail" value={dash(member.holder_email)} />
+                  <InfoItem icon={<CalendarDays />} label="Nascimento" value={fmtDate(member.holder_birth) || '—'} />
+                  <InfoItem icon={<MapPin />} label="Cidade" value={member.address_city ? `${member.address_city}${member.address_uf ? `/${member.address_uf}` : ''}` : '—'} />
+                  <InfoItem icon={<Layers />} label="Cadastro" value={REGISTRATION[member.registration_status].label} />
+                  <InfoItem icon={<Layers />} label="Origem" value={ORIGIN[member.origin] ?? member.origin} />
+                  <InfoItem icon={<CalendarDays />} label="Data do contrato" value={fmtDate(member.contract_date) || '—'} />
+                  <InfoItem icon={<CalendarDays />} label="Vigência" value={member.start_date ? `${fmtDate(member.start_date)} → ${fmtDate(member.renewal_date) || '—'}` : '—'} />
+                  <InfoItem icon={<ShieldCheck />} label="Situação no Pocket" value={dash(member.pocket_status)} />
                 </dl>
               </Card>
-              <Card title="Últimas ações" actions={<button type="button" className="text-xs font-semibold text-[var(--accent-primary)] hover:underline" onClick={() => setTab('historico')}>Ver tudo</button>}>
-                {events.length === 0 ? <div className="text-sm text-[var(--color-text-muted)]">Sem registros.</div> : (
-                  <ul className="flex flex-col gap-1.5 text-sm">{events.slice(0, 5).map((e) => <li key={e.id}><span className="text-xs text-[var(--color-text-muted)]">{fmtDateTime(e.at)} · </span><span className="text-[var(--color-text-primary)]">{withReason(e)}</span></li>)}</ul>
+
+              <div className="grid gap-4 @min-[900px]/mem:grid-cols-2">
+                <Card title="Contato e Endereço" icon={<MapPin className="h-5 w-5" />}>
+                  <dl className="grid gap-x-5 gap-y-4 @min-[460px]/mem:grid-cols-3">
+                    <InfoItem icon={<Phone />} label="Telefone / WhatsApp" value={member.holder_phone ? formatPhoneDisplay(member.holder_phone) : '—'} />
+                    <InfoItem icon={<Phone />} label="Telefone fixo" value={member.holder_phone2 ? formatPhoneDisplay(member.holder_phone2) : '—'} />
+                    <InfoItem icon={<Mail />} label="E-mail" value={dash(member.holder_email)} />
+                  </dl>
+                  <dl className="mt-4 border-t border-[var(--color-border-soft)] pt-4">
+                    <InfoItem icon={<Home />} label="Endereço" value={[
+                      [member.address_street, member.address_number].filter(Boolean).join(', '), member.address_district,
+                      member.address_city ? `${member.address_city}${member.address_uf ? `/${member.address_uf}` : ''}` : null,
+                      member.address_cep ? `CEP ${member.address_cep.replace(/^(\d{5})(\d{3})$/, '$1-$2')}` : null, member.address,
+                    ].filter((x) => x && String(x).trim()).join(' · ') || '—'} />
+                  </dl>
+                </Card>
+                <Card title="Pagamento e manutenção" icon={<CreditCard className="h-5 w-5" />}>
+                  <dl className="grid gap-x-5 gap-y-4 @min-[460px]/mem:grid-cols-2">
+                    <InfoItem icon={<CalendarDays />} label="Frequência da manutenção" value={`${member.maintenance_frequency ? FREQ[member.maintenance_frequency] ?? member.maintenance_frequency : '—'}${member.payment_day ? ` · dia ${member.payment_day}` : ''}`} />
+                    <InfoItem icon={<Wallet />} label="R$ manutenção" value={member.maintenance_cents != null ? brl(member.maintenance_cents) : '—'} />
+                    <InfoItem icon={<Hash />} label="Nº do processo" value={dash(member.process_number)} />
+                    <InfoItem icon={<CreditCard />} label="Forma de pagamento" value={dash(member.payment_method_note)} />
+                  </dl>
+                </Card>
+              </div>
+
+              <div className="grid gap-4 @min-[900px]/mem:grid-cols-2">
+                <Card title={`Dependentes (${activeDeps.length})`} icon={<UsersRound className="h-5 w-5" />}
+                  actions={canManage && <Button size="sm" onClick={() => setNewDep(true)}><Plus className="h-3.5 w-3.5" /> Novo dependente</Button>}>
+                  {plan?.paying_people_max != null && (
+                    <Notice tone={paying > plan.paying_people_max ? 'bad' : 'info'}>
+                      <span className="flex items-start gap-2"><Info className="mt-px h-4 w-4 shrink-0 text-[var(--accent-primary)]" /><span><b>{plan.name}</b>: {paying}/{plan.paying_people_max} pessoas pagantes contando o titular{plan.child_free_age ? ` · crianças abaixo de ${plan.child_free_age} anos são isentas (com comprovação), cadastradas fora do limite` : ''}.</span></span>
+                    </Notice>
+                  )}
+                  {activeDeps.length === 0 ? <div className="mt-3 text-sm text-[var(--color-text-secondary)]">Nenhum dependente ativo.</div> : (
+                    <ul className="mt-3 flex flex-col divide-y divide-[var(--color-border-soft)]">
+                      {activeDeps.slice(0, 5).map((d) => {
+                        const age = ageOn(d.birth_date, todayAcre());
+                        const free = isFreeChild(d.birth_date, plan?.child_free_age ?? null, todayAcre());
+                        return (
+                          <li key={d.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+                            <span className="min-w-0"><span className="block truncate font-semibold text-[var(--color-text-primary)]">{d.name}</span>
+                              <span className="text-xs text-[var(--color-text-muted)]">{REL[d.relationship] ?? d.relationship} · {age != null ? `${age} ano(s)` : 'idade não informada'}</span></span>
+                            {plan?.paying_people_max != null && <Pill l={free ? { label: 'Isento', tone: 'info' } : { label: 'Pagante', tone: 'muted' }} />}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  {activeDeps.length > 5 && <button type="button" className="mt-2 text-xs font-semibold text-[var(--accent-primary)] hover:underline" onClick={() => setTab('dependentes')}>Ver todos ({activeDeps.length})</button>}
+                </Card>
+                <Card title="Últimas ações" icon={<Activity className="h-5 w-5" />} actions={<button type="button" className="text-xs font-semibold text-[var(--accent-primary)] hover:underline" onClick={() => setTab('historico')}>Ver tudo</button>}>
+                  {events.length === 0 ? <div className="text-sm text-[var(--color-text-muted)]">Sem registros.</div> : (
+                    <ul className="flex flex-col gap-2 text-[13px]">
+                      {events.slice(0, 5).map((e) => (
+                        <li key={e.id} className="flex min-w-0 items-start gap-2.5">
+                          <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--accent-primary)]" aria-hidden />
+                          <span className="min-w-0 truncate" title={withReason(e)}><span className="text-[var(--color-text-muted)]">{fmtDateTime(e.at)} · </span><span className="text-[var(--color-text-primary)]">{withReason(e)}</span></span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
+              </div>
+
+              <Card title="Observações internas" icon={<MessageSquare className="h-5 w-5" />}>
+                {editNotes && canManage ? (
+                  <div className="flex flex-col gap-2">
+                    <textarea aria-label="Observações internas" autoFocus className={`${inputCls} h-28 py-2`} value={h.notes} onChange={(e) => setH({ ...h, notes: e.target.value })} maxLength={2000} />
+                    <p className="text-xs text-[var(--color-text-muted)]">Grave com “Salvar alterações”.</p>
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-2 rounded-[var(--radius-control)] border border-[var(--color-border-card)] px-3 py-2.5">
+                    <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-[var(--color-text-primary)]">{h.notes.trim() || <span className="text-[var(--color-text-muted)]">Sem observações.</span>}</p>
+                    {canManage && <button type="button" aria-label="Editar observações" onClick={() => setEditNotes(true)} className="shrink-0 rounded p-1 text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"><Pencil className="h-4 w-4" /></button>}
+                  </div>
                 )}
               </Card>
             </div>
@@ -440,10 +546,11 @@ function ExistingMember({ id }: { id: string }) {
           {tab === 'facial' && <FacialTab ctx={ctx} onChanged={(m) => { setMember(m); void load(); }} />}
           {tab === 'pocket' && <PocketTab ctx={ctx} onChanged={(p) => setMember((m) => (m ? { ...m, ...p } : m))} />}
           {tab === 'historico' && <HistoryTab ctx={ctx} />}
-          {canManage && <SaveBar dirty={dirty} saving={saving} onSave={() => void saveHolder()} onDiscard={() => setH(base)} />}
+          {canManage && <SaveBar dirty={dirty} saving={saving} onSave={() => void saveHolder()} onDiscard={() => { setH(base); setEditNotes(false); }} />}
         </div>
         <div className="hidden @min-[1150px]/mem:block">{situation}</div>
       </div>
+      {newDep && <DependentDialog memberId={member.id} dep={null} onClose={() => setNewDep(false)} onSaved={() => { setNewDep(false); void load(); }} />}
       {note && <NoteDialog row={member} onClose={() => setNote(false)} onSaved={() => void load()} />}
       {statusOpen && <ContractStatusDialog member={member} plan={plan} onClose={() => setStatusOpen(false)} onDone={() => { setStatusOpen(false); void load(); }} />}
     </div>

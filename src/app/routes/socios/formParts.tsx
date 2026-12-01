@@ -7,7 +7,7 @@ export function Card({ title, icon, actions, children, className = '' }: { title
   return (
     <section className={`${boxCls} min-w-0 p-4 ${className}`}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]">{icon && <span className="text-[var(--accent-primary)]">{icon}</span>}{title}</h3>
+        <h3 className="flex items-center gap-2 text-[15px] font-semibold text-[var(--color-text-primary)]">{icon && <span className="text-[var(--accent-primary)]">{icon}</span>}{title}</h3>
         {actions}
       </div>
       {children}
