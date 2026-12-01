@@ -1230,3 +1230,11 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   Eventos `cobranca_emitida/cancelada/paga/estornada` no histórico.
 - Tela (`memberCharges.tsx`, aba Parcelas): botões Pix/Boleto por parcela aberta; com cobrança em aberto: Copiar Pix, Copiar link, Abrir,
   WhatsApp (wa.me com texto pronto — não envia sozinho) e Cancelar; "Paga"/cancelar manual somem enquanto há cobrança em aberto.
+
+## Extensão "AMAI — Sócio do CRM para o Pocket" (01/12/2026) — `tools/extensao-pocket/`
+- Chrome MV3, instalada à mão (Modo do desenvolvedor → Carregar sem compactação). `crm.js`: na aba Pocket do sócio (`[data-pocket-socio]`) botão
+  "Copiar para o Pocket" lê os `data-pocket` (exige "Mostrar CPF") e guarda em `chrome.storage.local` (30 min). `pocket.js`: com o "Novo cadastro"
+  de Associados aberto, "Preencher com o sócio do CRM" preenche pelos `name` do Pocket (NOME_ASSOCIADO, CPF, DATA_NASCIMENTO, RG, ENDERECO,
+  NUMERO, BAIRRO, COMPLEMENTO, CIDADE, UF, CEP, TELEFONE, WHATSAPP, EMAIL, DATA_INICIO_PLANO, DIA_PAGAMENTO, DATA_RENOVACAO, NR_PROCESSO,
+  VALOR_MANUTENCAO, OBS_PLANO = "Forma Pagamento", FREQUENCIA select), apaga o dado guardado e NUNCA salva. Plano (busca PLANO_COD) e
+  dependentes ficam com a equipe; o Título (ID) é gerado pelo Pocket e anotado no CRM.
