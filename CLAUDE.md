@@ -1247,3 +1247,15 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - `src/lib/idleLogout.ts` + `AuthProvider`: `megacrm_last_active` marcado a cada minuto com a aba visível; ao abrir com mais de 8 h sem
   marca (ou voltar a aba depois de 8 h escondida) → `signOut` e o login mostra o aviso (`megacrm_logout_reason` no sessionStorage).
   No servidor: `GOTRUE_SESSIONS_INACTIVITY_TIMEOUT=8h` no serviço auth do docker-compose (script `sessao8h.py`).
+
+## Agente de IA numa aba só (01/12/2026) — `routes/ai-agent/AgentWorkspace.tsx`
+- As abas "Agente" + "Modelos" viraram a aba **Agente** (`?tab=profiles` abre ela): Status (agente/WhatsApp/Instagram, temperatura, máx. tokens) ·
+  Regras fixas (Base Global, `ai_agent_config.guardrails_prompt`) · Fase ativa (`ai_agent_profiles` is_active — texto editável, Trocar fase =
+  RPC `activate_agent_profile` com motivo e confirmação, Duplicar = rascunho, Gerenciar fases = lista antiga `AIAgentProfiles`) · Variáveis
+  (`checkVars`: repetida/sem chave bloqueiam o salvar; "não usada"; variável usada no texto sem existir = aviso vermelho) · Prompt final e
+  "Testar a AMAIA" ao lado (Edge `test-agent-profile`, usa o que está SALVO) · Configurações avançadas (chave OpenAI, modelo, fuso, funil).
+- Um Salvar só (barra no rodapé) grava `ai_agent_config` e, se mudou, o texto da fase ativa. `AIAgentSettings.tsx` ficou sem uso (não apagado).
+- Variável sem valor vai "crua" ({chave}) para a IA (`applyVariables` mantém o placeholder) — por isso a tela avisa.
+- Troca de prompts por script (revisão do relatório 01/12): `amaia.py` na VPS — simula; `--aplicar` guarda cópia em `/root/amaia_backup_*.json`,
+  troca a Base Global, cria o modelo novo (cópia do ativo com o texto novo; o antigo fica rascunho), ajusta `secao_vendas`/`regra_criancas`/
+  `lembrete_final` e grava `ai_agent_profile_activations`; `--voltar <arquivo>` desfaz.

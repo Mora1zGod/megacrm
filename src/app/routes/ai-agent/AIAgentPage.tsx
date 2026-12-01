@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { usePermission } from '@/app/providers/PermissionsProvider';
 import { Navigate } from 'react-router-dom';
-import { Bot, BookOpen, Clock, Image, LayoutDashboard, Layers, ListTree, Loader2, MessageSquare } from 'lucide-react';
+import { Bot, BookOpen, Clock, Image, LayoutDashboard, ListTree, Loader2, MessageSquare } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAppUser } from '@/app/providers/AppUserProvider';
-import { AIAgentSettings } from '../settings/sections/AIAgentSettings';
-import { AIAgentProfiles } from '../settings/sections/AIAgentProfiles';
+import { AgentWorkspace } from './AgentWorkspace';
 import { AgentMediaSettings } from '../settings/sections/AgentMediaSettings';
 import { BusinessHoursSettings } from '../settings/sections/BusinessHoursSettings';
 import KnowledgePage from '../knowledge/KnowledgePage';
@@ -14,7 +13,7 @@ import { AmaiaOverviewTab } from '@/components/aiagent/AmaiaOverviewTab';
 import { AmaiaConversationsTab } from '@/components/aiagent/AmaiaConversationsTab';
 import { AmaiaLogsTab } from '@/components/aiagent/AmaiaLogsTab';
 
-type TabId = 'overview' | 'agent' | 'profiles' | 'media' | 'knowledge' | 'hours' | 'conversations' | 'logs';
+type TabId = 'overview' | 'agent' | 'media' | 'knowledge' | 'hours' | 'conversations' | 'logs';
 
 interface TabDef {
   id: TabId;
@@ -25,8 +24,8 @@ interface TabDef {
 
 const TABS: TabDef[] = [
   { id: 'overview', label: 'Visão geral', icon: LayoutDashboard, render: () => <AmaiaOverviewTab /> },
-  { id: 'agent', label: 'Agente', icon: Bot, render: () => <AIAgentSettings /> },
-  { id: 'profiles', label: 'Modelos', icon: Layers, render: () => <AIAgentProfiles /> },
+  // Agente + Modelos viraram uma aba só (01/12/2026). ?tab=profiles abre a aba Agente.
+  { id: 'agent', label: 'Agente', icon: Bot, render: () => <AgentWorkspace /> },
   { id: 'knowledge', label: 'Base de Conhecimento', icon: BookOpen, render: () => <KnowledgePage /> },
   { id: 'media', label: 'Mídias', icon: Image, render: () => <AgentMediaSettings /> },
   { id: 'hours', label: 'Horário de atendimento', icon: Clock, render: () => <BusinessHoursSettings /> },
@@ -38,7 +37,8 @@ export default function AIAgentPage() {
   const { loading } = useAppUser();
   const perms = usePermission();
   const [active, setActive] = useState<TabId>(() => {
-    const t = new URLSearchParams(window.location.search).get('tab');
+    const raw = new URLSearchParams(window.location.search).get('tab');
+    const t = raw === 'profiles' ? 'agent' : raw;
     return (TABS.some((x) => x.id === t) ? t : 'overview') as TabId;
   });
   const current = TABS.find((t) => t.id === active) ?? TABS[0];
@@ -54,7 +54,7 @@ export default function AIAgentPage() {
   if (!perms.can('settings.ai')) return <Navigate to="/" replace />;
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6">
+    <div className="mx-auto max-w-[1600px] space-y-5">
       <div className="flex items-center gap-4">
         <div className="h-12 w-12 rounded-xl glass-card flex items-center justify-center">
           <Bot className="h-5 w-5 text-[var(--accent-primary)]" />
@@ -68,7 +68,7 @@ export default function AIAgentPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1 border-b border-[var(--color-border-card)]">
+      <div className="flex max-w-full gap-1 overflow-x-auto border-b border-[var(--color-border-card)] [scrollbar-width:thin]">
         {TABS.map((t) => {
           const Icon = t.icon;
           const isActive = t.id === active;
@@ -78,9 +78,9 @@ export default function AIAgentPage() {
               type="button"
               onClick={() => setActive(t.id)}
               className={cn(
-                'flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors',
+                'flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors',
                 isActive
-                  ? 'border-[var(--accent-primary)] text-[var(--color-text-primary)]'
+                  ? 'border-[var(--accent-primary)] text-[var(--accent-primary)]'
                   : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]',
               )}
             >
