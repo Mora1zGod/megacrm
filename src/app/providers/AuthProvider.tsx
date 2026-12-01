@@ -11,6 +11,7 @@ import type { Session, User } from '@supabase/supabase-js';
 import { getSupabase } from '@/lib/supabase';
 import { logAccess } from '@/lib/accessLog';
 import { useSupabaseConfig } from '@/hooks/useSupabase';
+import { clearActive, idleExpired, markActive, setLogoutReason, startPresenceHeartbeat } from '@/lib/idleLogout';
 
 // ----------------------------------------------------------------------------
 // AuthProvider
@@ -54,9 +55,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const supabase = getSupabase();
     let cancelled = false;
 
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(async ({ data }) => {
+      let s = data.session;
+      // 8 h sem o CRM aberto → encerra a sessão antes de mostrar qualquer tela
+      if (s && idleExpired()) {
+        setLogoutReason('idle');
+        clearActive();
+        await supabase.auth.signOut().catch(() => undefined);
+        s = null;
+      }
       if (!cancelled) {
-        setSession(data.session);
+        setSession(s);
         setLoading(false);
       }
     });
@@ -70,6 +79,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sub.subscription.unsubscribe();
     };
   }, [configured]);
+
+  // presença: enquanto houver sessão e a aba estiver visível, marca a cada minuto; passou de 8 h escondida → sai
+  const hasSession = !!session;
+  useEffect(() => {
+    if (!configured || !hasSession) return;
+    return startPresenceHeartbeat(() => {
+      setLogoutReason('idle');
+      clearActive();
+      void getSupabase().auth.signOut();
+    });
+  }, [configured, hasSession]);
 
   const signUp = useCallback<AuthContextValue['signUp']>(
     async (email, password, metadata) => {
@@ -98,6 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       return { error: error.message };
     }
+    markActive();
     // Auditoria de login (best-effort; banco sem a etapa 3 só ignora).
     void logAccess('auth.login');
     return { error: null };
@@ -106,6 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     const supabase = getSupabase();
     await logAccess('auth.logout');
+    clearActive();
     await supabase.auth.signOut();
   }, []);
 

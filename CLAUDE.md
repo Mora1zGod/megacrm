@@ -1238,3 +1238,12 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   NUMERO, BAIRRO, COMPLEMENTO, CIDADE, UF, CEP, TELEFONE, WHATSAPP, EMAIL, DATA_INICIO_PLANO, DIA_PAGAMENTO, DATA_RENOVACAO, NR_PROCESSO,
   VALOR_MANUTENCAO, OBS_PLANO = "Forma Pagamento", FREQUENCIA select), apaga o dado guardado e NUNCA salva. Plano (busca PLANO_COD) e
   dependentes ficam com a equipe; o Título (ID) é gerado pelo Pocket e anotado no CRM.
+
+## Login novo e desconexão após 8 h sem uso (01/12/2026)
+- `routes/auth/LoginPage.tsx`: arte oficial "Sistema AMAI Park" (`public/login/arte.jpg` / `arte-p.jpg`, recortada da arte enviada, SEM o
+  cartão desenhado) + cartão azul-noite com o logo (`/site/logo.png`), e-mail/senha, "Esqueceu sua senha?", Instalar app (Android =
+  `beforeinstallprompt`; iOS = instrução do Safari; some quando já está instalado) e "Notificações ativas" só se `Notification.permission`
+  = granted. Cores fixas da marca. Login só por e-mail (equipe não tem CPF cadastrado).
+- `src/lib/idleLogout.ts` + `AuthProvider`: `megacrm_last_active` marcado a cada minuto com a aba visível; ao abrir com mais de 8 h sem
+  marca (ou voltar a aba depois de 8 h escondida) → `signOut` e o login mostra o aviso (`megacrm_logout_reason` no sessionStorage).
+  No servidor: `GOTRUE_SESSIONS_INACTIVITY_TIMEOUT=8h` no serviço auth do docker-compose (script `sessao8h.py`).
