@@ -1269,3 +1269,6 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   objeto, sem PHP; formulário confere o tipo pelos bytes). Buckets públicos sem tipos que rodam script: logos sem SVG; mídias do agente só
   imagem/vídeo/áudio/PDF. Logo de empresa só PNG/JPG. `openMedia` abre na aba só imagem/vídeo/áudio/PDF — qualquer outro arquivo do Atendimento
   (ex.: .html/.svg mandado por cliente) baixa (`?download=`).
+- Situação do CRM vence a do Pocket (02/12/2026, `20261202120000_socios_situacao_crm.sql`): bolinha do Pocket só com contrato em aberto
+  (rascunho/aguardando); encerrado/rescindido/transferido no CRM saem de "Pendentes" e "Não lançados no Pocket"; divergência nova
+  "CRM: encerrado · Pocket: ativo (atualizar o Pocket)" e "CRM: vigente · Pocket: inativo".

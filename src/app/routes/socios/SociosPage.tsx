@@ -21,8 +21,10 @@ import {
 // bolinha de situação (como a legenda do Pocket): contrato + financeiro
 const DOTS = { pendente: '#B0B7C3', ativo: '#2E7D32', inadimplente: '#E53935', encerrado: '#111827', transferido: '#F48FB1', rescindido: '#8D2B2B' };
 function memberDot(r: MemberRow): { color: string; label: string } {
-  // enquanto o Pocket é o oficial, quem tem situação do Pocket e ainda não tem contrato vigente no CRM mostra a bolinha do Pocket
-  if (r.pocket_status && r.contract_status !== 'vigente') {
+  // Decisão do CRM vence: contrato vigente, encerrado, rescindido ou transferido no CRM mostra a cor do CRM (02/12/2026 — antes o
+  // "Encerrado" continuava verde porque o Pocket dizia ativo). A bolinha do Pocket só aparece enquanto o contrato no CRM ainda está
+  // em aberto (rascunho / aguardando documentos / aguardando aceite).
+  if (r.pocket_status && ['rascunho', 'aguardando_documentos', 'aguardando_aceite'].includes(r.contract_status)) {
     const c = r.pocket_status === 'inativo' ? DOTS.encerrado : (DOTS as Record<string, string>)[r.pocket_status] ?? DOTS.pendente;
     return { color: c, label: `Pocket: ${POCKET_STATUS[r.pocket_status] ?? r.pocket_status}` };
   }
