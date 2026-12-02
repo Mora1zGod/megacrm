@@ -97,9 +97,14 @@ $n$    IF o.carne_installments IS NOT NULL THEN
     VALUES (o.org_id, v_member, coalesce((SELECT max(number) FROM soc_installments WHERE member_id = v_member), 0) + 1,
             v_day, coalesce(p_value_cents, o.amount_cents), 'paga', v_day, 'site');
     END IF;$n$);
-SELECT pg_temp._patch('whatsapp_hub.site_order_paid(uuid, date, bigint, text)',
-  'VALUES (o.org_id, o.plan_id, o.price_id, coalesce(p_value_cents, o.amount_cents), v_price.lote',
-  'VALUES (o.org_id, o.plan_id, o.price_id, CASE WHEN o.carne_installments IS NOT NULL THEN o.list_cents ELSE coalesce(p_value_cents, o.amount_cents) END, v_price.lote');
+-- (pula se já aplicado — inclusive depois do 20261203180000, que acrescenta o nº do passaporte nesta mesma linha)
+DO $$ BEGIN
+  IF position('THEN o.list_cents ELSE coalesce(p_value_cents, o.amount_cents) END, v_price.lote' in pg_get_functiondef('whatsapp_hub.site_order_paid(uuid, date, bigint, text)'::regprocedure)) = 0 THEN
+    PERFORM pg_temp._patch('whatsapp_hub.site_order_paid(uuid, date, bigint, text)',
+      'VALUES (o.org_id, o.plan_id, o.price_id, coalesce(p_value_cents, o.amount_cents), v_price.lote',
+      'VALUES (o.org_id, o.plan_id, o.price_id, CASE WHEN o.carne_installments IS NOT NULL THEN o.list_cents ELSE coalesce(p_value_cents, o.amount_cents) END, v_price.lote');
+  END IF;
+END $$;
 SELECT pg_temp._patch('whatsapp_hub.site_order_paid(uuid, date, bigint, text)',
   $o$jsonb_build_object('texto', 'Pagamento confirmado (' || CASE$o$,
   $n$jsonb_build_object('texto', CASE WHEN o.carne_installments IS NOT NULL THEN 'Carnê: entrada paga + ' || o.carne_installments || ' parcelas no boleto criadas. ' ELSE '' END || 'Pagamento confirmado (' || CASE$n$);
