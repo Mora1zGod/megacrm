@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { AlertTriangle, CheckCircle2, ClipboardList, Clock, Copy, ExternalLink, IdCard, Link2, Loader2, RefreshCw, Search, Send, UserRound } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ClipboardList, Clock, Copy, ExternalLink, IdCard, Link2, Loader2, RefreshCw, Search, Send, UserPlus, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { getSupabase } from '@/lib/supabase';
@@ -9,6 +9,7 @@ import { operatorLabel, useOperators } from '@/hooks/useOperators';
 import { usePermission } from '../../providers/PermissionsProvider';
 import RecadDetail from './RecadDetail';
 import RecadConfirmDialog from './RecadConfirmDialog';
+import RecadTeamCreate from './RecadTeamCreate';
 import { PLAN, SUB_COLS, StatusChip, copy, fmtDateTime, type Status, type Submission } from './recadShared';
 
 // Central de Recadastramento (13/11/2026). O associado preenche o link público /recadastro/<token>; aqui a equipe confere
@@ -76,6 +77,7 @@ export default function RecadastramentosPage() {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [teamOpen, setTeamOpen] = useState(false);
   // Quem já recebeu a confirmação pelo WhatsApp (evento confirmacao_enviada) — selo "Avisado" na lista, para não repetir.
   const [notified, setNotified] = useState<Set<string>>(new Set());
   const loadNotified = useCallback(async () => {
@@ -182,6 +184,11 @@ export default function RecadastramentosPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canManage && (
+            <Button type="button" size="sm" variant="outline" onClick={() => setTeamOpen(true)} title="Para quem não consegue usar o link">
+              <UserPlus className="h-4 w-4" /> Novo pela equipe
+            </Button>
+          )}
+          {canManage && (
             <Button type="button" size="sm" className="bg-[#16a34a] text-white hover:bg-[#15803d]" onClick={() => setConfirmOpen(true)}>
               <Send className="h-4 w-4" /> Enviar confirmação
             </Button>
@@ -189,6 +196,10 @@ export default function RecadastramentosPage() {
           <LinkCard canManage={canManage} />
         </div>
       </div>
+      {teamOpen && (
+        <RecadTeamCreate onClose={() => setTeamOpen(false)}
+          onCreated={(id) => { setTeamOpen(false); setFilter(FILTERS.findIndex(([l]) => l === 'Incompletos')); void loadSubs().then(() => setSelected(id)); }} />
+      )}
       {confirmOpen && (
         <RecadConfirmDialog
           rows={(rows ?? []).filter((r) => r.status === 'conferido')}

@@ -1259,3 +1259,13 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - Troca de prompts por script (revisão do relatório 01/12): `amaia.py` na VPS — simula; `--aplicar` guarda cópia em `/root/amaia_backup_*.json`,
   troca a Base Global, cria o modelo novo (cópia do ativo com o texto novo; o antigo fica rascunho), ajusta `secao_vendas`/`regra_criancas`/
   `lembrete_final` e grava `ai_agent_profile_activations`; `--voltar <arquivo>` desfaz.
+
+## Recadastramento pela equipe + arquivos seguros (02/12/2026) — `20261202100000_recad_equipe_seguranca.sql`
+- Quem não consegue usar o link: a AMAIA transfere ([HANDOFF]) e a atendente clica **Novo pela equipe** na Central (`RecadTeamCreate.tsx`) →
+  `recad_team_create(p)` (recad.manage; exige `authorized:true` = o associado autorizou; CPF com dígito verificador; e-mail/WhatsApp conforme o
+  acesso ao portal; mesmo bloqueio de CPF repetido do formulário). Nasce "Incompleto" com `created_by` (travado para a tela) e `user_agent='equipe'`,
+  evento `criado_equipe`; a equipe anexa documentos, inclui dependentes e clica "Concluir envio". Não passa pelo limite de 5 envios/IP do formulário.
+- Segurança (depois do ataque ao sistema anterior por foto com script, 01/12): arquivo enviado de fora nunca roda no nosso servidor (Storage =
+  objeto, sem PHP; formulário confere o tipo pelos bytes). Buckets públicos sem tipos que rodam script: logos sem SVG; mídias do agente só
+  imagem/vídeo/áudio/PDF. Logo de empresa só PNG/JPG. `openMedia` abre na aba só imagem/vídeo/áudio/PDF — qualquer outro arquivo do Atendimento
+  (ex.: .html/.svg mandado por cliente) baixa (`?download=`).

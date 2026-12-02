@@ -79,5 +79,12 @@ export function openMedia(url: string): void {
   if (!mediaPath(url)) { window.open(url, '_blank', 'noopener,noreferrer'); return; }
   const w = window.open('', '_blank');
   if (w) w.opener = null;
-  void signMediaUrl(url).then((u) => { if (w) w.location.href = u; else window.open(u, '_blank', 'noopener,noreferrer'); });
+  // Segurança (02/12/2026): só abre NA ABA o que o navegador mostra sem rodar código (imagem, vídeo, áudio, PDF). Qualquer outro
+  // arquivo que o cliente mandou (ex.: .html, .svg) vai como DOWNLOAD (?download= no link assinado = Content-Disposition: attachment).
+  const path = mediaPath(url) ?? '';
+  const viewOk = /\.(jpe?g|png|gif|webp|heic|mp4|mov|webm|3gp|mp3|ogg|oga|opus|m4a|aac|amr|wav|pdf)$/i.test(path);
+  void signMediaUrl(url).then((signed) => {
+    const u = viewOk || signed === url ? signed : `${signed}${signed.includes('?') ? '&' : '?'}download=`;
+    if (w) w.location.href = u; else window.open(u, '_blank', 'noopener,noreferrer');
+  });
 }

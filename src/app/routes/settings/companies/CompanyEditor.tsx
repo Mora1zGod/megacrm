@@ -213,7 +213,8 @@ function GeneralTab({ row, onSaved }: { row: CompanyRow; onSaved: () => Promise<
   const uploadLogo = async (file: File | undefined) => {
     if (!file || !orgId) return;
     if (file.size > 2 * 1024 * 1024) { toast.error('O logo pode ter no máximo 2 MB.'); return; }
-    if (!/^image\/(png|jpeg|svg\+xml|webp)$/.test(file.type)) { toast.error('Use PNG, JPG, SVG ou WEBP.'); return; }
+    // SVG não: pode carregar script (o bucket org-branding só aceita PNG/JPG).
+    if (!/^image\/(png|jpeg)$/.test(file.type)) { toast.error('Use PNG ou JPG.'); return; }
     setUploading(true);
     try {
       const ext = file.name.split('.').pop()?.toLowerCase() || 'png';
@@ -244,7 +245,7 @@ function GeneralTab({ row, onSaved }: { row: CompanyRow; onSaved: () => Promise<
         <div className="flex items-center gap-3">
           <Logo url={row.logo_url} name={row.name} size={64} />
           <div>
-            <input ref={fileRef} type="file" hidden accept="image/png,image/jpeg,image/svg+xml,image/webp" onChange={(e) => void uploadLogo(e.target.files?.[0])} />
+            <input ref={fileRef} type="file" hidden accept="image/png,image/jpeg" onChange={(e) => void uploadLogo(e.target.files?.[0])} />
             <Button variant="outline" size="sm" disabled={ro || uploading} onClick={() => fileRef.current?.click()}>{uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} {row.logo_url ? 'Trocar logo' : 'Enviar logo'}</Button>
             <p className="mt-1 text-[11px] text-[var(--color-text-muted)]">PNG, JPG ou SVG (máx. 2 MB)</p>
           </div>

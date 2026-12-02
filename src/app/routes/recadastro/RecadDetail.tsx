@@ -268,7 +268,7 @@ export default function RecadDetail({ sub, canManage, centralReady, tick, nameOf
         <div className="p-3 sm:p-4 @min-[1040px]:min-h-0 @min-[1040px]:flex-1 @min-[1040px]:overflow-y-auto" data-pocket-protocol={sub.protocol} data-pocket-status={sub.status}>
           {sub.status === 'enviando' && (
             <div className="mb-3 flex flex-wrap items-center gap-2 rounded-[var(--radius-control)] bg-[rgba(245,158,11,0.1)] p-2 text-sm text-[var(--color-text-primary)]">
-              <span className="min-w-0 flex-1">O associado começou mas não terminou de enviar os documentos. Complete (dados, dependentes e anexos) e conclua.</span>
+              <span className="min-w-0 flex-1">Envio incompleto (o associado não terminou, ou a equipe abriu e ainda está preenchendo). Complete dados, dependentes e anexos e conclua.</span>
               {canManage && <Button size="sm" variant="outline" disabled={saving} onClick={() => void saveSub({ status: 'novo' }, 'Envio concluído pela equipe — agora está em "Novo"')}>Concluir envio</Button>}
             </div>
           )}
