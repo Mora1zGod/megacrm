@@ -1339,3 +1339,18 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   do site (iframe com o `redirect_url`; `/retorno` dentro do quadro avisa a página por postMessage). Getnet `business-configurations` 404 =
   parcelas/bandeiras ainda não cadastradas na Getnet (pedir ao suporte; formato BR não documentado).
 - Campos de dinheiro guardados como texto usam `maskMoney` (`lib/money.ts`): formata enquanto digita.
+
+## Cartão no site (ASAAS), sócio ativo com número e documentos oficiais (03/12/2026)
+- `site_settings.card_provider` ('asaas' padrão | 'getnet'). ASAAS = formulário NO SITE na página do pedido (`AsaasCardForm`, igual ao site
+  antigo do Pocket: nome, CPF do cartão, parcelas 1x–12x, número, mês, ano, CVV) → `site-public` `card_charge` (dados do cartão só em
+  memória até o ASAAS, nunca gravados/logados; Luhn/validade conferidos; `site_orders.card_attempts` ≤ 6; `remoteIp` = IP do cliente;
+  parcelado = `installmentCount` + `totalValue`). CONFIRMED → `site_order_paid` na hora. Webhook/"Conferir": cobrança CREDIT_CARD usa o
+  valor do PEDIDO (cada parcela chega como uma cobrança).
+- `site_order_paid` (`20261203180000`): sócio do site nasce `vigente` com `titulo` = maior nº da org + 1 (`_soc_next_titulo`, trava por
+  org); lista "Nº (maior primeiro)" põe sem número no topo. Na transição o Pocket gera o Título dele — conferir ao lançar lá.
+- Boas-vindas: `_shared/soc-welcome.ts` (e-mail com nº + portal; 1x por pedido via `site_orders.welcome_sent_at`); Sócios → Ações →
+  "Reenviar boas-vindas (e-mail)" (`site-admin` `member_welcome`, socios.manage).
+- Documentos no layout oficial (`renderDocHtml`/`renderPolicyHtml` em `socios/docTemplates.tsx`): blocos capitulo, rotulo, ficha, meta,
+  lista, direita, anexo, quebra + `**negrito**`; rodapé "Página X de Y" por margem de página. Aditamento Infinity v21 = rascunho do aditivo
+  (`20261203200000`); Política de Privacidade v4.1 no rascunho do site (marcação "## seção", "- item", "> linha", "= centralizado").
+- Portal: tela de entrada com a arte oficial (`public/portal/arte.jpg`).
