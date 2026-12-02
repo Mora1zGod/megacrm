@@ -1294,3 +1294,23 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - Situação do CRM vence a do Pocket (02/12/2026, `20261202120000_socios_situacao_crm.sql`): bolinha do Pocket só com contrato em aberto
   (rascunho/aguardando); encerrado/rescindido/transferido no CRM saem de "Pendentes" e "Não lançados no Pocket"; divergência nova
   "CRM: encerrado · Pocket: ativo (atualizar o Pocket)" e "CRM: vigente · Pocket: inativo".
+
+## Site e vendas — CMS e painel novo (02/12/2026) — `20261203120000_site_cms.sql`, edge `site-admin`
+- Site público = cópia fiel de amaipark.com/amai-prime (`routes/site/public/*`: `PrimePage` com o painel "Quantas pessoas" 1..máx,
+  `CheckoutPages` Dados → Confira (documentos + declarações + aceite) → Pedido/Pix/Getnet, `InfoPages`, `SiteChrome`). Fontes próprias em
+  `public/site/fonts/` (Baloo 2 / Plus Jakarta / Caveat), tudo escopado em `.amai-site` (`site.css`). Rascunho do checkout em sessionStorage
+  (`amai_site_checkout`). Rastreamento (GA4/Pixel) só carrega depois do aceite (`amai_site_consent`).
+- **Preço, lote, vigência, contrato e regras vêm SÓ de Planos e passaportes** (`soc_public_plans` via `site-public`). Texto do site usa tokens
+  `{plano} {vigencia} {VIGENCIA} {max_pessoas} {idade_gratis} {lote}`; token sem valor esconde o trecho. NUNCA escrever "36 meses"/preço no texto:
+  o AMAI PRIME é 12 meses e isso vem do plano. `*x*` = destaque amarelo.
+- `site_content` (1 por org): `draft` + `published` + `published_version`; `site_content_history` (cada publicação), `site_media` (biblioteca,
+  bucket público `whatsapp-hub-site/<org>/midia/…`, trigger confere a pasta da org; remover = `deleted_at`), `site_audit` (trilha).
+  Escrita do conteúdo SÓ por RPC (`site.manage`, `_site_cms_guard`): `site_content_save_draft(conteudo, base)` (concorrência otimista pelo
+  `draft_updated_at`), `site_content_publish(nota)`, `site_content_restore(versão)` (volta para o RASCUNHO), `site_content_discard()`.
+  O site público lê `published`; `?previa=1` lê o `draft` (RLS, precisa estar logado com `site.view`).
+- `site_settings` ganhou `sales_enabled` (chave geral das vendas), `featured_plan_id`, `ga4_id`, `meta_pixel_id`; `site_orders` ganhou `lote` e
+  `accepted_docs` (montado no servidor: versão do plano/contrato/conteúdo/privacidade + texto aceito + data).
+- Painel `/parque/site` (`SiteAdminPage` + `admin/*Tab.tsx`): Visão geral (KPIs, páginas, publicação, integrações) · Páginas e conteúdo ·
+  Aparência e mídia · Checkout · Pedidos (filtros, CSV, gaveta com "Conferir no ASAAS/Getnet" = `site-admin` `reconcile`) · Configurações.
+  Prévia em iframe 1440/390, Publicar com nota, Histórico com restaurar. Boleto aparece como "Não integrado". Regimento entra oculto.
+- Testes: `pw_site3.js` (site 1440/390), `pw_admin3.js` (painel) com `site_mock.js` no scratchpad.

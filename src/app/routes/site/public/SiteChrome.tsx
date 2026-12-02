@@ -1,0 +1,218 @@
+// Moldura do site público no modelo amaipark.com (exportação 02/12/2026): topo branco com logo em caixa, "Central de Atendimento",
+// "Entrar" e "Comprar agora"; rodapé azul-noite com ilustrações laterais; faixa de título das páginas internas; etapas da compra.
+// Cores do pacote: azul #1b5fc8, azul-escuro #10366f, azul-noite/tinta #0a2350, amarelo #f6c60e, laranja #f07c1e, verde #43a83c,
+// céu #63c3e6, coral #ef5b35, petróleo #0f6d7c/#0a4d59, água #d8eef1, fundo #f4f8fc, superfície-muted #e7f1fa, borda #d3e2f0.
+import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { Check, ChevronRight, Headset, MapPin, ShoppingCart, UserRound } from 'lucide-react';
+
+export const wa = (n: string | null | undefined, text?: string) => (n ? `https://wa.me/${n.startsWith('55') ? n : '55' + n}${text ? `?text=${encodeURIComponent(text)}` : ''}` : null);
+export const WA_HELLO = 'Olá! Vim pelo site do AMAI Park e queria uma informação.';
+
+export function WhatsIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+      <path d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48 0 1.46 1.07 2.88 1.21 3.08.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.62.71.23 1.36.2 1.87.12.57-.08 1.76-.72 2.01-1.42.25-.7.25-1.29.17-1.42-.07-.12-.27-.2-.57-.35M12.05 21.5h-.01a9.5 9.5 0 0 1-4.84-1.33l-.35-.21-3.6.94.96-3.5-.23-.36a9.46 9.46 0 0 1-1.45-5.04C2.53 6.75 6.8 2.5 12.06 2.5c2.55 0 4.94.99 6.74 2.79a9.43 9.43 0 0 1 2.79 6.72c0 5.25-4.27 9.5-9.54 9.5m8.1-17.6A11.37 11.37 0 0 0 12.05.5C5.73.5.6 5.63.6 11.95c0 2.02.53 3.99 1.53 5.72L.5 23.5l5.97-1.57a11.4 11.4 0 0 0 5.58 1.42h.01c6.32 0 11.45-5.13 11.45-11.45 0-3.06-1.19-5.93-3.36-8.1" />
+    </svg>
+  );
+}
+
+export function LogoBox({ src, className = '' }: { src: string; className?: string }) {
+  return (
+    <span className={`flex shrink-0 items-center justify-center rounded-[1.5rem] bg-white shadow-[0_1px_3px_rgba(10,35,80,0.14)] ring-1 ring-[#d3e2f0] aspect-square ${className}`}>
+      <img src={src} alt="" className="h-[74%] w-[74%] object-contain" />
+    </span>
+  );
+}
+
+export function Header({ base, logo, whatsapp }: { base: string; logo: string; whatsapp: string | null }) {
+  const central = wa(whatsapp, WA_HELLO);
+  return (
+    <header className="sticky top-0 z-50 border-b border-[#d3e2f0] bg-white/95 backdrop-blur">
+      <div className="mx-auto flex h-[68px] w-full max-w-7xl items-center gap-4 px-5 sm:px-8 lg:h-[88px]">
+        <Link to={base} aria-label="AMAI Park — início" className="flex min-w-0 shrink-0 items-center gap-2.5">
+          <LogoBox src={logo} className="h-14 sm:h-[60px] lg:h-[76px]" />
+        </Link>
+        <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
+          {central && (
+            <a href={central} target="_blank" rel="noopener noreferrer" className="hidden items-center gap-2 text-left transition-colors hover:text-[#1b5fc8] md:flex">
+              <Headset className="h-5 w-5 shrink-0 text-[#1b5fc8]" strokeWidth={1.75} />
+              <span className="block text-[13px] font-bold leading-tight text-[#0a2350]">Central de Atendimento</span>
+            </a>
+          )}
+          {central && <span className="hidden h-6 w-px bg-[#d3e2f0] md:block" aria-hidden="true" />}
+          <Link to={`${base}/minhas-compras`} className="inline-flex items-center justify-center gap-1.5 rounded-full px-2 py-2 text-[13px] font-semibold text-[#0a2350] transition-colors hover:text-[#1b5fc8]">
+            <UserRound className="h-4 w-4" strokeWidth={1.75} />Entrar
+          </Link>
+          <Link to={`${base}#simular`} className="inline-flex items-center justify-center gap-2 rounded-full bg-[#f6c60e] px-4 py-2 text-[13px] font-semibold text-[#0a2350] transition-colors hover:bg-[#ffdf6b]">
+            <ShoppingCart className="h-4 w-4" />
+            <span className="hidden sm:inline">Comprar agora</span><span className="sm:hidden">Comprar</span>
+          </Link>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+export function Footer({ base, logo, tagline, whatsapp, address, links }: {
+  base: string; logo: string; tagline: string; whatsapp: string | null; address: string | null; links: Array<{ to: string; label: string }>;
+}) {
+  const w = wa(whatsapp);
+  return (
+    <footer className="bg-[#0a2350] text-white lg:bg-[radial-gradient(ellipse_80%_90%_at_50%_0%,#012b66,#002355_70%)]">
+      <div className="relative overflow-hidden">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 hidden aspect-[440/572] h-full bg-[url(/site/rodape/esquerda.webp)] bg-cover bg-left-bottom bg-no-repeat [mask-image:linear-gradient(to_right,black_55%,transparent)] xl:block" />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 hidden aspect-[345/572] h-full bg-[url(/site/rodape/direita.webp)] bg-cover bg-right-bottom bg-no-repeat [mask-image:linear-gradient(to_left,black_55%,transparent)] xl:block" />
+        <div className="relative mx-auto grid w-full max-w-7xl grid-cols-1 gap-10 px-5 py-14 sm:px-8 lg:max-w-5xl lg:grid-cols-[1.15fr_1fr] lg:gap-16 lg:py-20">
+          <div className="flex flex-col items-center gap-5 text-center lg:items-start lg:text-left">
+            <span className="inline-flex rounded-2xl bg-white px-5 py-3 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5)]">
+              <img src={logo} alt="AMAI Park" className="h-16 w-auto object-contain lg:h-20" />
+            </span>
+            {tagline && <p className="max-w-sm text-[15px] leading-relaxed text-white/75 lg:max-w-md lg:text-base lg:text-white/85">{tagline}</p>}
+            {w && (
+              <div className="flex gap-3.5 pt-1">
+                <a href={w} target="_blank" rel="noopener noreferrer" aria-label="AMAI Park no WhatsApp"
+                  className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/15 bg-white/5 transition-colors hover:border-[#63c3e6] hover:bg-white/10 lg:h-12 lg:w-12 lg:rounded-full lg:border-[#63c3e6]/40 lg:bg-transparent">
+                  <WhatsIcon className="h-6 w-6 lg:h-5 lg:w-5" />
+                </a>
+              </div>
+            )}
+          </div>
+          <div className="border-t border-white/10 pt-8 lg:border-0 lg:pt-0">
+            <div className="hidden lg:block">
+              <p className="mb-6 text-sm font-bold uppercase tracking-[0.2em] text-white">Contato<span className="mt-2.5 block h-0.5 w-14 rounded-full bg-[#63c3e6]" aria-hidden="true" /></p>
+            </div>
+            <ul className="mx-auto flex w-fit max-w-full flex-col gap-4 text-[15px] text-white/85 lg:mx-0 lg:w-auto lg:gap-5 lg:text-base lg:text-white/90">
+              {address && (
+                <li className="flex items-center gap-4">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center text-[#63c3e6] lg:h-12 lg:w-12 lg:rounded-full lg:border lg:border-[#63c3e6]/40 lg:text-white"><MapPin className="h-6 w-6 lg:h-5 lg:w-5" /></span>
+                  <span className="min-w-0 leading-snug">{address}</span>
+                </li>
+              )}
+              {w && (
+                <li className="hidden items-center gap-4 lg:flex">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[#63c3e6]/40 text-white"><WhatsIcon className="h-5 w-5" /></span>
+                  <a href={w} target="_blank" rel="noopener noreferrer" className="hover:text-white">WhatsApp</a>
+                </li>
+              )}
+            </ul>
+            {w && (
+              <a href={wa(whatsapp, WA_HELLO)!} target="_blank" rel="noopener noreferrer"
+                className="mt-8 flex w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-[#63c3e6] to-[#35b8c9] px-6 py-4 font-display text-lg font-bold text-[#0a2350] shadow-[0_8px_24px_-8px_rgba(53,184,201,0.6)] transition-opacity hover:opacity-90 lg:hidden">
+                <WhatsIcon className="h-8 w-8 text-[#25D366] drop-shadow-[0_2px_4px_rgba(0,0,0,0.2)]" />Falar no WhatsApp<ChevronRight className="h-5 w-5" />
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="border-t border-white/10 lg:border-[#2c84cd]/70">
+        <div className="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-3 px-5 py-6 text-center sm:px-8 lg:flex-row lg:text-left">
+          <p className="text-[13px] text-white/60 lg:text-sm lg:text-white/70">© {new Date().getFullYear()} AMAI Park. Todos os direitos reservados.</p>
+          {links.length > 0 && (
+            <ul className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 lg:gap-5">
+              <li aria-hidden="true" className="hidden h-8 w-px bg-[#2c84cd]/70 lg:block" />
+              {links.map((l, i) => (
+                <li key={l.to} className="flex items-center gap-4 lg:gap-5">
+                  {i > 0 && <span className="hidden text-[#63c3e6]/50 lg:inline" aria-hidden="true">|</span>}
+                  <Link className="text-[13px] text-[#63c3e6] hover:text-white lg:text-sm lg:text-white/80" to={`${base}/${l.to}`}>{l.label}</Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+// Faixa de título das páginas internas (O parque, Atrações, FAQ, Contato, documentos)
+export function PageHero({ base, crumbs, title, subtitle, image, big }: {
+  base: string; crumbs: Array<{ label: string; to?: string }>; title: string; subtitle?: string | null; image?: string | null; big?: boolean;
+}) {
+  return (
+    <section className="relative overflow-hidden bg-[#0a2350] text-white">
+      <div className="absolute inset-0">
+        {image && <img src={image} alt="" className="absolute inset-0 h-full w-full object-cover opacity-45" />}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0a2350] via-[#0a2350]/80 to-[#0a2350]/40" />
+      </div>
+      <div className={`relative mx-auto flex w-full max-w-7xl flex-col px-5 sm:px-8 ${big ? 'gap-4 pb-16 pt-14 sm:pb-20 sm:pt-20' : 'gap-2 pb-8 pt-8 sm:pb-10 sm:pt-10'}`}>
+        <nav aria-label="Trilha de navegação">
+          <ol className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-white/60">
+            <li><Link className="hover:text-[#cfeaf6]" to={base}>Início</Link></li>
+            {crumbs.map((c) => (
+              <li key={c.label} className="flex items-center gap-1.5">
+                <ChevronRight className="h-3 w-3" />
+                {c.to ? <Link className="hover:text-[#cfeaf6]" to={c.to}>{c.label}</Link> : <span className="text-white/85">{c.label}</span>}
+              </li>
+            ))}
+          </ol>
+        </nav>
+        <h1 className={`max-w-3xl !text-white ${big ? 'text-3xl sm:text-4xl lg:text-5xl' : 'text-2xl sm:text-3xl'}`}>{title}</h1>
+        {subtitle && <p className={`max-w-2xl text-white/80 ${big ? 'text-lg leading-relaxed' : 'text-base'}`}>{subtitle}</p>}
+      </div>
+      <div className="relative h-14 w-full overflow-hidden sm:h-20" aria-hidden="true">
+        <svg viewBox="0 0 1440 80" preserveAspectRatio="none" className="absolute inset-0 h-full w-full"><path d="M0 80V40C240 8 480 0 720 22s480 46 720 10v48Z" fill="#ffffff" /></svg>
+      </div>
+    </section>
+  );
+}
+
+// Título com palavra manuscrita e rabisco amarelo (padrão das seções do site)
+export function ScriptTitle({ before, script, after, tone = 'coral', className = '' }: { before?: string; script?: string; after?: string; tone?: 'coral' | 'amarelo'; className?: string }) {
+  return (
+    <h2 className={className}>
+      {before}{before && script ? ' ' : ''}
+      {script && <span className={`fonte-script acento-rabisco px-1 text-[1.25em] ${tone === 'coral' ? 'text-[#ef5b35]' : 'text-[#f6c60e]'}`}>{script}</span>}
+      {after}
+    </h2>
+  );
+}
+
+// Etapas da compra: 1 Escolha o plano · 2 Seus dados · 3 Confira e assine
+export function Stepper({ step }: { step: 1 | 2 | 3 }) {
+  const items: Array<[number, string]> = [[1, 'Escolha o plano'], [2, 'Seus dados'], [3, 'Confira e assine']];
+  return (
+    <ol className="flex items-center gap-1 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {items.map(([n, label], i) => {
+        const done = n < step; const cur = n === step;
+        return (
+          <li key={n} className="flex shrink-0 items-center gap-1">
+            <span aria-current={cur ? 'step' : undefined}
+              className={`flex items-center gap-2 rounded-full text-xs font-bold transition-colors ${cur ? 'bg-[#1b5fc8] px-3 py-1.5 text-white' : done ? 'bg-[#43a83c]/12 p-0.5 text-[#43a83c] sm:px-3 sm:py-1.5' : 'p-0.5 text-[#12243d]/40 sm:px-3 sm:py-1.5'}`}>
+              <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] tabular-nums ${cur ? 'bg-white/20' : done ? 'bg-[#43a83c] text-white' : 'bg-[#e7f1fa]'}`}>
+                {done ? <Check className="h-3 w-3" strokeWidth={3} /> : n}
+              </span>
+              <span className={cur ? '' : 'hidden sm:inline'}>{label}</span>
+            </span>
+            {i < 2 && <span className={`h-px w-1.5 shrink-0 sm:w-3 ${done ? 'bg-[#43a83c]/40' : 'bg-[#d3e2f0]'}`} aria-hidden="true" />}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+// Fundo das etapas 2/3 e do pedido
+export function CheckoutShell({ step, children, wide }: { step?: 1 | 2 | 3; children: ReactNode; wide?: boolean }) {
+  return (
+    <div className="min-h-[60vh] bg-[#e7f1fa] py-8 sm:py-12">
+      <div className="mx-auto w-full max-w-5xl px-5 sm:px-8">
+        {step && <div className="mb-6 flex justify-center"><Stepper step={step} /></div>}
+        <div className={`mx-auto flex flex-col gap-6 ${wide ? 'max-w-2xl' : 'max-w-xl'}`}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export const inputCls = 'w-full rounded-[1.5rem] border border-[#d3e2f0] bg-white px-4 py-3 text-sm text-[#12243d] placeholder:text-[#12243d]/40 focus:border-[#1b5fc8] focus:outline-none focus:ring-2 focus:ring-[#1b5fc8]/25 disabled:opacity-60';
+export const btnYellow = 'flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#f6c60e] px-6 py-4 font-display text-base font-bold text-[#0a2350] transition-colors hover:bg-[#ffdf6b] disabled:cursor-not-allowed disabled:opacity-50';
+
+export function Field({ id, label, required, children, hint }: { id: string; label: string; required?: boolean; children: ReactNode; hint?: string | null }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-semibold text-[#0a2350]">{label}{required && <span className="ml-0.5 text-[#f6c60e]">*</span>}</label>
+      {children}
+      {hint && <p className="text-xs text-[#ef5b35]">{hint}</p>}
+    </div>
+  );
+}

@@ -41,6 +41,7 @@ export function GetnetSettings() {
   if (!can) return <p className="text-sm text-[var(--color-text-muted)]">Seu perfil não permite configurar a Getnet.</p>;
 
   const save = async (regenerate = false) => {
+    if (/@/.test(f.client_id)) { toast.error('O Client ID não é e-mail. Parece que o navegador preencheu com o seu login — apague e cole o Client ID da Getnet.'); return; }
     setBusy(true); setManual(null);
     try {
       const r = await call<{ register_error: string | null; webhook_user: string; webhook_pass: string | null }>({
@@ -81,13 +82,13 @@ export function GetnetSettings() {
             </select>
           </Field>
           <Field label="Client ID" htmlFor="gn-id" hint={st?.configured ? `Salvo (${st.client_id_hint}). Preencha só para trocar.` : 'Vem da Getnet (client_id).'}>
-            <input id="gn-id" autoComplete="off" value={f.client_id} onChange={(e) => setF({ ...f, client_id: e.target.value })} className={inputCls} placeholder={st?.configured ? '••••••••' : ''} />
+            <input id="gn-id" name="gn-cid-x" autoComplete="off" data-1p-ignore data-lpignore="true" spellCheck={false} value={f.client_id} onChange={(e) => setF({ ...f, client_id: e.target.value })} className={inputCls} placeholder={st?.configured ? '••••••••' : ''} />
           </Field>
           <Field label="Client Secret" htmlFor="gn-secret" hint={st?.configured ? `Salvo (${st.secret_hint}). Preencha só para trocar.` : 'Vem da Getnet (client_secret). Fica cifrado.'}>
-            <input id="gn-secret" type="password" autoComplete="off" value={f.client_secret} onChange={(e) => setF({ ...f, client_secret: e.target.value })} className={inputCls} placeholder={st?.configured ? '••••••••' : ''} />
+            <input id="gn-secret" name="gn-sec-x" type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" value={f.client_secret} onChange={(e) => setF({ ...f, client_secret: e.target.value })} className={inputCls} placeholder={st?.configured ? '••••••••' : ''} />
           </Field>
           <Field label="Seller ID" htmlFor="gn-seller" hint={st?.seller_id ? `Salvo: ${st.seller_id}. Preencha só para trocar.` : 'ID do vendedor/estabelecimento na Getnet (seller_id).'}>
-            <input id="gn-seller" autoComplete="off" value={f.seller_id} onChange={(e) => setF({ ...f, seller_id: e.target.value })} className={inputCls} />
+            <input id="gn-seller" name="gn-sel-x" autoComplete="off" data-1p-ignore data-lpignore="true" spellCheck={false} value={f.seller_id} onChange={(e) => setF({ ...f, seller_id: e.target.value })} className={inputCls} />
           </Field>
           <Button onClick={() => void save(false)} disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />} Testar e salvar</Button>
         </div>

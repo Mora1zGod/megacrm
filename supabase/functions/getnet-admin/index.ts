@@ -138,6 +138,7 @@ Deno.serve(async (req) => {
     if (err instanceof AuthError) return fail(err.message, err.status);
     const msg = err instanceof Error ? err.message : String(err);
     console.error(JSON.stringify({ event: 'getnet_admin_error', message: msg }));
-    return fail(err instanceof GetnetError ? msg : 'Erro ao falar com a Getnet. Tente de novo.', 500);
+    // Mostra o motivo (sem segredos: só mensagens de erro do banco/rede) para dar para diagnosticar pela tela.
+    return fail(err instanceof GetnetError ? msg : `Erro ao configurar a Getnet: ${msg.replace(/[A-Za-z0-9_-]{32,}/g, '…').slice(0, 200)}`, 500);
   }
 });

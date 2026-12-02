@@ -17,7 +17,11 @@ export interface SiteData {
     hero_images?: string[];
     social?: { instagram?: string; facebook?: string; youtube?: string; tiktok?: string };
     company_doc?: string | null;
+    featured_plan_id?: string | null; ga4_id?: string | null; meta_pixel_id?: string | null;
   };
+  content?: unknown;
+  content_version?: number | null;
+  sales_open?: boolean;
   can_buy: boolean;
   payments?: { pix: boolean; card: boolean; card_max_installments: number; pix_discount_pct: number };
   plans: SitePlan[];
@@ -26,7 +30,7 @@ export interface SiteOrder {
   code: string; status: 'aguardando_pagamento' | 'pago' | 'cancelado' | 'expirado' | 'falhou'; plan_name: string; people: number;
   amount_cents: number; holder_name: string; created_at: string; due_date: string | null; paid_at: string | null;
   pix_payload?: string | null; pix_image?: string | null; invoice_url?: string | null;
-  payment_method?: 'pix' | 'card'; list_cents?: number | null; card_error?: string | null;
+  payment_method?: 'pix' | 'card'; list_cents?: number | null; card_error?: string | null; lote?: number | null;
 }
 
 // Valor no Pix com desconto (mesma conta do servidor: arredonda para o centavo).
@@ -103,3 +107,27 @@ export const PARK_PHOTOS: Array<{ key: string; title: string }> = [
   { key: 'arvores', title: 'Espaço das árvores' },
 ];
 export const photo = (key: string, small = false) => `/site/img/${key}${small ? '-p' : ''}.jpg`;
+
+// Rascunho da compra (só nesta aba): plano, pessoas, forma de pagamento e dados do titular — voltar entre as etapas não perde nada.
+export interface CheckoutDraft {
+  plan_id: string; price_id: string; people: number; method: 'pix' | 'card';
+  holder?: { name: string; email: string; cpf: string; phone: string; birth: string; cep: string; street: string; number: string; district: string; complement: string; city: string; uf: string };
+}
+const DRAFT_KEY = 'amai_site_checkout';
+export function loadDraft(): CheckoutDraft | null {
+  try { const r = sessionStorage.getItem(DRAFT_KEY); return r ? (JSON.parse(r) as CheckoutDraft) : null; } catch { return null; }
+}
+export function saveDraft(d: CheckoutDraft | null) {
+  try { if (d) sessionStorage.setItem(DRAFT_KEY, JSON.stringify(d)); else sessionStorage.removeItem(DRAFT_KEY); } catch { /* sem storage */ }
+}
+export function cpfOk(v: string): boolean {
+  const c = v.replace(/\D/g, '');
+  if (!/^\d{11}$/.test(c) || /^(\d)\1{10}$/.test(c)) return false;
+  const calc = (len: number) => { let s = 0; for (let i = 0; i < len; i++) s += Number(c[i]) * (len + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; };
+  return calc(9) === Number(c[9]) && calc(10) === Number(c[10]);
+}
+export function dateOk(v: string): boolean {
+  const m = v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); if (!m) return false;
+  const d = new Date(Date.UTC(+m[3], +m[2] - 1, +m[1]));
+  return d.getUTCDate() === +m[1] && d.getUTCMonth() === +m[2] - 1 && +m[3] >= 1900 && d.getTime() <= Date.now();
+}

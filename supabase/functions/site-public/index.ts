@@ -116,7 +116,7 @@ function tooManyLookups(ip: string | null): boolean {
 async function loadSite(db: Db, slug: string) {
   const { data } = await db
     .from('site_settings')
-    .select('org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, social, pix_enabled, card_enabled, card_max_installments, pix_discount_pct, company_doc')
+    .select('org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, social, pix_enabled, card_enabled, card_max_installments, pix_discount_pct, company_doc, sales_enabled, featured_plan_id, ga4_id, meta_pixel_id')
     .eq('public_slug', slug)
     .maybeSingle();
   const s = data as (Record<string, unknown> & { org_id: string; enabled: boolean; pix_enabled: boolean; card_enabled: boolean;
@@ -157,12 +157,13 @@ function orderView(o: Record<string, unknown>, withPix: boolean) {
     paid_at: o.paid_at,
     payment_method: o.payment_method ?? 'pix',
     list_cents: o.list_cents ?? null,
+    lote: o.lote ?? null,
     card_error: o.payment_method === 'card' && o.status === 'aguardando_pagamento' && typeof o.error_message === 'string' ? o.error_message : null,
     ...(withPix && o.status === 'aguardando_pagamento' ? { pix_payload: o.pix_payload, pix_image: o.pix_image, invoice_url: o.invoice_url } : {}),
   };
 }
 
-const ORDER_COLS = 'id, code, status, plan_name, people, amount_cents, list_cents, holder_name, holder_cpf, holder_email, created_at, due_date, paid_at, pix_payload, pix_image, invoice_url, asaas_payment_id, org_id, payment_method, error_message, getnet_intents, getnet_redirect_url, getnet_intent_at';
+const ORDER_COLS = 'id, code, status, plan_name, people, amount_cents, list_cents, lote, holder_name, holder_cpf, holder_email, created_at, due_date, paid_at, pix_payload, pix_image, invoice_url, asaas_payment_id, org_id, payment_method, error_message, getnet_intents, getnet_redirect_url, getnet_intent_at';
 
 // Desconto do Pix (0–30%) sobre o preço da tabela, arredondado para o centavo.
 function pixPrice(cents: number, pct: number): number {
@@ -274,15 +275,23 @@ Deno.serve(async (req) => {
       const asaasReady = !!(await getCredential(orgId, 'asaas_api_key').catch(() => null));
       const getnetReady = !!(await getCredential(orgId, 'getnet_client_id').catch(() => null));
       const s = site.settings;
-      const pix = !!s.pix_enabled && asaasReady;
-      const card = !!s.card_enabled && getnetReady;
+      const sales = s.sales_enabled !== false;
+      const pix = sales && !!s.pix_enabled && asaasReady;
+      const card = sales && !!s.card_enabled && getnetReady;
+      // conteúdo PUBLICADO (rascunho só aparece na prévia, lido pela equipe logada)
+      const { data: cms } = await db.from('site_content').select('published, published_version').eq('org_id', orgId).maybeSingle();
+      const cmsRow = cms as { published: Record<string, unknown>; published_version: number } | null;
       return jsonResponse({
         ok: true,
         org: { name: site.org.name, logo_url: site.org.logo_url },
         site: {
           sales_whatsapp: s.sales_whatsapp, sales_email: s.sales_email, address: s.address, hero_title: s.hero_title,
           hero_subtitle: s.hero_subtitle, about: s.about, notice: s.notice, attractions: s.attractions, faq: s.faq, hero_images: s.hero_images, social: s.social, company_doc: s.company_doc ?? null,
+          featured_plan_id: s.featured_plan_id ?? null, ga4_id: s.ga4_id ?? null, meta_pixel_id: s.meta_pixel_id ?? null,
         },
+        content: cmsRow?.published ?? null,
+        content_version: cmsRow?.published_version ?? null,
+        sales_open: sales,
         can_buy: pix || card,
         payments: { pix, card, card_max_installments: Number(s.card_max_installments) || 1, pix_discount_pct: pix ? Number(s.pix_discount_pct) || 0 : 0 },
         plans: plans.map((p) => ({ ...p, prices: currentPrices(p), contract: contracts[p.id] ?? null })),
@@ -292,6 +301,7 @@ Deno.serve(async (req) => {
     // ------------------------------------------------------------------ checkout
     if (action === 'checkout') {
       const method = body.method === 'card' ? 'card' : 'pix';
+      if (site.settings.sales_enabled === false) return fail('As vendas pelo site estão pausadas no momento. Fale com a gente pelo WhatsApp.');
       if (method === 'pix' && !site.settings.pix_enabled) return fail('O Pix pelo site está pausado no momento. Fale com a gente pelo WhatsApp.');
       if (method === 'card' && !site.settings.card_enabled) return fail('O cartão pelo site está pausado no momento. Escolha Pix ou fale com a gente pelo WhatsApp.');
       if (body.accept_terms !== true) return fail('Para comprar, leia e aceite o contrato e as regras do passaporte.');
@@ -309,6 +319,7 @@ Deno.serve(async (req) => {
       let phone = digits(h.phone);
       if (phone.length === 13 && phone.startsWith('55')) phone = phone.slice(2);
       const birth = h.birth ? parseDate(h.birth) : null;
+      if (!h.birth) return fail('Informe a data de nascimento do titular.');
       if (!name || name.length < 5 || !name.includes(' ')) return fail('Informe o nome completo do titular.');
       if (!cpfValid(cpf)) return fail('CPF do titular inválido.');
       if (!EMAIL_RE.test(email)) return fail('E-mail inválido.');
@@ -317,9 +328,13 @@ Deno.serve(async (req) => {
       const cep = digits(h.cep);
       const city = clean(h.city, 80);
       const uf = typeof h.uf === 'string' ? h.uf.trim().toUpperCase() : '';
-      if (cep.length !== 8) return fail('CEP inválido.');
-      if (!city || city.length < 2) return fail('Informe a cidade.');
-      if (!UFS.has(uf)) return fail('Escolha o estado.');
+      // Endereço: obrigatório no cartão (a Getnet pede endereço de cobrança); no Pix é opcional, mas se vier tem de ser válido.
+      const hasAddr = !!(cep || city || uf);
+      if (method === 'card' || hasAddr) {
+        if (cep.length !== 8) return fail('CEP inválido.');
+        if (!city || city.length < 2) return fail('Informe a cidade.');
+        if (!UFS.has(uf)) return fail('Escolha o estado.');
+      }
       const street = clean(h.street, 60);
       const number = clean(h.number, 10);
       const district = clean(h.district, 40);
@@ -376,8 +391,23 @@ Deno.serve(async (req) => {
         if ((count ?? 0) >= MAX_PER_SITE_HOUR) return fail('Estamos com muitos pedidos agora. Tente de novo em alguns minutos.', 429);
       }
 
-      const { data: planRow } = await db.from('soc_plans').select('contract_version').eq('id', planId).maybeSingle();
-      const termsVersion = (planRow as { contract_version: string | null } | null)?.contract_version ?? null;
+      const { data: planRow } = await db.from('soc_plans').select('contract_version, version, term_kind, term_value').eq('id', planId).maybeSingle();
+      const pr = planRow as { contract_version: string | null; version: number | null; term_kind: string | null; term_value: number | null } | null;
+      const termsVersion = pr?.contract_version ?? null;
+      // Registro do aceite: o servidor monta (não confia no navegador) — versão do plano, contrato vigente, conteúdo publicado e texto aceito.
+      const { data: docRow } = await db.from('soc_plan_documents').select('title, version_label, path, uploaded_at')
+        .eq('plan_id', planId).eq('kind', 'contrato').is('deleted_at', null).order('uploaded_at', { ascending: false }).limit(1).maybeSingle();
+      const { data: cmsRow } = await db.from('site_content').select('published, published_version').eq('org_id', orgId).maybeSingle();
+      const cmsPub = (cmsRow as { published: Record<string, Record<string, unknown>>; published_version: number } | null);
+      const acceptedDocs = {
+        plan_id: planId, plan_version: pr?.version ?? null, term_kind: pr?.term_kind ?? null, term_value: pr?.term_value ?? null,
+        contract_version: termsVersion, contract_doc: docRow ?? null,
+        site_content_version: cmsPub?.published_version ?? null,
+        privacy_version: (cmsPub?.published?.privacidade?.version as string | undefined) ?? null,
+        accept_text: (cmsPub?.published?.checkout?.accept_text as string | undefined) ?? null,
+        decl_body: (cmsPub?.published?.checkout?.decl_body as string | undefined) ?? null,
+        accepted_at: new Date().toISOString(),
+      };
       const due = dayInAcre(1);
       const amount = method === 'pix' ? pixPrice(price.price_cents, Number(site.settings.pix_discount_pct)) : price.price_cents;
 
@@ -386,7 +416,7 @@ Deno.serve(async (req) => {
         const { data, error } = await db.from('site_orders').insert({
           org_id: orgId, code: newCode(), plan_id: planId, price_id: priceId, plan_name: plan.name, people: price.people,
           amount_cents: amount, list_cents: price.price_cents, payment_method: method, holder_name: name, holder_cpf: cpf, holder_email: email, holder_phone: phone,
-          holder_birth: birth, holder_cep: cep, holder_city: city, holder_uf: uf,
+          holder_birth: birth, holder_cep: cep || null, holder_city: city || null, holder_uf: uf || null, lote: price.lote ?? null, accepted_docs: acceptedDocs,
           holder_street: street, holder_number: number, holder_district: district, holder_complement: complement, dependents: deps, terms_version: termsVersion, terms_accepted_at: new Date().toISOString(),
           due_date: due, ip, user_agent: (req.headers.get('user-agent') ?? '').slice(0, 300),
         }).select('id, code').single();

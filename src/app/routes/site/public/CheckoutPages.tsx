@@ -1,0 +1,490 @@
+// Etapas 2 (Seus dados) e 3 (Confira e assine), pedido (falta só o pagamento / confirmado), minhas compras e volta da Getnet.
+// O preço é refeito e conferido no servidor (site-public checkout); aqui só mostramos. Rascunho da compra fica na aba (sessionStorage).
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, Check, CircleCheck, Clock, Copy, CreditCard, FileText, Loader2, Lock, Pencil, QrCode, RefreshCw, ShieldCheck, Users, X } from 'lucide-react';
+import { lookupCep } from '@/lib/cnpj-lookup';
+import {
+  brl, callSite, cpfOk, dateOk, lastOrder, loadDraft, maskCep, maskCpf, maskDate, maskPhone, ORDER_STATUS, pixPrice, rememberedCpf, rememberOrder,
+  saveDraft, UFS, type CheckoutDraft, type SiteData, type SiteOrder, type SitePlan,
+} from '../siteApi';
+import { fill, planLabel, termText, type SiteContent, type Tokens } from '../siteContent';
+import { btnYellow, CheckoutShell, Field, inputCls, WhatsIcon, wa } from './SiteChrome';
+import { payInfo } from './PrimePage';
+
+type Holder = NonNullable<CheckoutDraft['holder']>;
+const EMPTY: Holder = { name: '', email: '', cpf: '', phone: '', birth: '', cep: '', street: '', number: '', district: '', complement: '', city: '', uf: '' };
+const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
+
+function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <div className={`rounded-[1.5rem] border border-[#d3e2f0] bg-white p-6 sm:p-8 ${className}`}>{children}</div>;
+}
+function Back({ to, onClick }: { to?: string; onClick?: () => void }) {
+  const cls = 'mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[#1b5fc8] hover:underline';
+  return to ? <Link className={cls} to={to}><ArrowLeft className="h-4 w-4" />Voltar</Link> : <button type="button" className={cls} onClick={onClick}><ArrowLeft className="h-4 w-4" />Voltar</button>;
+}
+
+function useDraftPlan(data: SiteData) {
+  const draft = loadDraft();
+  const plan = draft ? data.plans.find((p) => p.id === draft.plan_id) ?? null : null;
+  const price = plan?.prices.find((x) => x.id === draft?.price_id) ?? null;
+  return { draft, plan, price };
+}
+
+// ---------------------------------------------------------------- etapa 2
+export function DadosPage({ base, data, content }: { base: string; data: SiteData; content: SiteContent }) {
+  const nav = useNavigate();
+  const { draft, plan, price } = useDraftPlan(data);
+  const [h, setH] = useState<Holder>(() => ({ ...EMPTY, ...(draft?.holder ?? {}) }));
+  const [touched, setTouched] = useState(false);
+  if (!draft || !plan || !price) return <Navigate to={`${base}#simular`} replace />;
+  const card = draft.method === 'card';
+  const set = (k: keyof Holder, v: string) => setH((x) => ({ ...x, [k]: v }));
+  const errs: Partial<Record<keyof Holder, string>> = {};
+  if (h.name.trim().length < 5 || !h.name.trim().includes(' ')) errs.name = 'Informe o nome completo.';
+  if (!EMAIL_RE.test(h.email.trim())) errs.email = 'E-mail inválido.';
+  if (!cpfOk(h.cpf)) errs.cpf = 'CPF inválido.';
+  if (!/^\d{10,11}$/.test(h.phone.replace(/\D/g, ''))) errs.phone = 'Celular com DDD.';
+  if (!dateOk(h.birth)) errs.birth = 'Data inválida (dd/mm/aaaa).';
+  if (card) {
+    if (h.cep.replace(/\D/g, '').length !== 8) errs.cep = 'CEP inválido.';
+    if (h.street.trim().length < 3) errs.street = 'Informe a rua.';
+    if (!h.number.trim()) errs.number = 'Informe o número (ou S/N).';
+    if (h.city.trim().length < 2) errs.city = 'Informe a cidade.';
+    if (!UFS.includes(h.uf)) errs.uf = 'Escolha o estado.';
+  }
+  const err = (k: keyof Holder) => (touched ? errs[k] : null);
+  const onCep = async (v: string) => {
+    const m = maskCep(v); set('cep', m);
+    if (m.replace(/\D/g, '').length === 8) {
+      const r = await lookupCep(m.replace(/\D/g, '')).catch(() => null);
+      if (r) setH((x) => ({ ...x, city: r.city ?? x.city, uf: r.state ?? x.uf, street: x.street || r.street || '', district: x.district || r.district || '' }));
+    }
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault(); setTouched(true);
+    if (Object.keys(errs).length) return;
+    saveDraft({ ...draft, holder: h });
+    nav(`${base}/comprar/confira`);
+  };
+  const deps = draft.people - 1;
+  return (
+    <CheckoutShell step={2} wide>
+      <Card>
+        <Back onClick={() => { saveDraft({ ...draft, holder: h }); nav(`${base}#simular`); }} />
+        <h1 className="font-display text-2xl font-bold text-[#0a2350]">{content.checkout.titular_title}</h1>
+        <p className="mt-1.5 text-sm text-[#12243d]/65">{content.checkout.titular_text}</p>
+        <div className="mt-6">
+          <div className="mb-6 flex items-start gap-3 rounded-[1.5rem] bg-[#e7f1fa] px-4 py-3.5">
+            <Users className="mt-0.5 h-5 w-5 shrink-0 text-[#1b5fc8]" />
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-[#0a2350]">Você (titular){deps > 0 ? ` + ${deps} ${deps === 1 ? 'dependente' : 'dependentes'}` : ''}</p>
+              {content.checkout.dependents_note && <p className="mt-0.5 text-xs leading-snug text-[#12243d]/60">{content.checkout.dependents_note}</p>}
+            </div>
+          </div>
+          <form className="flex flex-col gap-5" noValidate onSubmit={submit}>
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+              <Field id="nome" label="Nome completo" required hint={err('name')}><input id="nome" className={inputCls} autoComplete="name" value={h.name} onChange={(e) => set('name', e.target.value)} /></Field>
+              <Field id="email" label="Endereço eletrônico (e-mail)" required hint={err('email')}><input id="email" type="email" className={inputCls} autoComplete="email" value={h.email} onChange={(e) => set('email', e.target.value)} /></Field>
+            </div>
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+              <Field id="cpf" label="CPF" required hint={err('cpf')}><input id="cpf" className={inputCls} inputMode="numeric" placeholder="000.000.000-00" value={h.cpf} onChange={(e) => set('cpf', maskCpf(e.target.value))} /></Field>
+              <Field id="telefone" label="Celular" required hint={err('phone')}><input id="telefone" className={inputCls} inputMode="numeric" autoComplete="tel" placeholder="(68) 99999-9999" value={h.phone} onChange={(e) => set('phone', maskPhone(e.target.value))} /></Field>
+              <Field id="dataNascimento" label="Nascimento" required hint={err('birth')}><input id="dataNascimento" className={inputCls} inputMode="numeric" autoComplete="bday" placeholder="dd/mm/aaaa" value={h.birth} onChange={(e) => set('birth', maskDate(e.target.value))} /></Field>
+            </div>
+            {card && (
+              <fieldset className="flex flex-col gap-5 rounded-[1.5rem] border border-[#d3e2f0] p-4 sm:p-5">
+                <legend className="px-1 text-sm font-bold text-[#0a2350]">Endereço de cobrança do cartão</legend>
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+                  <Field id="cep" label="CEP" required hint={err('cep')}><input id="cep" className={inputCls} inputMode="numeric" autoComplete="postal-code" value={h.cep} onChange={(e) => void onCep(e.target.value)} /></Field>
+                  <div className="sm:col-span-2"><Field id="rua" label="Rua" required hint={err('street')}><input id="rua" className={inputCls} maxLength={60} autoComplete="address-line1" value={h.street} onChange={(e) => set('street', e.target.value)} /></Field></div>
+                </div>
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+                  <Field id="numero" label="Número" required hint={err('number')}><input id="numero" className={inputCls} maxLength={10} value={h.number} onChange={(e) => set('number', e.target.value)} /></Field>
+                  <Field id="bairro" label="Bairro"><input id="bairro" className={inputCls} maxLength={40} value={h.district} onChange={(e) => set('district', e.target.value)} /></Field>
+                  <Field id="complemento" label="Complemento"><input id="complemento" className={inputCls} maxLength={60} value={h.complement} onChange={(e) => set('complement', e.target.value)} /></Field>
+                </div>
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+                  <div className="sm:col-span-2"><Field id="cidade" label="Cidade" required hint={err('city')}><input id="cidade" className={inputCls} maxLength={80} autoComplete="address-level2" value={h.city} onChange={(e) => set('city', e.target.value)} /></Field></div>
+                  <Field id="uf" label="Estado" required hint={err('uf')}>
+                    <select id="uf" className={inputCls} value={h.uf} onChange={(e) => set('uf', e.target.value)}><option value="">UF</option>{UFS.map((u) => <option key={u}>{u}</option>)}</select>
+                  </Field>
+                </div>
+              </fieldset>
+            )}
+            {touched && Object.keys(errs).length > 0 && <p role="alert" className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm font-semibold text-[#b53a1d]">Confira os campos destacados.</p>}
+            <button type="submit" className={`mt-2 ${btnYellow}`}>Continuar<ArrowRight className="h-4 w-4" /></button>
+          </form>
+        </div>
+      </Card>
+    </CheckoutShell>
+  );
+}
+
+// ---------------------------------------------------------------- etapa 3
+export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: string; slug: string; data: SiteData; content: SiteContent; tokensFor: (p: SitePlan) => Tokens }) {
+  const nav = useNavigate();
+  const { draft, plan, price } = useDraftPlan(data);
+  const pay = payInfo(data);
+  const [method, setMethod] = useState<'pix' | 'card'>(draft?.method ?? 'pix');
+  const [accept, setAccept] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [dlg, setDlg] = useState<'docs' | 'decl' | null>(null);
+  if (!draft || !plan || !price) return <Navigate to={`${base}#simular`} replace />;
+  if (!draft.holder) return <Navigate to={`${base}/comprar/dados`} replace />;
+  const h = draft.holder;
+  const total = method === 'pix' ? pixPrice(price.price_cents, pay.pct) : price.price_cents;
+  const term = termText(plan);
+  const ck = content.checkout;
+  const tok = tokensFor(plan);
+  const regimentoOn = content.pages.regimento?.visible && !!content.regimento.body;
+  const privOn = content.pages.privacidade?.visible && !!content.privacidade.body;
+  const changeMethod = (m: 'pix' | 'card') => {
+    setMethod(m); saveDraft({ ...draft, method: m });
+    if (m === 'card' && !(h.street && h.number && h.cep && h.city && h.uf)) nav(`${base}/comprar/dados`);
+  };
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!accept) { setErr('Marque que leu e aceita os documentos para continuar.'); return; }
+    setBusy(true); setErr(null);
+    const toIso = (d: string) => { const m = d.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : d; };
+    const r = await callSite<{ code: string; pay_url?: string }>({
+      action: 'checkout', site: slug, plan_id: plan.id, price_id: price.id, method, accept_terms: true,
+      holder: { name: h.name, cpf: h.cpf, email: h.email, phone: h.phone, birth: toIso(h.birth), cep: h.cep, street: h.street, number: h.number, district: h.district, complement: h.complement, city: h.city, uf: h.uf },
+      dependents: [],
+    });
+    if (!r.ok) { setBusy(false); setErr(r.error); return; }
+    rememberOrder(r.code, h.cpf.replace(/\D/g, ''));
+    saveDraft(null);
+    if (r.pay_url && /^https:\/\//.test(r.pay_url)) { window.location.assign(r.pay_url); return; }
+    nav(`${base}/pedido/${r.code}`);
+  };
+  const Row = ({ k, v }: { k: string; v: string }) => (
+    <p className="flex flex-wrap items-baseline justify-between gap-x-4 py-1 text-sm"><span className="text-[#12243d]/60">{k}</span><span className="font-semibold text-[#0a2350]">{v}</span></p>
+  );
+  return (
+    <CheckoutShell step={3} wide>
+      <Card>
+        <Back to={`${base}/comprar/dados`} />
+        <h1 className="font-display text-2xl font-bold text-[#0a2350]">{ck.resumo_title}</h1>
+        <p className="mt-1.5 text-sm text-[#12243d]/65">{ck.resumo_text}</p>
+        <div className="mt-6 flex flex-col gap-5">
+          <section className="rounded-[1.5rem] border border-[#d3e2f0] p-5">
+            <p className="mb-3 flex items-center justify-between gap-3">
+              <span className="rotulo-secao text-[#1b5fc8]">Titular</span>
+              <Link className="inline-flex items-center gap-1 text-xs font-bold text-[#1b5fc8] hover:underline" to={`${base}/comprar/dados`}><Pencil className="h-3 w-3" />Corrigir</Link>
+            </p>
+            <Row k="Nome" v={h.name} /><Row k="CPF" v={h.cpf} /><Row k="Endereço eletrônico (e-mail)" v={h.email} /><Row k="Celular" v={h.phone} /><Row k="Nascimento" v={h.birth} />
+            {method === 'card' && <Row k="Endereço de cobrança" v={`${h.street}, ${h.number}${h.district ? ` — ${h.district}` : ''} · ${h.city}/${h.uf}`} />}
+          </section>
+          <section className="rounded-[1.5rem] border border-[#d3e2f0] p-5">
+            <p className="mb-3 flex items-center justify-between gap-3">
+              <span className="rotulo-secao text-[#1b5fc8]">Plano e pagamento</span>
+              <Link className="inline-flex items-center gap-1 text-xs font-bold text-[#1b5fc8] hover:underline" to={`${base}#simular`}><Pencil className="h-3 w-3" />Corrigir</Link>
+            </p>
+            <ul className="flex flex-col gap-3">
+              <li className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold leading-snug text-[#0a2350]">{planLabel(plan, draft.people)}</p>
+                  <p className="text-xs text-[#12243d]/55">{[term ? `${term} de vigência` : null, price.lote != null ? `Lote ${price.lote}` : null].filter(Boolean).join(' · ')}</p>
+                </div>
+                <p className="shrink-0 text-sm font-semibold text-[#0a2350] tabular-nums">{brl(price.price_cents)}</p>
+              </li>
+            </ul>
+            <div className="mt-3 border-t border-[#d3e2f0] pt-3">
+              <p className="text-sm font-semibold text-[#0a2350] tabular-nums">
+                {method === 'pix'
+                  ? `PIX à vista: ${brl(total)}${pay.pct > 0 ? ` (${String(pay.pct).replace('.', ',')}% de desconto)` : ''}`
+                  : `Cartão de crédito: ${brl(total)}${pay.maxInst > 1 ? ` — em até ${pay.maxInst}x sem juros` : ''}`}
+              </p>
+              {pay.pix && pay.card && (
+                <div className="mt-3">
+                  <p className="mb-2 text-xs text-[#12243d]/60">Pagar no</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['pix', 'card'] as const).map((m) => (
+                      <button key={m} type="button" aria-pressed={method === m} onClick={() => changeMethod(m)}
+                        className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-full border-2 px-3 py-2 text-xs font-bold transition-colors ${method === m ? 'border-[#1b5fc8] bg-[#1b5fc8] text-white' : 'border-[#d3e2f0] bg-white text-[#0a2350] hover:border-[#1b5fc8]/40'}`}>
+                        {m === 'pix' ? <><QrCode className="h-3.5 w-3.5" />PIX</> : <><CreditCard className="h-3.5 w-3.5" />Cartão</>}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+          <form className="flex flex-col gap-4" noValidate onSubmit={submit} aria-label="Documentos e assinatura">
+            <div className="divide-y divide-[#d3e2f0] rounded-[1.5rem] border border-[#d3e2f0] bg-white">
+              <DocRow icon={<FileText className="h-5 w-5" />} title={ck.docs_title} text={ck.docs_text} label="Ver documentos" onClick={() => setDlg('docs')} />
+              {ck.decl_body && <DocRow icon={<ShieldCheck className="h-5 w-5" />} title={ck.decl_title} text={ck.decl_text} label="Ver declarações" onClick={() => setDlg('decl')} />}
+            </div>
+            <label className={`flex cursor-pointer items-start gap-3 rounded-[1.5rem] border-2 px-4 py-3.5 transition-colors sm:px-5 ${accept ? 'border-[#1b5fc8]/50 bg-[#1b5fc8]/5' : 'border-[#d3e2f0] bg-white'}`}>
+              <input type="checkbox" checked={accept} onChange={(e) => { setAccept(e.target.checked); setErr(null); }} className="mt-0.5 h-5 w-5 shrink-0 accent-[#1b5fc8]" />
+              <span className="text-sm leading-snug text-[#0a2350]">{fill(ck.accept_text, tok) ?? ck.accept_text}</span>
+            </label>
+            {err && <p role="alert" className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm font-semibold text-[#b53a1d]">{err}</p>}
+            <div>
+              <button type="submit" disabled={!accept || busy} className={`mt-2 ${btnYellow}`}>
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{ck.pay_button}{!busy && <ArrowRight className="h-4 w-4" />}
+              </button>
+              {method === 'card' && <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-xs text-[#12243d]/60"><Lock className="h-3.5 w-3.5" />Você digita o cartão na página segura da Getnet. O número do cartão não passa pelo nosso sistema.</p>}
+            </div>
+          </form>
+        </div>
+      </Card>
+      {dlg && (
+        <Dialog title={dlg === 'docs' ? ck.docs_title : ck.decl_title} onClose={() => setDlg(null)}>
+          {dlg === 'docs' ? (
+            <ul className="flex flex-col gap-2 text-sm">
+              {plan.contract
+                ? <li><a href={plan.contract.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-[1rem] border border-[#d3e2f0] px-4 py-3 font-semibold text-[#1b5fc8] hover:border-[#1b5fc8]"><FileText className="h-4 w-4" />{plan.contract.title || 'Contrato'}{plan.contract.version ? ` (${plan.contract.version})` : ''}</a></li>
+                : <li className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-[#b53a1d]">O contrato deste plano ainda não foi anexado. Fale com a nossa equipe antes de comprar.</li>}
+              {regimentoOn && <li><a href={`${base}/regimento`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-[1rem] border border-[#d3e2f0] px-4 py-3 font-semibold text-[#1b5fc8] hover:border-[#1b5fc8]"><FileText className="h-4 w-4" />{content.regimento.title}{content.regimento.version ? ` (${content.regimento.version})` : ''}</a></li>}
+              {privOn && <li><a href={`${base}/privacidade`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-[1rem] border border-[#d3e2f0] px-4 py-3 font-semibold text-[#1b5fc8] hover:border-[#1b5fc8]"><FileText className="h-4 w-4" />{content.privacidade.title}{content.privacidade.version ? ` (${content.privacidade.version})` : ''}</a></li>}
+            </ul>
+          ) : (
+            <div className="whitespace-pre-line text-sm leading-relaxed text-[#12243d]/80">{fill(ck.decl_body, tok) ?? ck.decl_body}</div>
+          )}
+        </Dialog>
+      )}
+    </CheckoutShell>
+  );
+}
+
+function DocRow({ icon, title, text, label, onClick }: { icon: ReactNode; title: string; text: string; label: string; onClick: () => void }) {
+  return (
+    <div className="flex items-center gap-3 px-4 py-3.5 sm:px-5">
+      <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#1b5fc8]/10 text-[#1b5fc8] sm:flex">{icon}</span>
+      <div className="min-w-0 flex-1">
+        <p className="font-display text-base font-bold leading-tight text-[#0a2350]">{title}</p>
+        <div className="mt-1 flex items-center justify-between gap-3">
+          <p className="min-w-0 text-xs text-[#12243d]/55">{text}</p>
+          <button type="button" onClick={onClick} className="shrink-0 rounded-full border-2 border-[#1b5fc8]/30 px-3.5 py-1.5 text-xs font-bold text-[#1b5fc8] transition-colors hover:border-[#1b5fc8]">{label}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Dialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); }, []);
+  return (
+    <dialog ref={ref} onClose={onClose} onCancel={onClose} className="m-auto w-[min(44rem,calc(100vw-2rem))] rounded-[1.5rem] p-0 shadow-2xl backdrop:bg-[#0a2350]/60 backdrop:backdrop-blur-sm">
+      <div className="flex items-center justify-between gap-3 border-b border-[#d3e2f0] px-6 py-4">
+        <p className="font-display text-lg font-bold text-[#0a2350]">{title}</p>
+        <button type="button" aria-label="Fechar" onClick={() => ref.current?.close()} className="rounded-full p-1.5 text-[#12243d]/60 hover:bg-[#e7f1fa]"><X className="h-5 w-5" /></button>
+      </div>
+      <div className="max-h-[70vh] overflow-y-auto px-6 py-5">{children}</div>
+    </dialog>
+  );
+}
+
+// ---------------------------------------------------------------- pedido
+export function PedidoPage({ base, slug, data, content, tokensFor }: { base: string; slug: string; data: SiteData; content: SiteContent; tokensFor: (p: SitePlan | null) => Tokens }) {
+  const { code = '' } = useParams();
+  const [cpf, setCpf] = useState(() => rememberedCpf(code) ?? '');
+  const [asked, setAsked] = useState(() => !!rememberedCpf(code));
+  const [order, setOrder] = useState<SiteOrder | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [payErr, setPayErr] = useState<string | null>(null);
+  const fetchOrder = async (poll = false) => {
+    const r = await callSite<{ order: SiteOrder }>({ action: 'status', site: slug, code, cpf: cpf.replace(/\D/g, ''), poll });
+    if (r.ok) { setOrder(r.order); setErr(null); rememberOrder(code, cpf.replace(/\D/g, '')); } else if (!poll) { setErr(r.error); setAsked(false); }
+  };
+  useEffect(() => { if (asked) void fetchOrder(); }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (order?.status !== 'aguardando_pagamento') return;
+    const t = window.setInterval(() => { if (!document.hidden) void fetchOrder(true); }, 5000);
+    return () => window.clearInterval(t);
+  }, [order?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  const plan = useMemo(() => data.plans.find((p) => p.name === order?.plan_name) ?? null, [data.plans, order?.plan_name]);
+  const tok = tokensFor(plan);
+  const ck = content.checkout;
+  const copy = async () => { try { await navigator.clipboard.writeText(order?.pix_payload ?? ''); setCopied(true); window.setTimeout(() => setCopied(false), 2500); } catch { /* sem permissão */ } };
+  const payCard = async () => {
+    setPaying(true); setPayErr(null);
+    const r = await callSite<{ pay_url: string }>({ action: 'card_pay', site: slug, code, cpf: cpf.replace(/\D/g, '') });
+    if (r.ok && /^https:\/\//.test(r.pay_url)) { window.location.assign(r.pay_url); return; }
+    setPaying(false); setPayErr(r.ok ? 'Não foi possível abrir o pagamento.' : r.error);
+  };
+  if (!asked) {
+    return (
+      <CheckoutShell>
+        <Card>
+          <h1 className="font-display text-2xl font-bold text-[#0a2350]">Pedido {code}</h1>
+          <p className="mt-1.5 text-sm text-[#12243d]/65">Para ver o pedido, informe o CPF do titular.</p>
+          <form className="mt-6 flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (cpfOk(cpf)) setAsked(true); else setErr('CPF inválido.'); }}>
+            <Field id="cpf-pedido" label="CPF" required hint={err}><input id="cpf-pedido" className={inputCls} inputMode="numeric" value={cpf} onChange={(e) => setCpf(maskCpf(e.target.value))} /></Field>
+            <button type="submit" className={btnYellow}>Ver pedido<ArrowRight className="h-4 w-4" /></button>
+          </form>
+        </Card>
+      </CheckoutShell>
+    );
+  }
+  if (!order) return <CheckoutShell><div className="grid h-40 place-items-center"><Loader2 className="h-8 w-8 animate-spin text-[#1b5fc8]" /></div></CheckoutShell>;
+  const label = plan ? planLabel(plan, order.people) : `${order.plan_name} · ${order.people} ${order.people === 1 ? 'pessoa' : 'pessoas'}`;
+  const isCard = order.payment_method === 'card';
+  const waMsg = `Olá! Efetuei a compra do ${label}, pedido ${order.code}, em nome de ${order.holder_name}.`;
+
+  if (order.status === 'pago') {
+    return (
+      <CheckoutShell>
+        <div className="overflow-hidden rounded-[1.5rem] border border-[#d3e2f0] bg-white">
+          <div className="bg-[#43a83c] px-6 py-6 text-center text-white sm:px-10">
+            <CircleCheck className="mx-auto h-9 w-9" strokeWidth={1.75} />
+            <h1 className="mt-3 font-display text-2xl font-bold !text-white">{fill(ck.paid_title, tok) ?? 'Pagamento confirmado!'}</h1>
+            {ck.paid_text && <p className="mt-1.5 text-sm text-white/80">{fill(ck.paid_text, tok) ?? ck.paid_text}</p>}
+          </div>
+          <div className="flex flex-col gap-5 p-6 sm:p-8">
+            <div className="rounded-[1.5rem] bg-[#e7f1fa] px-5 py-4 text-center">
+              <p className="text-xs font-semibold text-[#12243d]/55">Número do pedido</p>
+              <button type="button" title="Copiar o código" onClick={() => void navigator.clipboard?.writeText(order.code)} className="mx-auto mt-0.5 inline-flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 transition-colors hover:bg-[#0a2350]/5">
+                <span className="font-mono text-lg font-bold tracking-wide text-[#0a2350]">{order.code}</span><Copy className="h-4 w-4 text-[#12243d]/50" />
+              </button>
+            </div>
+            <dl className="flex flex-col gap-2 text-sm">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4"><dt className="text-[#12243d]/60">Plano</dt><dd className="font-semibold text-[#0a2350]">{label}</dd></div>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4"><dt className="text-[#12243d]/60">Titular</dt><dd className="font-semibold text-[#0a2350]">{order.holder_name}</dd></div>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4"><dt className="text-[#12243d]/60">Valor</dt><dd className="font-semibold text-[#0a2350]">{brl(order.amount_cents)}</dd></div>
+            </dl>
+            <div className="rounded-[1.5rem] border border-[#d3e2f0] bg-[#e7f1fa] px-4 py-3.5 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[#12243d]/70">{isCard ? 'Cartão de crédito' : 'PIX à vista'}</span>
+                <span className="font-semibold tabular-nums text-[#0a2350]">{brl(order.amount_cents)}<span className="ml-1.5 font-bold text-[#43a83c]">pago</span></span>
+              </div>
+              <p className="mt-1.5 text-xs text-[#12243d]/55">Nossa equipe confere seus dados e documentos e fala com você pelo WhatsApp. O acesso ao parque é liberado depois dessa conferência.</p>
+            </div>
+            {wa(data.site.sales_whatsapp) && (
+              <a href={wa(data.site.sales_whatsapp, waMsg)!} target="_blank" rel="noopener noreferrer" className="flex w-full items-center justify-center gap-2.5 rounded-full bg-[#25D366] px-6 py-4 font-display text-base font-bold text-white transition-opacity hover:opacity-90">
+                <WhatsIcon className="h-5 w-5" />{ck.paid_cta}
+              </a>
+            )}
+            <Link className="mx-auto text-sm font-semibold text-[#12243d]/60 underline-offset-2 hover:text-[#1b5fc8] hover:underline" to={base}>Voltar ao site</Link>
+          </div>
+        </div>
+      </CheckoutShell>
+    );
+  }
+
+  if (order.status !== 'aguardando_pagamento') {
+    const st = ORDER_STATUS[order.status];
+    return (
+      <CheckoutShell>
+        <Card className="text-center">
+          <span className={`inline-block rounded-full px-4 py-1.5 text-sm font-bold ${st.cls}`}>{st.label}</span>
+          <h1 className="mt-4 font-display text-2xl font-bold text-[#0a2350]">Pedido {order.code}</h1>
+          <p className="mt-2 text-sm text-[#12243d]/65">{label} · {brl(order.amount_cents)}</p>
+          <p className="mt-4 text-sm text-[#12243d]/70">Este pedido não está mais aguardando pagamento.</p>
+          <Link to={`${base}#simular`} className={`mt-6 ${btnYellow}`}>Fazer um novo pedido<ArrowRight className="h-4 w-4" /></Link>
+        </Card>
+      </CheckoutShell>
+    );
+  }
+
+  return (
+    <CheckoutShell>
+      <div className="overflow-hidden rounded-[1.5rem] border border-[#d3e2f0] bg-white">
+        <div className="flex items-center justify-center gap-2.5 bg-[#1b5fc8] px-5 py-4 text-white">
+          <Clock className="h-5 w-5" />
+          <h1 className="font-display text-lg font-bold !text-white">{ck.pending_title}</h1>
+        </div>
+        <div className="flex flex-col gap-4 p-5 sm:p-8">
+          <p className="flex items-baseline justify-between gap-3 text-sm">
+            <span className="min-w-0 font-semibold text-[#0a2350]">{label}</span>
+            <span className="shrink-0 font-semibold tabular-nums text-[#12243d]/70">{brl(order.list_cents ?? order.amount_cents)}</span>
+          </p>
+          {isCard ? (
+            <div className="rounded-[1.5rem] border-2 border-dashed border-[#1b5fc8]/40 bg-[#1b5fc8]/5 px-5 py-4 text-center">
+              <p className="rotulo-secao text-[#12243d]/55">Cartão de crédito</p>
+              <p className="mt-1 font-display text-3xl font-extrabold text-[#0a2350] tabular-nums">{brl(order.amount_cents)}</p>
+              {order.card_error && <p role="alert" className="mt-3 rounded-[1rem] bg-[#ef5b35]/10 px-4 py-2.5 text-sm font-semibold text-[#b53a1d]">{order.card_error}</p>}
+              <button type="button" disabled={paying} onClick={() => void payCard()} className="mx-auto mt-3 flex w-full max-w-sm items-center justify-center gap-2 rounded-full bg-[#f6c60e] px-4 py-3.5 font-display text-sm font-bold text-[#0a2350] transition-colors hover:bg-[#ffdf6b] disabled:opacity-60">
+                {paying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}{order.card_error ? 'Tentar outro cartão' : 'Pagar com cartão'}
+              </button>
+              {payErr && <p role="alert" className="mt-2 text-xs font-semibold text-[#b53a1d]">{payErr}</p>}
+              <p className="mt-2.5 flex items-center justify-center gap-1.5 text-[11px] text-[#12243d]/55"><RefreshCw className="h-3 w-3" />{ck.pix_note}</p>
+            </div>
+          ) : (
+            <div className="rounded-[1.5rem] border-2 border-dashed border-[#1b5fc8]/40 bg-[#1b5fc8]/5 px-5 py-4 text-center">
+              <p className="rotulo-secao text-[#12243d]/55">PIX à vista</p>
+              <p className="mt-1 font-display text-3xl font-extrabold text-[#0a2350] tabular-nums">{brl(order.amount_cents)}</p>
+              {order.pix_image && <img alt="QR Code do PIX" width={190} height={190} className="mx-auto mt-3 rounded-lg bg-white p-2" src={`data:image/png;base64,${order.pix_image}`} />}
+              {order.pix_payload ? (
+                <button type="button" onClick={() => void copy()} className="mx-auto mt-3 flex w-full max-w-sm items-center justify-center gap-2 rounded-full bg-[#f6c60e] px-4 py-3.5 font-display text-sm font-bold text-[#0a2350] transition-colors hover:bg-[#ffdf6b]">
+                  {copied ? <><Check className="h-4 w-4" />Copiado!</> : <><Copy className="h-4 w-4" />Copiar código PIX</>}
+                </button>
+              ) : <p className="mt-3 text-sm text-[#12243d]/60">Gerando o Pix…</p>}
+              <p className="mt-2.5 flex items-center justify-center gap-1.5 text-[11px] text-[#12243d]/55"><RefreshCw className="h-3 w-3" />{ck.pix_note}</p>
+            </div>
+          )}
+          {!isCard && order.due_date && <p className="text-center text-xs text-[#12243d]/60">O Pix vale até {order.due_date.split('-').reverse().join('/')}. Pedido {order.code}.</p>}
+          {isCard && <p className="text-center text-xs text-[#12243d]/60">Pedido {order.code}. Se você já pagou, aguarde: a confirmação chega sozinha.</p>}
+        </div>
+      </div>
+    </CheckoutShell>
+  );
+}
+
+// ---------------------------------------------------------------- minhas compras ("Entrar")
+export function MinhasComprasPage({ base, slug }: { base: string; slug: string }) {
+  const nav = useNavigate();
+  const [cpf, setCpf] = useState('');
+  const [email, setEmail] = useState('');
+  const [rows, setRows] = useState<SiteOrder[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setErr(null);
+    const r = await callSite<{ orders: SiteOrder[] }>({ action: 'my_orders', site: slug, cpf, email });
+    setBusy(false);
+    if (r.ok) setRows(r.orders); else setErr(r.error);
+  };
+  return (
+    <CheckoutShell wide>
+      <Card>
+        <h1 className="font-display text-2xl font-bold text-[#0a2350]">Minhas compras</h1>
+        <p className="mt-1.5 text-sm text-[#12243d]/65">Informe o CPF do titular e o e-mail usado na compra.</p>
+        <form onSubmit={submit} className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2">
+          <Field id="mc-cpf" label="CPF" required><input id="mc-cpf" className={inputCls} inputMode="numeric" value={cpf} onChange={(e) => setCpf(maskCpf(e.target.value))} /></Field>
+          <Field id="mc-email" label="E-mail" required><input id="mc-email" type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+          <button type="submit" disabled={busy} className={`sm:col-span-2 ${btnYellow}`}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Buscar'}</button>
+        </form>
+        {err && <p role="alert" className="mt-4 rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm font-semibold text-[#b53a1d]">{err}</p>}
+        {rows && (rows.length ? (
+          <ul className="mt-6 divide-y divide-[#d3e2f0] rounded-[1.5rem] border border-[#d3e2f0]">
+            {rows.map((o) => (
+              <li key={o.code}>
+                <button type="button" onClick={() => { rememberOrder(o.code, cpf.replace(/\D/g, '')); nav(`${base}/pedido/${o.code}`); }} className="flex w-full flex-wrap items-center gap-3 px-5 py-4 text-left hover:bg-[#e7f1fa]">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-[#0a2350]">{o.plan_name} · {o.people} {o.people === 1 ? 'pessoa' : 'pessoas'}</p>
+                    <p className="text-xs text-[#12243d]/55">Pedido {o.code} · {new Date(o.created_at).toLocaleDateString('pt-BR')}</p>
+                  </div>
+                  <span className={`rounded-full px-3 py-1 text-xs font-bold ${ORDER_STATUS[o.status].cls}`}>{ORDER_STATUS[o.status].label}</span>
+                  <span className="text-sm font-bold tabular-nums text-[#0a2350]">{brl(o.amount_cents)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="mt-6 rounded-[1.5rem] bg-[#e7f1fa] p-5 text-center text-sm">Nenhuma compra encontrada com esses dados.</p>)}
+      </Card>
+    </CheckoutShell>
+  );
+}
+
+// ---------------------------------------------------------------- volta da Getnet
+export function RetornoPage({ base }: { base: string }) {
+  const code = lastOrder();
+  if (code) return <Navigate to={`${base}/pedido/${code}`} replace />;
+  return (
+    <CheckoutShell>
+      <Card className="text-center">
+        <h1 className="font-display text-2xl font-bold text-[#0a2350]">Pagamento</h1>
+        <p className="mt-2 text-sm text-[#12243d]/65">Se o pagamento foi aprovado, o pedido aparece como pago em alguns instantes.</p>
+        <Link to={`${base}/minhas-compras`} className={`mt-6 ${btnYellow}`}>Ver minhas compras</Link>
+      </Card>
+    </CheckoutShell>
+  );
+}
