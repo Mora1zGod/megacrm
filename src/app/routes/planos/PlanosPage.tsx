@@ -41,7 +41,6 @@ export function peopleText(r: Pick<PlanRow, 'people_range' | 'paying_people_max'
   return r.paying_people_max ? `até ${r.paying_people_max}` : '—';
 }
 
-const FAM_ICON: Record<PlanFamily, string> = { prime: '👑', amai10: '💧', infinity: '∞', vitalicio: '✦', outro: '•' };
 // cor da bolinha de situação (legenda no topo da lista, como no Pocket)
 const STATUS_DOT: Record<CommercialStatus, string> = { ativo: '#2E7D32', legado: '#7C3AED', inativo: '#F59E0B', rascunho: '#94A3B8', arquivado: '#475569' };
 const ADV_FIELDS: AdvField[] = [
@@ -290,7 +289,6 @@ export default function PlanosPage() {
                         <td className="px-1 py-2"><StatusDot color={STATUS_DOT[r.commercial_status]} title={COMMERCIAL[r.commercial_status].label} /></td>
                         <td className="px-3 py-2">
                           <div className="flex min-w-0 items-center gap-2">
-                            <span className="w-5 shrink-0 text-center" aria-hidden>{FAM_ICON[r.family]}</span>
                             <div className="min-w-0">
                               <div className="truncate font-semibold text-[var(--color-text-primary)]" title={r.name}>{r.name}</div>
                               <div className="truncate text-xs text-[var(--color-text-muted)]">{FAMILY[r.family]} · v{r.version}{r.lotes.length ? ` · lote ${r.lotes.join(', ')}` : ''}{(r.sale_channels ?? []).length ? ` · vende: ${r.sale_channels.map((c) => CHANNEL[c]).join(', ')}` : r.commercial_status === 'legado' ? ' · não vende (sócios mantêm acesso)' : ''}{r.rules_status === 'a_validar' ? ' · regras a validar' : ''}</div>
@@ -354,7 +352,7 @@ function PlanPanel({ row, wide, canPlans, onClose, onDuplicate, onStatus }: { ro
   const body = (
     <>
       <div className="flex items-start gap-3">
-        <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] bg-[var(--color-accent-subtle)] text-xl" aria-hidden>{FAM_ICON[row.family]}</span>
+        <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] bg-[var(--color-accent-subtle)] text-[var(--accent-primary)]" aria-hidden><Layers className="h-6 w-6" /></span>
         <div className="min-w-0 flex-1">
           <div className="break-words text-base font-bold text-[var(--color-text-primary)]">{row.name}</div>
           <div className="mt-1 flex flex-wrap gap-1.5"><Pill l={COMMERCIAL[row.commercial_status]} />{row.rules_status === 'a_validar' && <Pill l={{ label: 'Regras a validar', tone: 'warn' }} />}</div>
