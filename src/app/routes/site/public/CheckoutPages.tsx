@@ -235,7 +235,7 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
               <button type="submit" disabled={!accept || busy} className={`mt-2 ${btnYellow}`}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{ck.pay_button}{!busy && <ArrowRight className="h-4 w-4" />}
               </button>
-              {method === 'card' && <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-xs text-[#12243d]/60"><Lock className="h-3.5 w-3.5" />Você digita o cartão na página segura da Getnet. O número do cartão não passa pelo nosso sistema.</p>}
+              {method === 'card' && <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-xs text-[#12243d]/60"><Lock className="h-3.5 w-3.5" />{data.payments?.card_provider === 'getnet' ? 'Você digita o cartão na página segura da Getnet. O número do cartão não passa pelo nosso sistema.' : `Na próxima tela você digita o cartão aqui mesmo no site${(data.payments?.card_max_installments ?? 1) > 1 ? `, em até ${data.payments?.card_max_installments}x` : ''}.`}</p>}
             </div>
           </form>
         </div>
@@ -344,6 +344,12 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
   // Getnet, nunca passa pelo nosso sistema. Ao terminar, a Getnet volta para /retorno DENTRO do quadro, que avisa esta página.
   const [cardUrl, setCardUrl] = useState<string | null>(null);
   const autoCard = useRef(false);
+  const [justPaid, setJustPaid] = useState(false);   // "Tudo certo!" ao confirmar nesta visita
+  const prevStatus = useRef<string | null>(null);
+  useEffect(() => {
+    if (order && prevStatus.current === 'aguardando_pagamento' && order.status === 'pago') setJustPaid(true);
+    prevStatus.current = order?.status ?? null;
+  }, [order?.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const fetchOrder = async (poll = false) => {
     const r = await callSite<{ order: SiteOrder }>({ action: 'status', site: slug, code, cpf: cpf.replace(/\D/g, ''), poll });
     if (r.ok) { setOrder(r.order); setErr(null); rememberOrder(code, cpf.replace(/\D/g, '')); } else if (!poll) { setErr(r.error); setAsked(false); }
@@ -359,7 +365,7 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // pedido de cartão aguardando: já abre o formulário da Getnet na página (uma vez)
-    if (order?.payment_method === 'card' && order.status === 'aguardando_pagamento' && !order.card_error && !cardUrl && !autoCard.current) { autoCard.current = true; void payCard(); }
+    if (order?.payment_method === 'card' && order.card_provider !== 'asaas' && order.status === 'aguardando_pagamento' && !order.card_error && !cardUrl && !autoCard.current) { autoCard.current = true; void payCard(); }
   }, [order?.status, order?.payment_method]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (order?.status !== 'aguardando_pagamento') return;
@@ -411,6 +417,13 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
                 <span className="font-mono text-lg font-bold tracking-wide text-[#0a2350]">{order.code}</span><Copy className="h-4 w-4 text-[#12243d]/50" />
               </button>
             </div>
+            {order.member_number && (
+              <div className="rounded-[1.5rem] border-2 border-[#43a83c]/40 bg-[#43a83c]/10 px-5 py-4 text-center">
+                <p className="text-xs font-semibold text-[#12243d]/60">Seu número de associado</p>
+                <p className="mt-0.5 font-display text-3xl font-extrabold tabular-nums text-[#0a2350]">{order.member_number}</p>
+                <p className="mt-1 text-xs text-[#12243d]/60">Use seu CPF para entrar no Portal do Associado. As instruções também foram para o seu e-mail.</p>
+              </div>
+            )}
             <dl className="flex flex-col gap-2 text-sm">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4"><dt className="text-[#12243d]/60">Plano</dt><dd className="font-semibold text-[#0a2350]">{label}</dd></div>
               <div className="flex flex-wrap items-baseline justify-between gap-x-4"><dt className="text-[#12243d]/60">Titular</dt><dd className="font-semibold text-[#0a2350]">{order.holder_name}</dd></div>
@@ -430,6 +443,12 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
                 {data.portal && <Link to={`${base}/portal`} className="mt-3 inline-flex items-center gap-2 rounded-full bg-[#1b5fc8] px-4 py-2 text-xs font-bold text-white">Acessar o Portal do Associado<ArrowRight className="h-3.5 w-3.5" /></Link>}
               </div>
             )}
+            {data.portal && !order.carne && (
+              <Link to={`${base}/portal`} className="flex w-full items-center justify-center gap-2.5 rounded-full bg-[#1b5fc8] px-6 py-4 font-display text-base font-bold text-white transition-opacity hover:opacity-90">
+                <Users className="h-5 w-5" />Abrir o Portal do Associado
+              </Link>
+            )}
+            <NextSteps paid />
             {wa(data.site.sales_whatsapp) && (
               <a href={wa(data.site.sales_whatsapp, waMsg)!} target="_blank" rel="noopener noreferrer" className="flex w-full items-center justify-center gap-2.5 rounded-full bg-[#25D366] px-6 py-4 font-display text-base font-bold text-white transition-opacity hover:opacity-90">
                 <WhatsIcon className="h-5 w-5" />{ck.paid_cta}
@@ -438,6 +457,7 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
             <Link className="mx-auto text-sm font-semibold text-[#12243d]/60 underline-offset-2 hover:text-[#1b5fc8] hover:underline" to={base}>Voltar ao site</Link>
           </div>
         </div>
+        {justPaid && <AllSetModal onClose={() => setJustPaid(false)} />}
       </CheckoutShell>
     );
   }
@@ -469,7 +489,10 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
             <span className="min-w-0 font-semibold text-[#0a2350]">{label}</span>
             <span className="shrink-0 font-semibold tabular-nums text-[#12243d]/70">{brl(order.list_cents ?? order.amount_cents)}</span>
           </p>
-          {isCard ? (
+          {isCard && order.card_provider === 'asaas' ? (
+            <AsaasCardForm order={order} slug={slug} cpf={cpf.replace(/\D/g, '')} maxInst={data.payments?.card_max_installments ?? 1}
+              onDone={(paid) => { if (paid) setJustPaid(true); void fetchOrder(); }} />
+          ) : isCard ? (
             <div className="rounded-[1.5rem] border-2 border-dashed border-[#1b5fc8]/40 bg-[#1b5fc8]/5 px-5 py-4 text-center">
               <p className="rotulo-secao text-[#12243d]/55">Cartão de crédito</p>
               <p className="mt-1 font-display text-3xl font-extrabold text-[#0a2350] tabular-nums">{brl(order.amount_cents)}</p>
@@ -505,9 +528,120 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
           )}
           {!isCard && order.due_date && <p className="text-center text-xs text-[#12243d]/60">O Pix vale até {order.due_date.split('-').reverse().join('/')}. Pedido {order.code}.</p>}
           {isCard && <p className="text-center text-xs text-[#12243d]/60">Pedido {order.code}. Se você já pagou, aguarde: a confirmação chega sozinha.</p>}
+          <NextSteps paid={false} />
         </div>
       </div>
     </CheckoutShell>
+  );
+}
+
+// ---------------------------------------------------------------- cartão no próprio site (ASAAS) — igual ao site antigo do Pocket
+// Os dados do cartão ficam só nesta tela (estado do formulário) e vão uma vez para o servidor (site-public card_charge), que repassa
+// ao ASAAS. Nada do cartão é guardado no navegador nem no nosso banco. O CVV é apagado depois de cada tentativa.
+const ccInput = 'h-11 w-full rounded-full border border-[#d3e2f0] bg-white px-4 text-sm text-[#0a2350] outline-none transition-colors placeholder:text-[#12243d]/35 focus:border-[#1b5fc8] tabular-nums';
+function AsaasCardForm({ order, slug, cpf, maxInst, onDone }: { order: SiteOrder; slug: string; cpf: string; maxInst: number; onDone: (paid: boolean) => void }) {
+  const [name, setName] = useState('');
+  const [doc, setDoc] = useState(() => maskCpf(cpf));
+  const [num, setNum] = useState('');
+  const [mm, setMm] = useState('');
+  const [yy, setYy] = useState('');
+  const [cvv, setCvv] = useState('');
+  const [inst, setInst] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(order.card_error ?? null);
+  const [pending, setPending] = useState(false);
+  const amount = order.amount_cents;
+  const max = Math.max(1, Math.min(12, maxInst));
+  const opts = Array.from({ length: max }, (_, i) => i + 1);
+  const each = (n: number) => Math.floor(amount / n);
+  const numFmt = (v: string) => v.replace(/\D/g, '').slice(0, 19).replace(/(\d{4})(?=\d)/g, '$1 ');
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setErr(null);
+    if (name.trim().split(/\s+/).length < 2) { setErr('Informe o nome como está impresso no cartão.'); return; }
+    if (!cpfOk(doc)) { setErr('CPF do dono do cartão inválido.'); return; }
+    if (num.replace(/\D/g, '').length < 13) { setErr('Número do cartão incompleto.'); return; }
+    if (!/^\d{1,2}$/.test(mm) || +mm < 1 || +mm > 12) { setErr('Mês de validade inválido.'); return; }
+    if (!/^\d{2}$|^\d{4}$/.test(yy)) { setErr('Ano de validade inválido.'); return; }
+    if (!/^\d{3,4}$/.test(cvv)) { setErr('CVV inválido.'); return; }
+    setBusy(true);
+    const r = await callSite<{ paid: boolean; pending?: boolean }>({
+      action: 'card_charge', site: slug, code: order.code, cpf, installments: inst,
+      card: { holder_name: name, holder_cpf: doc.replace(/\D/g, ''), number: num.replace(/\D/g, ''), exp_month: mm, exp_year: yy, ccv: cvv },
+    });
+    setCvv('');
+    setBusy(false);
+    if (!r.ok) { setErr(r.error); return; }
+    if (r.paid) { setNum(''); setName(''); onDone(true); return; }
+    setPending(true); onDone(false);
+  };
+  return (
+    <form onSubmit={(e) => void submit(e)} autoComplete="on" className="rounded-[1.5rem] border-2 border-dashed border-[#1b5fc8]/40 bg-[#1b5fc8]/5 px-4 py-4 sm:px-5">
+      <p className="flex items-center justify-center gap-2 text-center text-[11px] font-bold uppercase tracking-[0.12em] text-[#12243d]/60"><CreditCard className="h-4 w-4 text-[#1b5fc8]" />Realizar pagamento com cartão, sem sair do site</p>
+      <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5">
+        <label className="col-span-2 flex flex-col gap-1 text-xs font-semibold text-[#12243d]/70 sm:col-span-1">Nome impresso no cartão
+          <input className={ccInput} autoComplete="cc-name" value={name} onChange={(e) => setName(e.target.value.toUpperCase().slice(0, 60))} /></label>
+        <label className="col-span-2 flex flex-col gap-1 text-xs font-semibold text-[#12243d]/70 sm:col-span-1">CPF cartão
+          <input className={ccInput} inputMode="numeric" value={doc} onChange={(e) => setDoc(maskCpf(e.target.value))} /></label>
+        <label className="col-span-2 flex flex-col gap-1 text-xs font-semibold text-[#12243d]/70 sm:col-span-1">Parcelas
+          <select className={`${ccInput} cursor-pointer`} value={inst} onChange={(e) => setInst(Number(e.target.value))}>
+            {opts.map((n) => <option key={n} value={n}>{n} x {brl(each(n))}</option>)}
+          </select></label>
+        <label className="col-span-2 flex flex-col gap-1 text-xs font-semibold text-[#12243d]/70 sm:col-span-1">Número do cartão
+          <input className={ccInput} inputMode="numeric" autoComplete="cc-number" placeholder="0000 0000 0000 0000" value={num} onChange={(e) => setNum(numFmt(e.target.value))} /></label>
+        <div className="col-span-2 grid grid-cols-3 gap-3">
+          <label className="flex flex-col gap-1 text-xs font-semibold text-[#12243d]/70">Mês
+            <input className={`${ccInput} text-center`} inputMode="numeric" autoComplete="cc-exp-month" placeholder="MM" value={mm} onChange={(e) => setMm(e.target.value.replace(/\D/g, '').slice(0, 2))} /></label>
+          <label className="flex flex-col gap-1 text-xs font-semibold text-[#12243d]/70">Ano
+            <input className={`${ccInput} text-center`} inputMode="numeric" autoComplete="cc-exp-year" placeholder="AA" value={yy} onChange={(e) => setYy(e.target.value.replace(/\D/g, '').slice(0, 4))} /></label>
+          <label className="flex flex-col gap-1 text-xs font-semibold text-[#12243d]/70">CVV
+            <input className={`${ccInput} text-center`} inputMode="numeric" autoComplete="cc-csc" placeholder="000" value={cvv} onChange={(e) => setCvv(e.target.value.replace(/\D/g, '').slice(0, 4))} /></label>
+        </div>
+      </div>
+      {err && <p role="alert" className="mt-3 rounded-[1rem] bg-[#ef5b35]/10 px-4 py-2.5 text-center text-sm font-semibold text-[#b53a1d]">{err}</p>}
+      {pending && <p className="mt-3 rounded-[1rem] bg-[#f6c60e]/15 px-4 py-2.5 text-center text-sm font-semibold text-[#0a2350]">Pagamento em análise pelo processador. A confirmação aparece aqui sozinha.</p>}
+      <button type="submit" disabled={busy || pending} className="mt-3.5 flex w-full items-center justify-center gap-2 rounded-full bg-[#f6c60e] px-4 py-3.5 font-display text-sm font-bold text-[#0a2350] transition-colors hover:bg-[#ffdf6b] disabled:opacity-60">
+        {busy ? <><Loader2 className="h-4 w-4 animate-spin" />Processando…</> : <><Lock className="h-4 w-4" />A pagar {brl(amount)}</>}
+      </button>
+      <p className="mt-2.5 text-center text-[11px] leading-relaxed text-[#12243d]/55">Os dados do cartão são enviados com segurança ao processador de pagamento (Asaas) e não ficam guardados no site do parque.</p>
+    </form>
+  );
+}
+
+function NextSteps({ paid }: { paid: boolean }) {
+  const steps: Array<[string, boolean]> = [['Contrato e termos aceitos, com data e hora registradas.', true], ['Pagamento confirmado.', paid], ['Liberação do acesso e boas-vindas por e-mail.', paid]];
+  return (
+    <div className="border-t border-[#d3e2f0] pt-4">
+      <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#1b5fc8]">Próximos passos</p>
+      <ol className="mt-2.5 flex flex-col gap-2 text-sm text-[#12243d]/75">
+        {steps.map(([t, ok], i) => (
+          <li key={t} className="flex items-center gap-2.5">
+            {ok ? <CircleCheck className="h-5 w-5 shrink-0 text-[#43a83c]" /> : <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-[#d3e2f0] text-[10px] font-bold text-[#12243d]/55">{i + 1}</span>}
+            <span className={ok ? 'text-[#0a2350]' : ''}>{t}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function AllSetModal({ onClose }: { onClose: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-[#0a2350]/45 p-4" role="dialog" aria-modal="true" aria-labelledby="tudo-certo">
+      <div className="w-full max-w-md rounded-[1.5rem] bg-white px-6 py-7 text-center shadow-2xl">
+        <span className="mx-auto grid h-20 w-20 place-items-center rounded-full border-4 border-[#43a83c]/25"><Check className="h-10 w-10 text-[#43a83c]" strokeWidth={2.5} /></span>
+        <h2 id="tudo-certo" className="mt-4 font-display text-2xl font-bold text-[#0a2350]">Tudo certo!</h2>
+        <p className="mt-3 text-sm leading-relaxed text-[#12243d]/80">Enviamos os <b>dados de acesso ao Portal do Associado</b> para o <b>e-mail cadastrado</b>.</p>
+        <p className="mt-3 text-sm leading-relaxed text-[#12243d]/80"><b>Importante:</b> caso não encontre o e-mail na caixa de entrada, verifique também as pastas de <b>Spam</b> ou <b>Lixo Eletrônico</b>.</p>
+        <button type="button" autoFocus onClick={onClose} className="mt-5 rounded-lg bg-[#1b5fc8] px-6 py-2.5 text-sm font-bold text-white">OK</button>
+      </div>
+    </div>
   );
 }
 

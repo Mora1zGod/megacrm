@@ -55,7 +55,7 @@ export function CheckoutTab({ cms, canManage, onPreview }: { cms: Cms; canManage
           <ul className="divide-y divide-[var(--color-border-soft)] text-sm">
             <li className="flex items-center gap-3 py-2.5"><span className="flex-1 font-medium">Vendas online (chave geral)</span><Toggle label="Vendas online" on={s.sales_enabled} disabled={ro} onChange={(v) => void patch({ sales_enabled: v }, v ? 'Vendas ligadas.' : 'Vendas pausadas.')} /></li>
             <li className="flex items-center gap-3 py-2.5"><QrCode className="h-4 w-4 text-[var(--color-text-secondary)]" /><span className="flex-1 font-medium">PIX à vista (ASAAS)</span><Toggle label="Pix" on={s.pix_enabled} disabled={ro} onChange={(v) => void patch({ pix_enabled: v }, v ? 'Pix ligado.' : 'Pix desligado.')} /></li>
-            <li className="flex items-center gap-3 py-2.5"><CreditCard className="h-4 w-4 text-[var(--color-text-secondary)]" /><span className="flex-1 font-medium">Cartão de crédito (Getnet)</span><Toggle label="Cartão" on={s.card_enabled} disabled={ro} onChange={(v) => void patch({ card_enabled: v }, v ? 'Cartão ligado.' : 'Cartão desligado.')} /></li>
+            <li className="flex items-center gap-3 py-2.5"><CreditCard className="h-4 w-4 text-[var(--color-text-secondary)]" /><span className="flex-1 font-medium">Cartão de crédito ({s.card_provider === 'getnet' ? 'Getnet' : 'ASAAS, no site'})</span><Toggle label="Cartão" on={s.card_enabled} disabled={ro} onChange={(v) => void patch({ card_enabled: v }, v ? 'Cartão ligado.' : 'Cartão desligado.')} /></li>
             <li className="flex items-center gap-3 py-2.5"><ReceiptText className="h-4 w-4 text-[var(--color-text-secondary)]" /><span className="flex-1 font-medium">Carnê: entrada no Pix/cartão + boletos (ASAAS)</span><Toggle label="Carnê" on={!!s.carne_enabled} disabled={ro} onChange={(v) => void patch({ carne_enabled: v }, v ? 'Carnê ligado.' : 'Carnê desligado.')} /></li>
           </ul>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -63,7 +63,13 @@ export function CheckoutTab({ cms, canManage, onPreview }: { cms: Cms; canManage
               <input type="number" className={fieldCls} disabled={ro} min={0} max={30} step={0.5} defaultValue={s.pix_discount_pct}
                 onBlur={(e) => { const v = Math.min(30, Math.max(0, Number(e.target.value) || 0)); if (v !== Number(s.pix_discount_pct)) void patch({ pix_discount_pct: v }, 'Desconto do Pix salvo.'); }} />
             </F>
-            <F label="Cartão: texto “em até”" help="Só o que o site mostra; as parcelas de verdade são as da Getnet.">
+            <F label="Cartão: quem processa" help="ASAAS = formulário no próprio site com parcelas (como o site antigo). Getnet = formulário da Getnet.">
+              <select className={fieldCls} disabled={ro} value={s.card_provider ?? 'asaas'} onChange={(e) => void patch({ card_provider: e.target.value as 'asaas' | 'getnet' }, 'Processador do cartão salvo.')}>
+                <option value="asaas">ASAAS — no site, parcelado</option>
+                <option value="getnet">Getnet — formulário da Getnet</option>
+              </select>
+            </F>
+            <F label="Cartão: parcelas" help={s.card_provider === 'getnet' ? 'Só o que o site mostra; as parcelas de verdade são as da Getnet.' : 'O cliente escolhe de 1x até este número (sem juros para ele; a taxa do ASAAS é do parque).'}>
               <select className={fieldCls} disabled={ro} value={s.card_max_installments} onChange={(e) => void patch({ card_max_installments: Number(e.target.value) }, 'Parcelamento exibido salvo.')}>
                 {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n === 1 ? 'À vista' : `Em até ${n}x sem juros`}</option>)}
               </select>

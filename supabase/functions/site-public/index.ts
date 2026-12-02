@@ -8,6 +8,8 @@
 //   { action: 'checkout',  site, plan_id, price_id, method: 'pix'|'card', holder, dependents?, accept_terms: true }
 //                                                                   → pedido + Pix no ASAAS (ou intent de cartão na Getnet) → { code, pay_url? }
 //   { action: 'card_pay',  site, code, cpf }                        → link da tela de cartão da Getnet (reaproveita até 50 min; depois gera outro)
+//   { action: 'card_charge', site, code, cpf, card, installments }  → cartão pelo ASAAS NO PRÓPRIO SITE (igual ao site antigo do Pocket):
+//        os dados do cartão passam só em memória por esta função a caminho do ASAAS — nunca são gravados nem vão para log.
 //   { action: 'status',    site, code, cpf }                        → situação do pedido (+ Pix enquanto aguarda)
 //   { action: 'my_orders', site, cpf, email }                       → "Minhas compras" (CPF + e-mail do pedido)
 //
@@ -24,6 +26,7 @@ import { jsonResponse, preflight } from '../_shared/cors.ts';
 import { AsaasError, asaasFetch, centsToAsaas, loadAsaas } from '../_shared/asaas.ts';
 import { getCredential } from '../_shared/credentials.ts';
 import { GetnetError, getnetFetch, loadGetnet } from '../_shared/getnet.ts';
+import { welcomeAfterSitePaid } from '../_shared/soc-welcome.ts';
 
 const SLUG_RE = /^[a-z0-9-]{2,40}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -36,6 +39,8 @@ const MAX_PER_IP = 5;
 const MAX_PER_CPF_DAY = 3;
 const MAX_PER_SITE_HOUR = 300;
 const MAX_DEPENDENTS = 30;
+const MAX_CARD_TRIES = 6;          // tentativas de cartão por pedido (cartão recusado conta)
+const MAX_CARD_INSTALLMENTS = 12;  // ASAAS: até 21x Visa/Master, 12x as outras bandeiras — o site oferece no máx. 12
 const SOCIOS_BUCKET = 'whatsapp-hub-socios';
 
 type Db = ReturnType<typeof getAdminClient>;
@@ -84,6 +89,17 @@ function parseDate(v: unknown): string | null {
   return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
+// Número de cartão: dígito verificador (Luhn) — evita mandar número digitado errado ao ASAAS.
+function luhn(n: string): boolean {
+  let sum = 0;
+  for (let i = 0; i < n.length; i++) {
+    let d = n.charCodeAt(n.length - 1 - i) - 48;
+    if (i % 2 === 1) { d *= 2; if (d > 9) d -= 9; }
+    sum += d;
+  }
+  return n.length >= 13 && sum % 10 === 0;
+}
+
 function clientIp(req: Request): string | null {
   const xff = req.headers.get('x-forwarded-for');
   if (xff) return xff.split(',')[0].trim().slice(0, 64) || null;
@@ -116,7 +132,7 @@ function tooManyLookups(ip: string | null): boolean {
 async function loadSite(db: Db, slug: string) {
   const { data } = await db
     .from('site_settings')
-    .select('org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, social, pix_enabled, card_enabled, card_max_installments, pix_discount_pct, company_doc, sales_enabled, featured_plan_id, ga4_id, meta_pixel_id, carne_enabled, carne_entry_pct, carne_installments, portal_enabled')
+    .select('org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, social, pix_enabled, card_enabled, card_provider, card_max_installments, pix_discount_pct, company_doc, sales_enabled, featured_plan_id, ga4_id, meta_pixel_id, carne_enabled, carne_entry_pct, carne_installments, portal_enabled')
     .eq('public_slug', slug)
     .maybeSingle();
   const s = data as (Record<string, unknown> & { org_id: string; enabled: boolean; pix_enabled: boolean; card_enabled: boolean;
@@ -158,14 +174,18 @@ function orderView(o: Record<string, unknown>, withPix: boolean) {
     payment_method: o.payment_method ?? 'pix',
     list_cents: o.list_cents ?? null,
     lote: o.lote ?? null,
+    // nº do associado (passaporte) só depois de pago
+    member_number: o.status === 'pago' ? ((o.member as { titulo?: string | null } | null)?.titulo ?? null) : null,
     card_error: o.payment_method === 'card' && o.status === 'aguardando_pagamento' && typeof o.error_message === 'string' ? o.error_message : null,
+    card_provider: o.payment_method === 'card' ? (o.card_provider === 'asaas' ? 'asaas' : 'getnet') : null,
+    card_installments: o.card_installments ?? null,
     // carnê: a cobrança de agora é a ENTRADA; o resto vira parcelas no boleto (Portal do Associado) quando a entrada é paga
     carne: o.carne_installments ? carneSplit(Number(o.list_cents), Number(o.carne_entry_pct), Number(o.carne_installments)) : null,
     ...(withPix && o.status === 'aguardando_pagamento' ? { pix_payload: o.pix_payload, pix_image: o.pix_image, invoice_url: o.invoice_url } : {}),
   };
 }
 
-const ORDER_COLS = 'id, code, status, plan_name, people, amount_cents, list_cents, lote, holder_name, holder_cpf, holder_email, created_at, due_date, paid_at, pix_payload, pix_image, invoice_url, asaas_payment_id, org_id, payment_method, error_message, getnet_intents, getnet_redirect_url, getnet_intent_at, carne_installments, carne_entry_pct';
+const ORDER_COLS = 'id, code, status, plan_name, people, amount_cents, list_cents, lote, holder_name, holder_cpf, holder_email, created_at, due_date, paid_at, pix_payload, pix_image, invoice_url, asaas_payment_id, org_id, payment_method, error_message, getnet_intents, getnet_redirect_url, getnet_intent_at, carne_installments, carne_entry_pct, card_provider, card_installments, member:soc_members(titulo)';
 
 // Carnê: mesma conta do banco (site_carne_split) — entrada arredondada; parcelas iguais, a última leva a diferença dos centavos.
 function carneSplit(total: number, pct: number, n: number) {
@@ -295,7 +315,9 @@ Deno.serve(async (req) => {
       const s = site.settings;
       const sales = s.sales_enabled !== false;
       const pix = sales && !!s.pix_enabled && asaasReady;
-      const card = sales && !!s.card_enabled && getnetReady;
+      const cardAsaas = s.card_provider !== 'getnet';
+      const card = sales && !!s.card_enabled && (cardAsaas ? asaasReady : getnetReady);
+      const cardMax = cardAsaas ? Math.max(1, Math.min(MAX_CARD_INSTALLMENTS, Number(s.card_max_installments) || 1)) : Number(s.card_max_installments) || 1;
       // carnê: entrada no Pix ou no cartão + parcelas no boleto (ASAAS); parcelas ficam no Portal do Associado
       const carne = sales && !!s.carne_enabled && asaasReady && (pix || card);
       // conteúdo PUBLICADO (rascunho só aparece na prévia, lido pela equipe logada)
@@ -313,7 +335,7 @@ Deno.serve(async (req) => {
         content_version: cmsRow?.published_version ?? null,
         sales_open: sales,
         can_buy: pix || card,
-        payments: { pix, card, card_max_installments: Number(s.card_max_installments) || 1, pix_discount_pct: pix ? Number(s.pix_discount_pct) || 0 : 0,
+        payments: { pix, card, card_provider: cardAsaas ? 'asaas' : 'getnet', card_max_installments: cardMax, pix_discount_pct: pix ? Number(s.pix_discount_pct) || 0 : 0,
           carne: carne ? { entry_pct: Number(s.carne_entry_pct), installments: Number(s.carne_installments) } : null },
         portal: !!s.portal_enabled,
         plans: plans.map((p) => ({ ...p, prices: currentPrices(p), contract: contracts[p.id] ?? null, contract_template: templates[p.id] ?? null })),
@@ -456,6 +478,11 @@ Deno.serve(async (req) => {
       }
       if (!order) return fail('Não foi possível registrar o pedido. Tente de novo.', 500);
 
+      if (method === 'card' && site.settings.card_provider !== 'getnet') {
+        // cartão no próprio site (ASAAS): o pedido fica aguardando; o cliente digita o cartão na página do pedido (card_charge)
+        await db.from('site_orders').update({ card_provider: 'asaas' }).eq('id', order.id);
+        return jsonResponse({ ok: true, code: order.code });
+      }
       if (method === 'card') {
         try {
           const { data: full } = await db.from('site_orders').select('*').eq('id', order.id).single();
@@ -534,7 +561,7 @@ Deno.serve(async (req) => {
       let o = data as Record<string, unknown> | null;
       if (!o || o.holder_cpf !== cpf) return fail('Pedido não encontrado.', 404);
       o = await expireIfLate(db, o);
-      if (o.payment_method !== 'card' || o.status !== 'aguardando_pagamento') return fail('Este pedido não está aguardando pagamento com cartão.', 409);
+      if (o.payment_method !== 'card' || o.status !== 'aguardando_pagamento' || o.card_provider === 'asaas') return fail('Este pedido não está aguardando pagamento com cartão.', 409);
       if (!site.settings.card_enabled) return fail('O cartão pelo site está pausado no momento. Fale com a gente pelo WhatsApp.');
       const at = o.getnet_intent_at ? Date.parse(String(o.getnet_intent_at)) : 0;
       if (o.getnet_redirect_url && !o.error_message && Date.now() - at < 50 * 60_000) return jsonResponse({ ok: true, pay_url: o.getnet_redirect_url });
@@ -544,6 +571,106 @@ Deno.serve(async (req) => {
       } catch (e) {
         console.error(JSON.stringify({ event: 'site_card_pay_error', order: code, message: e instanceof Error ? e.message : String(e) }));
         return fail('Não conseguimos abrir o pagamento com cartão agora. Tente de novo em alguns minutos ou fale com a gente pelo WhatsApp.', 502);
+      }
+    }
+
+    // ------------------------------------------------------------------ card_charge (ASAAS, no site)
+    if (action === 'card_charge') {
+      const code = String(body.code ?? '').trim().toUpperCase();
+      const cpf = digits(body.cpf);
+      if (!CODE_RE.test(code) || cpf.length !== 11) return fail('Pedido não encontrado.', 404);
+      const ip = clientIp(req);
+      if (tooManyLookups(ip)) return fail('Muitas tentativas seguidas. Espere alguns minutos.', 429);
+      const { data } = await db.from('site_orders').select('*').eq('org_id', orgId).eq('code', code).maybeSingle();
+      let o = data as Record<string, unknown> | null;
+      if (!o || o.holder_cpf !== cpf) return fail('Pedido não encontrado.', 404);
+      o = await expireIfLate(db, o);
+      if (o.status === 'pago') return jsonResponse({ ok: true, paid: true });
+      if (o.payment_method !== 'card' || o.card_provider !== 'asaas' || o.status !== 'aguardando_pagamento') return fail('Este pedido não está aguardando pagamento com cartão.', 409);
+      if (!site.settings.card_enabled || site.settings.card_provider === 'getnet') return fail('O cartão pelo site está pausado no momento. Pague com Pix ou fale com a gente pelo WhatsApp.');
+      const tries = Number(o.card_attempts ?? 0);
+      if (tries >= MAX_CARD_TRIES) return fail('Muitas tentativas de cartão neste pedido. Faça um pedido novo, pague com Pix ou fale com a gente pelo WhatsApp.', 429);
+
+      // dados do cartão: só validados aqui e repassados ao ASAAS (nada é gravado; nada vai para log)
+      const c = (body.card ?? {}) as Record<string, unknown>;
+      const holder = (clean(c.holder_name, 60) ?? '').toUpperCase();
+      const holderCpf = digits(c.holder_cpf);
+      const number = digits(c.number);
+      const month = digits(c.exp_month).padStart(2, '0');
+      let year = digits(c.exp_year);
+      const ccv = digits(c.ccv);
+      if (year.length === 2) year = `20${year}`;
+      if (holder.length < 3 || !holder.includes(' ')) return fail('Informe o nome como está impresso no cartão.');
+      if (!cpfValid(holderCpf)) return fail('CPF do dono do cartão inválido.');
+      if (number.length < 13 || number.length > 19 || !luhn(number)) return fail('Número do cartão inválido. Confira os números.');
+      const mm = Number(month), yy = Number(year);
+      const nowYm = Number(dayInAcre().slice(0, 4)) * 12 + Number(dayInAcre().slice(5, 7));
+      if (!(mm >= 1 && mm <= 12) || year.length !== 4 || yy * 12 + mm < nowYm || yy > 2100) return fail('Validade do cartão inválida (mês e ano).');
+      if (!/^\d{3,4}$/.test(ccv)) return fail('CVV inválido (3 ou 4 números no verso do cartão).');
+      const maxInst = Math.max(1, Math.min(MAX_CARD_INSTALLMENTS, Number(site.settings.card_max_installments) || 1));
+      const n = Math.trunc(Number(body.installments ?? 1));
+      if (!(n >= 1 && n <= maxInst)) return fail(`Escolha de 1 a ${maxInst} parcelas.`);
+      if (!ip) return fail('Não conseguimos confirmar sua conexão. Atualize a página e tente de novo.');
+
+      // conta a tentativa ANTES de falar com o ASAAS (dois cliques ao mesmo tempo → só um passa)
+      const { data: lock } = await db.from('site_orders').update({ card_attempts: tries + 1 })
+        .eq('id', o.id as string).eq('status', 'aguardando_pagamento').eq('card_attempts', tries).select('id').maybeSingle();
+      if (!lock) return fail('Já tem um pagamento em andamento neste pedido. Aguarde alguns segundos e atualize a página.', 409);
+
+      const amount = Number(o.amount_cents);
+      try {
+        const ctx = await loadAsaas(orgId);
+        let customerId = typeof o.asaas_customer_id === 'string' ? o.asaas_customer_id : '';
+        if (!customerId) {
+          const found = await asaasFetch(ctx, `/customers?cpfCnpj=${cpf}&limit=1`);
+          const list = Array.isArray(found.data) ? (found.data as Array<{ id?: string }>) : [];
+          customerId = list[0]?.id ? String(list[0].id) : '';
+        }
+        if (!customerId) {
+          const created = await asaasFetch(ctx, '/customers', { method: 'POST',
+            body: JSON.stringify({ name: o.holder_name, cpfCnpj: cpf, email: o.holder_email, mobilePhone: o.holder_phone, notificationDisabled: true }) });
+          customerId = String(created.id ?? '');
+        }
+        if (!customerId) throw new AsaasError('O ASAAS não devolveu o cadastro do cliente.');
+        const pay = await asaasFetch(ctx, '/payments', {
+          method: 'POST',
+          signal: AbortSignal.timeout(65_000),   // a doc do ASAAS pede no mínimo 60 s para cartão
+          body: JSON.stringify({
+            customer: customerId,
+            billingType: 'CREDIT_CARD',
+            dueDate: dayInAcre(),
+            // 1x = só value; parcelado = installmentCount + totalValue (o ASAAS divide; diferença na última)
+            ...(n > 1 ? { installmentCount: n, totalValue: centsToAsaas(amount) } : { value: centsToAsaas(amount) }),
+            description: `${o.plan_name} — ${o.people} pessoa(s) — ${o.carne_installments ? 'entrada do carnê — ' : ''}pedido ${code}`.slice(0, 500),
+            externalReference: `site:${o.id}`,
+            creditCard: { holderName: holder, number, expiryMonth: month, expiryYear: year, ccv },
+            creditCardHolderInfo: {
+              name: holder, email: o.holder_email, cpfCnpj: holderCpf, postalCode: o.holder_cep,
+              addressNumber: o.holder_number || 'S/N', ...(o.holder_complement ? { addressComplement: o.holder_complement } : {}),
+              phone: o.holder_phone, mobilePhone: o.holder_phone,
+            },
+            remoteIp: ip,
+          }),
+        });
+        const st = String(pay.status ?? '');
+        await db.from('site_orders').update({ asaas_customer_id: customerId, asaas_payment_id: String(pay.id ?? ''), card_installments: n,
+          error_message: null, invoice_url: (pay.invoiceUrl as string) ?? null }).eq('id', o.id as string);
+        if (st === 'CONFIRMED' || st === 'RECEIVED') {
+          const { error } = await db.rpc('site_order_paid', { p_order: o.id, p_paid_date: dayInAcre(), p_value_cents: amount, p_event: `asaas:cartao:${st}` });
+          if (error) throw error;
+          await welcomeAfterSitePaid(db, o.id as string);
+          return jsonResponse({ ok: true, paid: true });
+        }
+        // análise de risco do ASAAS etc.: a confirmação chega pelo aviso (fin-asaas-webhook)
+        return jsonResponse({ ok: true, paid: false, pending: true });
+      } catch (e) {
+        const raw = e instanceof Error ? e.message : 'Falha no ASAAS.';
+        const timeout = e instanceof DOMException && e.name === 'TimeoutError';
+        const msg = timeout ? 'O processador demorou para responder. Não tente de novo agora: aguarde alguns minutos e atualize a página (se o pagamento passou, ele aparece aqui).'
+          : e instanceof AsaasError ? raw.replace(/^O ASAAS recusou: /, 'Cartão não aprovado: ') : 'Não conseguimos processar o cartão agora. Tente de novo em alguns minutos ou pague com Pix.';
+        await db.from('site_orders').update({ error_message: msg.slice(0, 500) }).eq('id', o.id as string).eq('status', 'aguardando_pagamento');
+        console.error(JSON.stringify({ event: 'site_card_charge_error', order: code, timeout, message: raw.slice(0, 300) }));
+        return fail(msg, timeout ? 504 : 402);
       }
     }
 

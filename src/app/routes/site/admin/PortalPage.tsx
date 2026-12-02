@@ -77,7 +77,7 @@ function Agenda({ canManage }: { canManage: boolean }) {
   const active = (rows ?? []).filter((v) => v.status !== 'cancelada');
   return (
     <Panel icon={<CalendarDays className="h-5 w-5" />} title="Visitas agendadas" subtitle="O associado agenda pelo portal. Marque quem chegou."
-      actions={<input type="date" className={`${fieldCls} w-auto`} value={day} onChange={(e) => setDay(e.target.value)} aria-label="Dia" />}>
+      actions={<input type="date" className={`${fieldCls} !w-40 shrink-0`} value={day} onChange={(e) => setDay(e.target.value)} aria-label="Dia" />}>
       {err && <p className="mb-3 rounded-lg bg-[rgba(239,68,68,0.08)] px-3 py-2 text-sm text-[var(--color-error)]">{err}</p>}
       <p className="mb-3 text-sm text-[var(--color-text-secondary)]">{fmtD(day)}: <b>{active.length}</b> agendamento(s) · <b>{active.reduce((a, v) => a + v.people_count, 0)}</b> pessoa(s)</p>
       {!rows ? <Loader2 className="h-5 w-5 animate-spin" /> : rows.length === 0 ? <p className="text-sm text-[var(--color-text-muted)]">Nenhuma visita neste dia.</p> : (

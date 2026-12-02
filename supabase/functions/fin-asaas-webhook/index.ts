@@ -20,6 +20,7 @@ import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse } from '../_shared/cors.ts';
 import { getCredential } from '../_shared/credentials.ts';
 import { asaasToCents } from '../_shared/asaas.ts';
+import { welcomeAfterSitePaid } from '../_shared/soc-welcome.ts';
 
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 
@@ -96,14 +97,17 @@ Deno.serve(async (req) => {
 // Pedido do site (Parque → Site). Pago = sócio criado por site_order_paid; o resto só marca o pedido.
 async function handleSiteOrder(db: ReturnType<typeof getAdminClient>, org: string, orderId: string, event: string, pay: Record<string, unknown>) {
   if (!UUID_RE.test(orderId)) return jsonResponse({ ok: true, ignored: 'pedido inválido' });
-  const { data } = await db.from('site_orders').select('id, org_id, status').eq('id', orderId).maybeSingle();
-  const o = data as { id: string; org_id: string; status: string } | null;
+  const { data } = await db.from('site_orders').select('id, org_id, status, amount_cents').eq('id', orderId).maybeSingle();
+  const o = data as { id: string; org_id: string; status: string; amount_cents: number } | null;
   if (!o || o.org_id !== org) return jsonResponse({ ok: true, ignored: 'pedido desconhecido' });
   try {
     if (event === 'PAYMENT_RECEIVED' || event === 'PAYMENT_CONFIRMED' || event === 'PAYMENT_RECEIVED_IN_CASH') {
       const paidDate = String(pay.clientPaymentDate ?? pay.paymentDate ?? pay.confirmedDate ?? '').slice(0, 10) || null;
-      const { error } = await db.rpc('site_order_paid', { p_order: o.id, p_paid_date: paidDate, p_value_cents: asaasToCents(pay.value), p_event: event });
+      // cartão parcelado: cada parcela chega como uma cobrança; o cartão aprova o total de uma vez → vale o valor do pedido
+      const value = pay.billingType === 'CREDIT_CARD' ? Number(o.amount_cents) : asaasToCents(pay.value);
+      const { error } = await db.rpc('site_order_paid', { p_order: o.id, p_paid_date: paidDate, p_value_cents: value, p_event: event });
       if (error) throw error;
+      await welcomeAfterSitePaid(db, o.id);
     } else if (event === 'PAYMENT_REFUNDED' || event === 'PAYMENT_CHARGEBACK_REQUESTED') {
       await db.from('site_orders').update({ last_event: event, error_message: 'Pagamento estornado/contestado no ASAAS — confira o sócio.' }).eq('id', o.id);
     } else if (event === 'PAYMENT_DELETED' || event === 'PAYMENT_OVERDUE') {

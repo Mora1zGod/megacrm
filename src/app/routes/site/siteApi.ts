@@ -24,7 +24,7 @@ export interface SiteData {
   content_version?: number | null;
   sales_open?: boolean;
   can_buy: boolean;
-  payments?: { pix: boolean; card: boolean; card_max_installments: number; pix_discount_pct: number; carne?: { entry_pct: number; installments: number } | null };
+  payments?: { pix: boolean; card: boolean; card_provider?: 'asaas' | 'getnet'; card_max_installments: number; pix_discount_pct: number; carne?: { entry_pct: number; installments: number } | null };
   portal?: boolean;
   plans: SitePlan[];
 }
@@ -32,7 +32,7 @@ export interface SiteOrder {
   code: string; status: 'aguardando_pagamento' | 'pago' | 'cancelado' | 'expirado' | 'falhou'; plan_name: string; people: number;
   amount_cents: number; holder_name: string; created_at: string; due_date: string | null; paid_at: string | null;
   pix_payload?: string | null; pix_image?: string | null; invoice_url?: string | null;
-  payment_method?: 'pix' | 'card'; list_cents?: number | null; carne?: CarneSplit | null; card_error?: string | null; lote?: number | null;
+  payment_method?: 'pix' | 'card'; list_cents?: number | null; carne?: CarneSplit | null; card_error?: string | null; lote?: number | null; member_number?: string | null; card_provider?: 'asaas' | 'getnet' | null; card_installments?: number | null;
 }
 
 // Valor no Pix com desconto (mesma conta do servidor: arredonda para o centavo).

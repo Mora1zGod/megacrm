@@ -12,6 +12,7 @@ import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse } from '../_shared/cors.ts';
 import { getCredential } from '../_shared/credentials.ts';
 import { getnetFetch, intentPaid, loadGetnet, safeEqual } from '../_shared/getnet.ts';
+import { welcomeAfterSitePaid } from '../_shared/soc-welcome.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -94,6 +95,7 @@ Deno.serve(async (req) => {
       }).eq('id', o.id);
       const { error } = await db.rpc('site_order_paid', { p_order: o.id, p_paid_date: dayInAcre(), p_value_cents: Number(o.amount_cents), p_event: 'getnet:Authorized' });
       if (error) throw error;
+      await welcomeAfterSitePaid(db, o.id);
       return jsonResponse({ ok: true, paid: true });
     }
 

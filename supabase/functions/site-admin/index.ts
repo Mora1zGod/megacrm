@@ -13,6 +13,7 @@ import { asaasFetch, asaasToCents, loadAsaas } from '../_shared/asaas.ts';
 import { getnetFetch, intentPaid, loadGetnet } from '../_shared/getnet.ts';
 import { loadOrgZernioContext } from '../_shared/channels.ts';
 import { createTemplate, listTemplates } from '../_shared/zernio.ts';
+import { sendMemberWelcome, welcomeAfterSitePaid } from '../_shared/soc-welcome.ts';
 
 type OrgCaller = Caller & { orgId: string };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -65,30 +66,50 @@ Deno.serve(async (req) => {
       const found = list?.find((t) => t.name === name) ?? null;
       if (action === 'otp_template_status') return jsonResponse({ ok: true, name, status: found?.status ?? (list ? 'nao_criado' : 'desconhecido') });
       if (found) return jsonResponse({ ok: true, name, status: found.status, already: true });
-      const r = await createTemplate({
-        apiKey: zctx.apiKey, accountId: zctx.accountId, name, category: 'AUTHENTICATION', language: 'pt_BR',
-        // Formato da Meta para autenticação: texto fixo da Meta + aviso de segurança + validade + botão "Copiar código".
-        components: [
-          { type: 'BODY', add_security_recommendation: true },
-          { type: 'FOOTER', code_expiration_minutes: 10 },
-          { type: 'BUTTONS', buttons: [{ type: 'OTP', otp_type: 'COPY_CODE', text: 'Copiar código' }] },
-        ],
-      });
+      let r: { id: string | null; status: string | null };
+      try {
+        r = await createTemplate({
+          apiKey: zctx.apiKey, accountId: zctx.accountId, name, category: 'AUTHENTICATION', language: 'pt_BR',
+          // Formato da doc do Zernio (create-whatsapp-template): texto fixo da Meta + aviso de segurança + validade +
+          // botão OTP "copiar código" SEM texto (a Meta põe o rótulo no idioma do modelo; texto próprio é recusado).
+          components: [
+            { type: 'body', add_security_recommendation: true },
+            { type: 'footer', code_expiration_minutes: 10 },
+            { type: 'buttons', buttons: [{ type: 'otp', otp_type: 'copy_code' }] },
+          ],
+        });
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        console.error(JSON.stringify({ event: 'otp_template_create_failed', message: msg.slice(0, 500) }));
+        return fail(`A Meta/Zernio recusou o modelo: ${msg.slice(0, 300)}`, 502);
+      }
       await db.from('site_audit').insert({ org_id: org, actor: caller.userId, action: 'modelo_codigo_enviado', detail: { name, status: r.status } }).then(() => null, () => null);
       return jsonResponse({ ok: true, name, status: r.status ?? 'PENDING' });
+    }
+
+    // Sócios → Ações → "Reenviar boas-vindas": e-mail com o nº e o caminho do portal (para o e-mail que está no cadastro agora).
+    if (action === 'member_welcome') {
+      if (!(await callerCan(caller, 'socios.manage'))) throw new AuthError('Seu perfil não permite isso.', 403);
+      const ids = (Array.isArray(body.member_ids) ? body.member_ids : []).map(String).filter((x: string) => UUID_RE.test(x)).slice(0, 50);
+      if (!ids.length) return fail('Escolha o sócio.');
+      const { data: mem } = await db.from('soc_members').select('id').eq('org_id', org).in('id', ids);
+      const results: Array<{ id: string; ok: boolean; to?: string; error?: string }> = [];
+      for (const m of (mem ?? []) as Array<{ id: string }>) results.push({ id: m.id, ...(await sendMemberWelcome(db, m.id, 'reenviado pela equipe')) });
+      await db.from('site_audit').insert({ org_id: org, actor: caller.userId, action: 'boas_vindas_reenviadas', detail: { total: results.length, ok: results.filter((r) => r.ok).length } }).then(() => null, () => null);
+      return jsonResponse({ ok: true, results });
     }
 
     if (action === 'reconcile') {
       if (!(await callerCan(caller, 'site.manage'))) throw new AuthError('Seu perfil não permite conferir pedidos.', 403);
       const id = String(body.order_id ?? '');
       if (!UUID_RE.test(id)) return fail('Pedido inválido.');
-      const { data } = await db.from('site_orders').select('id, org_id, code, status, amount_cents, payment_method, asaas_payment_id, getnet_intents').eq('id', id).maybeSingle();
-      const o = data as { id: string; org_id: string; code: string; status: string; amount_cents: number; payment_method: string; asaas_payment_id: string | null; getnet_intents: string[] } | null;
+      const { data } = await db.from('site_orders').select('id, org_id, code, status, amount_cents, payment_method, card_provider, asaas_payment_id, getnet_intents').eq('id', id).maybeSingle();
+      const o = data as { id: string; org_id: string; code: string; status: string; amount_cents: number; payment_method: string; card_provider: string | null; asaas_payment_id: string | null; getnet_intents: string[] } | null;
       if (!o || o.org_id !== org) return fail('Pedido não encontrado.', 404);
       if (o.status === 'pago') return jsonResponse({ ok: true, result: 'ja_pago', message: 'Este pedido já está pago.' });
       const audit = (detail: Record<string, unknown>) => db.from('site_audit').insert({ org_id: org, actor: caller.userId, action: 'pedido_conferido', detail: { code: o.code, ...detail } });
 
-      if (o.payment_method === 'card') {
+      if (o.payment_method === 'card' && o.card_provider !== 'asaas') {
         const ctx = await loadGetnet(org);
         if (!ctx) return fail('Getnet não configurada.');
         for (const intent of [...(o.getnet_intents ?? [])].reverse()) {
@@ -97,6 +118,7 @@ Deno.serve(async (req) => {
           if (intentPaid(j) && amt != null && amt >= Number(o.amount_cents)) {
             const { error } = await db.rpc('site_order_paid', { p_order: o.id, p_paid_date: dayInAcre(), p_value_cents: Number(o.amount_cents), p_event: 'getnet:conferido' });
             if (error) throw error;
+            await welcomeAfterSitePaid(db, o.id);
             await audit({ gateway: 'getnet', result: 'pago' });
             return jsonResponse({ ok: true, result: 'pago', message: 'A Getnet confirmou o pagamento. Pedido baixado e sócio criado.' });
           }
@@ -110,7 +132,7 @@ Deno.serve(async (req) => {
       const pay = await asaasFetch(ctx, `/payments/${o.asaas_payment_id}`);
       const st = String(pay.status ?? '');
       if (['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(st)) {
-        const value = asaasToCents(pay.value);
+        const value = pay.billingType === 'CREDIT_CARD' ? Number(o.amount_cents) : asaasToCents(pay.value);   // cartão parcelado: 1ª parcela, total já aprovado
         if (value < Number(o.amount_cents)) {
           await audit({ gateway: 'asaas', result: 'valor_divergente', status: st });
           return jsonResponse({ ok: true, result: 'valor_divergente', message: 'O ASAAS mostra pago, mas com valor menor que o pedido. Confira no ASAAS.' });
@@ -118,6 +140,7 @@ Deno.serve(async (req) => {
         const paidDate = String(pay.clientPaymentDate ?? pay.paymentDate ?? pay.confirmedDate ?? '').slice(0, 10) || null;
         const { error } = await db.rpc('site_order_paid', { p_order: o.id, p_paid_date: paidDate, p_value_cents: value, p_event: `asaas:${st}:conferido` });
         if (error) throw error;
+        await welcomeAfterSitePaid(db, o.id);
         await audit({ gateway: 'asaas', result: 'pago', status: st });
         return jsonResponse({ ok: true, result: 'pago', message: 'O ASAAS confirmou o pagamento. Pedido baixado e sócio criado.' });
       }

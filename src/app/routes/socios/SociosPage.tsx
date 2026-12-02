@@ -3,7 +3,7 @@ import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   AlertTriangle, ArrowLeftRight, ArrowDown, ArrowUp, ArrowUpDown, Ban, BadgeCheck, CheckCircle2, CheckCheck, ChevronLeft, ChevronRight, Clock, Columns3, Download,
-  FileText, Info, Layers, Loader2, PanelRightOpen, Printer, RefreshCw, Search, SlidersHorizontal, Users, Wallet, X,
+  FileText, Info, Layers, Loader2, Mail, PanelRightOpen, Printer, RefreshCw, Search, SlidersHorizontal, Users, Wallet, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar } from '@/components/ui/Avatar';
@@ -297,6 +297,20 @@ export default function SociosPage() {
     if (fail.length) toast.error(`${fail.length} não marcado(s)`, { description: fail.slice(0, 3).join(' · ') });
     setChecked(new Map()); reload();
   }
+  // e-mail de boas-vindas (nº + caminho do portal) para o e-mail que está no cadastro agora — corrige o e-mail e reenvia
+  async function sendWelcome(list: MemberRow[]) {
+    const t = toast.loading('Enviando boas-vindas…');
+    const { data, error: e } = await getSupabase().functions.invoke('site-admin', { body: { action: 'member_welcome', member_ids: list.map((m) => m.id) } });
+    toast.dismiss(t);
+    let msg = data?.error as string | undefined;
+    if (!data?.ok && e && 'context' in e) { try { msg = (await (e as { context: Response }).context.json())?.error; } catch { /* */ } }
+    if (!data?.ok) { toast.error('Não foi possível enviar', { description: msg }); return; }
+    const res = (data.results ?? []) as Array<{ ok: boolean; to?: string; error?: string }>;
+    const ok = res.filter((r) => r.ok);
+    const bad = res.filter((r) => !r.ok);
+    if (ok.length) toast.success(ok.length === 1 ? `Boas-vindas enviadas para ${ok[0].to}` : `${ok.length} e-mail(s) de boas-vindas enviados`);
+    if (bad.length) toast.error(`${bad.length} não enviado(s)`, { description: bad.slice(0, 3).map((r) => r.error).join(' · ') });
+  }
   const barActions: BarAction[] = [
     { key: 'lancado', label: 'Marcar como lançado no Pocket', icon: <CheckCheck className="h-4 w-4" />, disabled: needMany, onClick: () => void markLaunched(targets) },
     contractAct('pendente', 'Contrato pendente (aguardando documentos)', 'aguardando_documentos', <AlertTriangle className="h-4 w-4" />),
@@ -305,6 +319,7 @@ export default function SociosPage() {
     { key: 'baixa', label: 'Baixa manual (parcelas)', icon: <Wallet className="h-4 w-4" />, disabled: needOne, onClick: () => one && navigate(`/socios/${one.id}?aba=parcelas`) },
     contractAct('transferir', 'Transferir', 'transferido', <ArrowLeftRight className="h-4 w-4" />),
     contractAct('rescindir', 'Rescindir', 'rescindido', <FileText className="h-4 w-4" />),
+    { key: 'boasvindas', label: 'Reenviar boas-vindas (e-mail)', icon: <Mail className="h-4 w-4" />, disabled: needMany, onClick: () => void sendWelcome(targets) },
     { key: 'contrato', label: 'Contrato e documentos', icon: <Printer className="h-4 w-4" />, disabled: needOne, onClick: () => one && navigate(`/socios/${one.id}?aba=documentos`) },
     ...(canExport ? [{ key: 'exportar', label: checked.size ? 'Exportar marcados' : 'Exportar lista (Excel)', icon: <Download className="h-4 w-4" />, disabled: total ? false as const : 'Nada para exportar', onClick: () => void doExport(checked.size > 0) }] : []),
   ];
