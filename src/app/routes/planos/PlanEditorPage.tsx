@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, ChevronRight, Copy, Eye, FileText, History, Info, Layers, Loader2, Lock, Plug, Plus, Receipt, RefreshCw, Rocket, Save,
+  AlertTriangle, ChevronRight, Copy, Eye, FileText, History, Info, Layers, Loader2, Lock, Pencil, Plug, Plus, Receipt, RefreshCw, Rocket, Save,
   ScrollText, ShieldCheck, Upload, Users, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -395,7 +395,10 @@ function PricesCard({ plan, prices, canPlans, onChanged }: { plan: Plan; prices:
   const [busy, setBusy] = useState(false);
   const [closing, setClosing] = useState<PlanPrice | null>(null);
   const [closeDate, setCloseDate] = useState(today);
+  const [changing, setChanging] = useState(false);
   const draft = plan.commercial_status === 'rascunho';
+  // mesmo lote/pessoas juntos, o mais novo em cima
+  const list = [...prices].sort((a, b) => (a.lote ?? 0) - (b.lote ?? 0) || (a.people ?? 0) - (b.people ?? 0) || b.valid_from.localeCompare(a.valid_from));
   const state = (p: PlanPrice) => (p.valid_from > today ? 'futuro' : p.valid_to && p.valid_to < today ? 'encerrado' : 'vigente');
   async function add() {
     const v = parseBRL(form.value);
@@ -427,13 +430,16 @@ function PricesCard({ plan, prices, canPlans, onChanged }: { plan: Plan; prices:
   }
   return (
     <Card title="Tabela de preços de aquisição (por lote, pessoas e vigência)" icon={<Receipt className="h-4 w-4" />}>
-      <Notice>Preço nunca vem das imagens de referência. Cadastre o valor aprovado pela diretoria com a data de início. Em plano publicado o preço não se altera: encerre a vigência e inclua o novo — quem já contratou guarda o preço dele.</Notice>
+      <Notice>Preço nunca vem das imagens de referência. Cadastre o valor aprovado pela diretoria com a data de início. Em plano publicado use <b>Alterar valores</b>: o preço atual fica guardado até a véspera e o novo vale a partir da data escolhida — quem já contratou guarda o preço dele.</Notice>
+      {canPlans && !draft && plan.commercial_status !== 'arquivado' && prices.some((p) => state(p) === 'vigente' && !p.valid_to) && (
+        <div className="mt-3 flex justify-end"><Button onClick={() => setChanging(true)}><Pencil className="h-4 w-4" /> Alterar valores</Button></div>
+      )}
       {prices.length === 0 ? <div className="mt-3 text-sm text-[var(--color-text-muted)]">Nenhum preço cadastrado.</div> : (
         <>
           <table className="mt-3 hidden w-full text-sm @min-[700px]/pe:table">
             <thead><tr className="text-left text-xs text-[var(--color-text-muted)]"><th className="py-2 font-medium">Lote</th><th className="py-2 font-medium">Pessoas</th><th className="py-2 text-right font-medium">Valor</th><th className="py-2 pl-3 font-medium">Vigência</th><th className="py-2 font-medium">Situação</th><th className="py-2 font-medium">Nota</th><th /></tr></thead>
             <tbody>
-              {prices.map((p) => (
+              {list.map((p) => (
                 <tr key={p.id} className="border-t border-[var(--color-border-soft)]">
                   <td className="py-2">{p.lote ? `${p.lote}º` : '—'}</td><td className="py-2">{p.people ?? '—'}</td>
                   <td className="py-2 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">{brl(p.price_cents)}</td>
@@ -448,7 +454,7 @@ function PricesCard({ plan, prices, canPlans, onChanged }: { plan: Plan; prices:
             </tbody>
           </table>
           <ul className="mt-3 flex flex-col gap-2 @min-[700px]/pe:hidden">
-            {prices.map((p) => (
+            {list.map((p) => (
               <li key={p.id} className="rounded-[var(--radius-control)] border border-[var(--color-border-soft)] p-3 text-sm">
                 <div className="flex items-center justify-between gap-2"><b className="text-[var(--color-text-primary)]">{brl(p.price_cents)}</b><Pill l={state(p) === 'vigente' ? { label: 'Vigente', tone: 'ok' } : state(p) === 'futuro' ? { label: 'Futuro', tone: 'info' } : { label: 'Encerrado', tone: 'muted' }} /></div>
                 <div className="text-xs text-[var(--color-text-secondary)]">Lote {p.lote ?? '—'} · {p.people ?? '—'} pessoa(s) · {fmtDate(p.valid_from)} → {p.valid_to ? fmtDate(p.valid_to) : 'sem fim'}</div>
@@ -469,6 +475,7 @@ function PricesCard({ plan, prices, canPlans, onChanged }: { plan: Plan; prices:
           <Field label="Nota (origem do valor, aprovação)" className="@min-[700px]/pe:col-span-6"><input className={inputCls} value={form.note} onChange={(e) => setForm((x) => ({ ...x, note: e.target.value }))} maxLength={300} /></Field>
         </div>
       )}
+      {changing && <ChangePricesDialog plan={plan} prices={prices.filter((p) => state(p) === 'vigente' && !p.valid_to)} onClose={() => setChanging(false)} onDone={() => { setChanging(false); onChanged(); }} />}
       {closing && (
         <Dialog open onClose={() => setClosing(null)} title="Encerrar vigência do preço">
           <p className="text-sm text-[var(--color-text-secondary)]">{brl(closing.price_cents)} · lote {closing.lote ?? '—'} · {closing.people ?? '—'} pessoa(s). Quem já contratou continua com este preço.</p>
@@ -477,6 +484,62 @@ function PricesCard({ plan, prices, canPlans, onChanged }: { plan: Plan; prices:
         </Dialog>
       )}
     </Card>
+  );
+}
+
+// Alterar valores de plano publicado: tudo numa transação (soc_plan_price_change) — encerra na véspera e cria o novo a partir da data.
+function ChangePricesDialog({ plan, prices, onClose, onDone }: { plan: Plan; prices: PlanPrice[]; onClose: () => void; onDone: () => void }) {
+  const today = todayAcre();
+  const fmt = (c: number) => (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(prices.map((p) => [p.id, fmt(p.price_cents)])));
+  const [from, setFrom] = useState(today);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const rows = [...prices].sort((a, b) => (a.lote ?? 0) - (b.lote ?? 0) || (a.people ?? 0) - (b.people ?? 0));
+  const parsed = rows.map((p) => ({ p, cents: parseBRL(vals[p.id] ?? '') }));
+  const changed = parsed.filter((x) => x.cents != null && x.cents !== x.p.price_cents);
+  const invalid = parsed.some((x) => x.cents == null || x.cents <= 0);
+  async function save() {
+    if (invalid) { toast.error('Confira os valores: todos precisam ser maiores que zero.'); return; }
+    if (!changed.length) { toast.error('Nenhum valor mudou.'); return; }
+    if (!from || from < today) { toast.error('A data não pode ser no passado.'); return; }
+    setBusy(true);
+    const { data, error } = await getSupabase().rpc('soc_plan_price_change', {
+      p_plan: plan.id, p_from: from, p_note: note.trim() || null,
+      p_items: changed.map((x) => ({ price_id: x.p.id, price_cents: x.cents })),
+    });
+    setBusy(false);
+    if (error) {
+      const m = /soc_plan_price_change|function .* does not exist|schema cache/i.test(error.message) ? 'A atualização do banco ainda não foi aplicada no servidor.' : dbError(error.message);
+      toast.error('Não foi possível alterar', { description: m }); return;
+    }
+    toast.success(`${data ?? changed.length} valor(es) alterado(s). O site já usa o novo a partir de ${fmtDate(from)}.`);
+    onDone();
+  }
+  return (
+    <Dialog open onClose={onClose} title={`Alterar valores · ${plan.name}`}>
+      <p className="text-sm text-[var(--color-text-secondary)]">Mude só os que precisam. O valor antigo fica valendo até a véspera da data abaixo e continua no histórico; quem já contratou mantém o preço dele.</p>
+      <table className="mt-3 w-full text-sm">
+        <thead><tr className="text-left text-xs text-[var(--color-text-muted)]"><th className="py-1.5 font-medium">Lote</th><th className="py-1.5 font-medium">Pessoas</th><th className="py-1.5 text-right font-medium">Atual</th><th className="py-1.5 pl-3 font-medium">Novo valor (R$)</th></tr></thead>
+        <tbody>
+          {parsed.map(({ p, cents }) => (
+            <tr key={p.id} className="border-t border-[var(--color-border-soft)]">
+              <td className="py-1.5">{p.lote ? `${p.lote}º` : '—'}</td><td className="py-1.5">{p.people ?? '—'}</td>
+              <td className="py-1.5 text-right tabular-nums text-[var(--color-text-secondary)]">{brl(p.price_cents)}</td>
+              <td className="py-1.5 pl-3"><input aria-label={`Novo valor para ${p.people ?? '—'} pessoa(s)`} className={`${inputCls} h-9 ${cents == null || cents <= 0 ? 'border-[var(--color-error)]' : cents !== p.price_cents ? 'border-[var(--accent-primary)] font-semibold' : ''}`} inputMode="decimal" value={vals[p.id] ?? ''} onChange={(e) => setVals((v) => ({ ...v, [p.id]: e.target.value }))} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className={labelCls}>Novo valor vale a partir de<input className={inputCls} type="date" value={from} min={today} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className={labelCls}>Nota (aprovação, motivo)<input className={inputCls} value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: aprovado pela diretoria em 02/12" /></label>
+      </div>
+      <div className="mt-4 flex items-center justify-between gap-2">
+        <span className="text-xs text-[var(--color-text-muted)]">{changed.length} valor(es) mudando</span>
+        <div className="flex gap-2"><Button variant="outline" onClick={onClose}>Cancelar</Button><Button onClick={() => void save()} loading={busy} disabled={!changed.length || invalid}>Salvar novos valores</Button></div>
+      </div>
+    </Dialog>
   );
 }
 

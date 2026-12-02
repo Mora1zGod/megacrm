@@ -1148,7 +1148,7 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - Tabelas: `soc_plans` (versionado: `version`/`root_id`, estado comercial rascunho|ativo|inativo|legado|arquivado, regras ESTRUTURADAS — vigência,
   manutenção, renovação, transferência, regra de dependentes, `paying_people_max`, `child_free_age`, cedente/CNPJ, marco de início; desconhecido =
   'a_validar', nunca inventado), `soc_plan_prices` (lote × pessoas × vigência; preço de plano publicado não se altera — encerra `valid_to` e inclui
-  outro), `soc_plan_documents` / `soc_member_documents` (bucket privado `whatsapp-hub-socios/<org>/<planos|socios>/<id>/…`, SHA-256, exclusão
+  outro — na tela, botão **Alterar valores** = `soc_plan_price_change(plano, vale_de, itens, nota)`, tudo numa transação, `20261203140000`), `soc_plan_documents` / `soc_member_documents` (bucket privado `whatsapp-hub-socios/<org>/<planos|socios>/<id>/…`, SHA-256, exclusão
   lógica), `soc_addenda` (minuta_revisao → aprovado_juridico → publicado_aceite | revogado; cláusulas pendentes liberadas uma a uma),
   `soc_addendum_acceptances` (aceite individual com forma, data, evidência, versão/hash, dependentes validados), `soc_plan_events` e `soc_events`
   (histórico com antes/depois e motivo — GUC `whatsapp_hub.soc_reason`), `soc_members`, `soc_dependents` (status ativo|retirado com motivo, `doc_status`;
