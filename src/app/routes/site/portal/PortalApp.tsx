@@ -6,8 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import qrcode from 'qrcode-generator';
 import {
-  CalendarDays, Camera, Car, ChevronRight, CircleAlert, Copy, Eye, FileCheck2, FileText, FolderOpen, Home, Loader2, Lock, LogOut,
-  ShieldCheck, Star, UserRound, Users,
+  ArrowRight, CalendarDays, Camera, Car, ChevronRight, CircleAlert, Copy, Eye, EyeOff, FileCheck2, FileText, FolderOpen, Home, Loader2, Lock, LogOut,
+  IdCard, ShieldCheck, Star, UserRound, Users,
 } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
 import { brl, maskCpf, type SiteData } from '../siteApi';
@@ -44,6 +44,7 @@ interface Me {
 }
 const fmtD = (d: string | null | undefined) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
 const inputCls = 'h-11 w-full rounded-lg border border-[#d3e2f0] bg-white px-3 text-sm text-[#12243d] outline-none focus:border-[#1b5fc8] focus:ring-2 focus:ring-[#1b5fc8]/20';
+const loginInput = 'h-[52px] w-full rounded-xl border border-[#cfdbea] bg-white/95 px-4 text-[16px] text-[#12243d] shadow-[inset_0_1px_2px_rgba(10,35,80,0.06)] outline-none placeholder:text-[#5b6478] focus:border-[#1b5fc8] focus:ring-2 focus:ring-[#1b5fc8]/20';
 const btnBlue = 'inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#1b5fc8] px-6 text-sm font-bold text-white transition-colors hover:bg-[#10366f] disabled:cursor-not-allowed disabled:opacity-50';
 
 export function PortalApp({ base, slug, data }: { base: string; slug: string; data: SiteData }) {
@@ -56,7 +57,22 @@ export function PortalApp({ base, slug, data }: { base: string; slug: string; da
   if (!data.portal) {
     return <Shell logo={logo} base={base}><Panel><p className="text-sm text-[#12243d]/70">O Portal do Associado ainda não está disponível. Fale com a Central de Atendimento.</p></Panel></Shell>;
   }
-  if (!token) return <Shell logo={logo} base={base}><LoginBox slug={slug} onDone={signIn} /></Shell>;
+  if (!token) {
+    // Tela de entrada no modelo da arte oficial (mascotes no parque à esquerda, cartão de login à direita)
+    return (
+      <div className="amai-site relative isolate flex min-h-dvh flex-col overflow-hidden lg:block" style={{ background: '#0b6fc4' }}>
+        {/* fundo: a mesma arte desfocada (preenche a área do cartão sem esconder os mascotes) */}
+        <img src="/portal/arte-p.jpg" alt="" aria-hidden="true" className="absolute inset-0 -z-10 h-full w-full scale-110 object-cover opacity-90 blur-xl" />
+        <picture className="relative block h-[38vh] min-h-[220px] w-full overflow-hidden lg:absolute lg:inset-y-0 lg:left-0 lg:h-full lg:w-[66%] lg:[mask-image:linear-gradient(to_right,#000_78%,transparent)]">
+          <source media="(min-width: 768px)" srcSet="/portal/arte.jpg" />
+          <img src="/portal/arte-p.jpg" alt="Mascotes do AMAI Park no parque aquático" className="h-full w-full object-cover object-[38%_62%] lg:object-[0%_60%]" />
+        </picture>
+        <div className="relative z-10 -mt-10 flex flex-1 justify-center px-4 pb-8 lg:mt-0 lg:min-h-dvh lg:items-center lg:justify-end lg:px-[6vw] lg:py-10">
+          <LoginBox slug={slug} onDone={signIn} logo={logo} homeHref={base} />
+        </div>
+      </div>
+    );
+  }
   return <Account slug={slug} token={token} logo={logo} base={base} portalBase={portalBase} onSignOut={signOut} />;
 }
 
@@ -82,7 +98,8 @@ const Title = ({ t, s }: { t: string; s?: string }) => (
 const Err = ({ m }: { m: string | null }) => (m ? <p role="alert" className="flex items-start gap-2 rounded-lg bg-[#ef5b35]/10 px-3 py-2.5 text-sm font-semibold text-[#b53a1d]"><CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />{m}</p> : null);
 
 // ---------------------------------------------------------------- login
-function LoginBox({ slug, onDone }: { slug: string; onDone: (t: string, device?: string | null) => void }) {
+function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: string, device?: string | null) => void; logo: string; homeHref: string }) {
+  const [show, setShow] = useState(false);
   const [mode, setMode] = useState<'login' | 'code' | 'first' | 'first_code'>('login');
   const [cpf, setCpf] = useState('');
   const [pass, setPass] = useState('');
@@ -123,22 +140,30 @@ function LoginBox({ slug, onDone }: { slug: string; onDone: (t: string, device?:
 
   const title = { login: 'Portal do Associado', code: 'Confirme que é você', first: 'Primeiro acesso ou nova senha', first_code: 'Crie sua senha' }[mode];
   return (
-    <div className="mx-auto mt-6 w-full max-w-md rounded-2xl border border-[#e6ebf2] bg-white p-6 shadow-sm sm:mt-12 sm:p-8">
-      <div className="mb-5 flex items-center gap-3">
-        <span className="grid h-11 w-11 place-items-center rounded-xl bg-[#1b5fc8] text-white"><Lock className="h-5 w-5" /></span>
-        <div><h1 className="font-display text-xl font-bold text-[#0a2350]">{title}</h1><p className="text-xs text-[#12243d]/60">Acesso seguro com código no WhatsApp.</p></div>
+    <div className="relative w-full max-w-[440px] overflow-hidden rounded-[2rem] border-2 border-white/80 bg-white/92 px-6 pb-14 pt-6 shadow-[0_24px_60px_rgba(6,40,90,0.35)] backdrop-blur-md sm:px-9">
+      <a href={homeHref} aria-label="Ir para o site do AMAI Park" className="mx-auto block w-fit"><img src={logo} alt="AMAI Park" className="mx-auto h-24 w-auto drop-shadow-md sm:h-28" /></a>
+      <div className="mb-5 mt-2 text-center">
+        <h1 className="font-display text-[26px] font-bold leading-tight text-[#0a2350]">{title}</h1>
+        <p className="font-display text-lg font-semibold text-[#0a2350]/85">AMAI Park</p>
       </div>
       <form className="flex flex-col gap-3.5" onSubmit={submit} noValidate>
         {(mode === 'login' || mode === 'first') && (
-          <label className="text-sm font-semibold text-[#0a2350]">CPF do titular
-            <input className={`${inputCls} mt-1`} inputMode="numeric" autoComplete="username" value={cpf} onChange={(e) => setCpf(maskCpf(e.target.value))} placeholder="000.000.000-00" />
+          <label className="relative block">
+            <span className="sr-only">CPF do titular</span>
+            <IdCard aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#1b5fc8]" />
+            <input className={`${loginInput} pl-12`} inputMode="numeric" autoComplete="username" value={cpf} onChange={(e) => setCpf(maskCpf(e.target.value))} placeholder="CPF do titular" />
           </label>
         )}
-        {mode === 'login' && (
-          <label className="text-sm font-semibold text-[#0a2350]">Senha
-            <input className={`${inputCls} mt-1`} type="password" autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} />
-          </label>
-        )}
+        {mode === 'login' && (<>
+          <div className="relative">
+            <Lock aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#0a2350]/70" />
+            <input className={`${loginInput} pl-12 pr-12`} type={show ? 'text' : 'password'} autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="Senha" aria-label="Senha" />
+            <button type="button" onClick={() => setShow((v) => !v)} aria-label={show ? 'Esconder a senha' : 'Mostrar a senha'} className="absolute right-3 top-1/2 grid h-8 w-8 -translate-y-1/2 cursor-pointer place-items-center rounded-full text-[#0a2350]/60 hover:bg-[#0a2350]/5">
+              {show ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+            </button>
+          </div>
+          <button type="button" className="-mt-1 self-end text-sm font-semibold text-[#1b5fc8] hover:underline" onClick={() => go('first')}>Primeiro acesso / Esqueci minha senha</button>
+        </>)}
         {info && <p className="rounded-lg bg-[#1b5fc8]/8 px-3 py-2.5 text-sm text-[#10366f]">{info}</p>}
         {(mode === 'code' || mode === 'first_code') && (
           <label className="text-sm font-semibold text-[#0a2350]">Código de 6 números
@@ -163,15 +188,19 @@ function LoginBox({ slug, onDone }: { slug: string; onDone: (t: string, device?:
           </label>
         )}
         <Err m={err} />
-        <button type="submit" className={`${btnBlue} w-full`} disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}
+        <button type="submit" className="flex h-[52px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl bg-gradient-to-b from-[#1f6be0] to-[#0b4cc0] font-display text-lg font-bold text-white shadow-[0_8px_18px_rgba(11,76,192,0.35)] transition-opacity hover:opacity-95 disabled:opacity-60" disabled={busy}>{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <ArrowRight className="h-5 w-5" />}
           {{ login: 'Entrar', code: 'Confirmar', first: 'Enviar código', first_code: 'Salvar senha e entrar' }[mode]}
         </button>
       </form>
       <div className="mt-4 flex flex-col items-center gap-2 text-sm">
-        {mode === 'login' && <button type="button" className="font-semibold text-[#1b5fc8] hover:underline" onClick={() => go('first')}>Primeiro acesso / Esqueci minha senha</button>}
         {mode !== 'login' && <button type="button" className="font-semibold text-[#12243d]/60 hover:underline" onClick={() => go('login')}>Voltar</button>}
       </div>
-      <p className="mt-5 flex items-start gap-2 border-t border-[#e6ebf2] pt-4 text-xs text-[#12243d]/55"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#43a83c]" />A equipe do parque nunca pede sua senha nem o código. Não passe para ninguém.</p>
+      <p className="mt-5 flex items-center justify-center gap-2 text-sm text-[#12243d]/75"><ShieldCheck className="h-4 w-4 shrink-0 text-[#5b6478]" />Ambiente seguro e criptografado</p>
+      <p className="mt-1.5 text-center text-xs text-[#12243d]/55">A equipe do parque nunca pede sua senha nem o código.</p>
+      <svg aria-hidden="true" viewBox="0 0 440 60" preserveAspectRatio="none" className="absolute inset-x-0 bottom-0 h-12 w-full">
+        <path d="M0 34 C 90 8, 170 52, 260 30 S 400 6, 440 18 L440 60 L0 60 Z" fill="#f6c60e" />
+        <path d="M0 42 C 110 20, 190 62, 290 40 S 410 22, 440 32 L440 60 L0 60 Z" fill="#1b5fc8" />
+      </svg>
     </div>
   );
 }
