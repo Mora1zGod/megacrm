@@ -12,6 +12,7 @@ import { PrimePage } from './public/PrimePage';
 import { ConfiraPage, DadosPage, MinhasComprasPage, PedidoPage, RetornoPage } from './public/CheckoutPages';
 import { AtracoesPage, ContatoPage, DocPage, FaqPage, OParquePage, TermosPage } from './public/InfoPages';
 import './public/site.css';
+import { PortalApp } from './portal/PortalApp';
 
 export default function SitePublic() {
   const { slug = '' } = useParams();
@@ -88,6 +89,11 @@ export default function SitePublic() {
   const page = (key: keyof SiteContent['pages'], el: ReactElement) => (vis[key]?.visible ? el : <Navigate to={base} replace />);
   const prime = <PrimePage base={base} data={data} content={content} plan={plan} tokens={tokens} />;
 
+  // Portal do Associado: tela própria (sem o cabeçalho/rodapé do site)
+  if (/\/portal(\/|$)/.test(pathname)) {
+    return <Routes><Route path="portal/*" element={<PortalApp base={base} slug={slug} data={data} />} /></Routes>;
+  }
+
   return (
     <div className="amai-site flex min-h-dvh flex-col">
       {preview && (
@@ -95,7 +101,7 @@ export default function SitePublic() {
           <Eye className="h-4 w-4" />{previewErr ?? 'Prévia do rascunho — o público ainda vê a versão publicada.'}
         </div>
       )}
-      <Header base={base} logo={logo} whatsapp={s.sales_whatsapp} />
+      <Header base={base} logo={logo} whatsapp={s.sales_whatsapp} portal={!!data.portal} />
       <Routes>
         <Route index element={prime} />
         <Route path="amai-prime" element={page('amai_prime', prime)} />

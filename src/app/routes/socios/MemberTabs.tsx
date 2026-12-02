@@ -19,6 +19,7 @@ import {
   type RegistrationStatus, type SocDoc, type SocEvent,
   MEMBER_COLS,
 } from './sociosShared';
+import { maskMoney } from '@/lib/money';
 
 export interface Ctx {
   member: Member; plan: Plan | null; plans: Plan[]; deps: Dependent[]; inst: Installment[]; events: SocEvent[];
@@ -307,7 +308,7 @@ function MigratePlanDialog({ member, plans, current, onClose, onDone }: { member
           <label className={labelCls}>Plano novo<select className={inputCls} value={planId} onChange={(e) => setPlanId(e.target.value)}>{avail.map((p) => <option key={p.id} value={p.id}>{p.name} · {FAMILY[p.family]}</option>)}</select></label>
           {prices.length > 0 && <label className={labelCls}>Preço de tabela (vigente hoje)<select className={inputCls} value={priceId} onChange={(e) => setPriceId(e.target.value)}>
             <option value="">— sem preço de tabela —</option>{prices.map((p) => <option key={p.id} value={p.id}>Lote {p.lote ?? '—'} · {p.people ?? '—'} pessoa(s) · {brl(p.price_cents)}</option>)}</select></label>}
-          <label className={labelCls}>Valor de aquisição negociado (opcional)<input className={inputCls} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0,00" /></label>
+          <label className={labelCls}>Valor de aquisição negociado (opcional)<input className={inputCls} inputMode="decimal" value={value} onChange={(e) => setValue(maskMoney(e.target.value))} placeholder="0,00" /></label>
           {target && current && target.family !== current.family && <Notice tone="warn">Mudança de família ({FAMILY[current.family]} → {FAMILY[target.family]}): as regras de um produto não valem para o outro. Precisa de instrumento próprio assinado.</Notice>}
           <label className={labelCls}>Motivo (obrigatório)<input className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></label>
           <label className="flex items-start gap-2 text-sm text-[var(--color-text-primary)]"><input type="checkbox" className="mt-1" checked={ack} onChange={(e) => setAck(e.target.checked)} /> Conferi: parcelas já lançadas continuam; a versão contratual passa a ser a do plano novo.</label>
@@ -412,8 +413,8 @@ function GenerateDialog({ member, existing, onClose, onDone }: { member: Member;
     const per = Math.floor((total - ent) / 10);
     // centavos que sobram vão para a entrada (soma exata = valor contratado)
     const entAdj = total - per * 10;
-    setEntrada((entAdj / 100).toFixed(2).replace('.', ','));
-    setValue((per / 100).toFixed(2).replace('.', ','));
+    setEntrada(maskMoney(String(entAdj)));
+    setValue(maskMoney(String(per)));
     setCount('10');
   }
   async function save() {
@@ -447,10 +448,10 @@ function GenerateDialog({ member, existing, onClose, onDone }: { member: Member;
         </div>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className={labelCls}>Entrada (opcional)<input className={inputCls} inputMode="decimal" value={entrada} onChange={(x) => setEntrada(x.target.value)} placeholder="R$ 0,00" /></label>
+        <label className={labelCls}>Entrada (opcional)<input className={inputCls} inputMode="decimal" value={entrada} onChange={(x) => setEntrada(maskMoney(x.target.value))} placeholder="R$ 0,00" /></label>
         <label className={labelCls}>Vencimento da entrada<input className={inputCls} type="date" value={entradaDue} onChange={(x) => setEntradaDue(x.target.value)} /></label>
         <label className={labelCls}>Quantidade de parcelas<input className={inputCls} inputMode="numeric" value={count} onChange={(x) => setCount(onlyDigits(x.target.value).slice(0, 3))} /></label>
-        <label className={labelCls}>Valor de cada parcela<input className={inputCls} inputMode="decimal" value={value} onChange={(x) => setValue(x.target.value)} placeholder="R$ 0,00" /></label>
+        <label className={labelCls}>Valor de cada parcela<input className={inputCls} inputMode="decimal" value={value} onChange={(x) => setValue(maskMoney(x.target.value))} placeholder="R$ 0,00" /></label>
         <label className={labelCls}>1º vencimento<input className={inputCls} type="date" value={first} onChange={(x) => setFirst(x.target.value)} /></label>
         <div className="flex flex-col justify-end text-sm text-[var(--color-text-secondary)]">Total: <b className="text-lg text-[var(--color-text-primary)]">{brl(sum)}</b>{total != null && sum !== total && sum > 0 && <span className="text-xs text-[var(--color-error)]">Diferente do contratado ({brl(total)})</span>}</div>
       </div>

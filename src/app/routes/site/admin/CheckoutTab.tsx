@@ -56,7 +56,7 @@ export function CheckoutTab({ cms, canManage, onPreview }: { cms: Cms; canManage
             <li className="flex items-center gap-3 py-2.5"><span className="flex-1 font-medium">Vendas online (chave geral)</span><Toggle label="Vendas online" on={s.sales_enabled} disabled={ro} onChange={(v) => void patch({ sales_enabled: v }, v ? 'Vendas ligadas.' : 'Vendas pausadas.')} /></li>
             <li className="flex items-center gap-3 py-2.5"><QrCode className="h-4 w-4 text-[var(--color-text-secondary)]" /><span className="flex-1 font-medium">PIX à vista (ASAAS)</span><Toggle label="Pix" on={s.pix_enabled} disabled={ro} onChange={(v) => void patch({ pix_enabled: v }, v ? 'Pix ligado.' : 'Pix desligado.')} /></li>
             <li className="flex items-center gap-3 py-2.5"><CreditCard className="h-4 w-4 text-[var(--color-text-secondary)]" /><span className="flex-1 font-medium">Cartão de crédito (Getnet)</span><Toggle label="Cartão" on={s.card_enabled} disabled={ro} onChange={(v) => void patch({ card_enabled: v }, v ? 'Cartão ligado.' : 'Cartão desligado.')} /></li>
-            <li className="flex items-center gap-3 py-2.5"><ReceiptText className="h-4 w-4 text-[var(--color-text-secondary)]" /><span className="flex-1 font-medium">Carnê de boleto</span><Pill tone="off">Não integrado — não aparece no site</Pill></li>
+            <li className="flex items-center gap-3 py-2.5"><ReceiptText className="h-4 w-4 text-[var(--color-text-secondary)]" /><span className="flex-1 font-medium">Carnê: entrada no Pix/cartão + boletos (ASAAS)</span><Toggle label="Carnê" on={!!s.carne_enabled} disabled={ro} onChange={(v) => void patch({ carne_enabled: v }, v ? 'Carnê ligado.' : 'Carnê desligado.')} /></li>
           </ul>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <F label="Desconto no Pix (%)" help="Aplicado e conferido no servidor sobre o preço de tabela.">
@@ -69,6 +69,19 @@ export function CheckoutTab({ cms, canManage, onPreview }: { cms: Cms; canManage
               </select>
             </F>
           </div>
+          {s.carne_enabled && (
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <F label="Carnê: entrada (%)" help="Paga no Pix ou cartão na compra, sobre o preço de tabela.">
+                <input type="number" className={fieldCls} disabled={ro} min={5} max={90} step={1} defaultValue={s.carne_entry_pct ?? 25}
+                  onBlur={(e) => { const v = Math.min(90, Math.max(5, Math.round(Number(e.target.value) || 25))); if (v !== Number(s.carne_entry_pct)) void patch({ carne_entry_pct: v }, 'Entrada do carnê salva.'); }} />
+              </F>
+              <F label="Carnê: parcelas no boleto" help="Iguais, sem juros, todo mês no dia do pagamento da entrada. Ficam no Portal do Associado.">
+                <select className={fieldCls} disabled={ro} value={s.carne_installments ?? 10} onChange={(e) => void patch({ carne_installments: Number(e.target.value) }, 'Parcelas do carnê salvas.')}>
+                  {Array.from({ length: 24 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}x</option>)}
+                </select>
+              </F>
+            </div>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className={btn} onClick={() => nav('/configuracoes/integracoes/asaas')}>ASAAS <ArrowRight className="h-3.5 w-3.5" /></button>
             <button type="button" className={btn} onClick={() => nav('/configuracoes/integracoes/getnet')}>Getnet <ArrowRight className="h-3.5 w-3.5" /></button>

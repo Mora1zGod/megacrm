@@ -116,7 +116,7 @@ function tooManyLookups(ip: string | null): boolean {
 async function loadSite(db: Db, slug: string) {
   const { data } = await db
     .from('site_settings')
-    .select('org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, social, pix_enabled, card_enabled, card_max_installments, pix_discount_pct, company_doc, sales_enabled, featured_plan_id, ga4_id, meta_pixel_id')
+    .select('org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, social, pix_enabled, card_enabled, card_max_installments, pix_discount_pct, company_doc, sales_enabled, featured_plan_id, ga4_id, meta_pixel_id, carne_enabled, carne_entry_pct, carne_installments, portal_enabled')
     .eq('public_slug', slug)
     .maybeSingle();
   const s = data as (Record<string, unknown> & { org_id: string; enabled: boolean; pix_enabled: boolean; card_enabled: boolean;
@@ -159,11 +159,20 @@ function orderView(o: Record<string, unknown>, withPix: boolean) {
     list_cents: o.list_cents ?? null,
     lote: o.lote ?? null,
     card_error: o.payment_method === 'card' && o.status === 'aguardando_pagamento' && typeof o.error_message === 'string' ? o.error_message : null,
+    // carnê: a cobrança de agora é a ENTRADA; o resto vira parcelas no boleto (Portal do Associado) quando a entrada é paga
+    carne: o.carne_installments ? carneSplit(Number(o.list_cents), Number(o.carne_entry_pct), Number(o.carne_installments)) : null,
     ...(withPix && o.status === 'aguardando_pagamento' ? { pix_payload: o.pix_payload, pix_image: o.pix_image, invoice_url: o.invoice_url } : {}),
   };
 }
 
-const ORDER_COLS = 'id, code, status, plan_name, people, amount_cents, list_cents, lote, holder_name, holder_cpf, holder_email, created_at, due_date, paid_at, pix_payload, pix_image, invoice_url, asaas_payment_id, org_id, payment_method, error_message, getnet_intents, getnet_redirect_url, getnet_intent_at';
+const ORDER_COLS = 'id, code, status, plan_name, people, amount_cents, list_cents, lote, holder_name, holder_cpf, holder_email, created_at, due_date, paid_at, pix_payload, pix_image, invoice_url, asaas_payment_id, org_id, payment_method, error_message, getnet_intents, getnet_redirect_url, getnet_intent_at, carne_installments, carne_entry_pct';
+
+// Carnê: mesma conta do banco (site_carne_split) — entrada arredondada; parcelas iguais, a última leva a diferença dos centavos.
+function carneSplit(total: number, pct: number, n: number) {
+  const entry = Math.round(total * pct / 100);
+  const each = Math.floor((total - entry) / n);
+  return { entry, each, last: total - entry - each * (n - 1), n, total, pct };
+}
 
 // Desconto do Pix (0–30%) sobre o preço da tabela, arredondado para o centavo.
 function pixPrice(cents: number, pct: number): number {
@@ -191,7 +200,7 @@ async function createCardIntent(db: Db, orgId: string, o: Record<string, unknown
     order_id: `${o.code}-${tries + 1}`,
     expires_at: '1h',
     payment: { currency: 'BRL', amount },
-    product: [{ product_type: 'service', title: planName.slice(0, 100), description: `${planName} — ${o.people} pessoa(s) — pedido ${o.code}`.slice(0, 250), value: amount, quantity: 1 }],
+    product: [{ product_type: 'service', title: planName.slice(0, 100), description: `${planName} — ${o.people} pessoa(s) — ${o.carne_installments ? 'entrada do carnê — ' : ''}pedido ${o.code}`.slice(0, 250), value: amount, quantity: 1 }],
     customer: {
       customer_id: String(o.holder_cpf),
       name, first_name: sp > 0 ? name.slice(0, sp) : name, last_name: sp > 0 ? name.slice(sp + 1) : name,
@@ -272,12 +281,23 @@ Deno.serve(async (req) => {
           if (signed?.signedUrl) contracts[d.plan_id] = { url: signed.signedUrl, title: d.title, version: d.version_label };
         }
       }
+      // Modelo de contrato PUBLICADO em Planos (texto com {{variáveis}}): o site mostra preenchido com os dados do comprador antes do aceite.
+      const templates: Record<string, { title: string; subtitle: string | null; blocks: unknown[]; version: number; version_label: string | null }> = {};
+      if (ids.length) {
+        const { data: tpl } = await db.from('soc_doc_templates').select('plan_id, title, subtitle, blocks, version, version_label')
+          .in('plan_id', ids).eq('kind', 'contrato').eq('status', 'vigente').is('addendum_id', null);
+        for (const t of (tpl ?? []) as Array<{ plan_id: string; title: string; subtitle: string | null; blocks: unknown[]; version: number; version_label: string | null }>) {
+          templates[t.plan_id] = { title: t.title, subtitle: t.subtitle, blocks: t.blocks, version: t.version, version_label: t.version_label };
+        }
+      }
       const asaasReady = !!(await getCredential(orgId, 'asaas_api_key').catch(() => null));
       const getnetReady = !!(await getCredential(orgId, 'getnet_client_id').catch(() => null));
       const s = site.settings;
       const sales = s.sales_enabled !== false;
       const pix = sales && !!s.pix_enabled && asaasReady;
       const card = sales && !!s.card_enabled && getnetReady;
+      // carnê: entrada no Pix ou no cartão + parcelas no boleto (ASAAS); parcelas ficam no Portal do Associado
+      const carne = sales && !!s.carne_enabled && asaasReady && (pix || card);
       // conteúdo PUBLICADO (rascunho só aparece na prévia, lido pela equipe logada)
       const { data: cms } = await db.from('site_content').select('published, published_version').eq('org_id', orgId).maybeSingle();
       const cmsRow = cms as { published: Record<string, unknown>; published_version: number } | null;
@@ -293,14 +313,20 @@ Deno.serve(async (req) => {
         content_version: cmsRow?.published_version ?? null,
         sales_open: sales,
         can_buy: pix || card,
-        payments: { pix, card, card_max_installments: Number(s.card_max_installments) || 1, pix_discount_pct: pix ? Number(s.pix_discount_pct) || 0 : 0 },
-        plans: plans.map((p) => ({ ...p, prices: currentPrices(p), contract: contracts[p.id] ?? null })),
+        payments: { pix, card, card_max_installments: Number(s.card_max_installments) || 1, pix_discount_pct: pix ? Number(s.pix_discount_pct) || 0 : 0,
+          carne: carne ? { entry_pct: Number(s.carne_entry_pct), installments: Number(s.carne_installments) } : null },
+        portal: !!s.portal_enabled,
+        plans: plans.map((p) => ({ ...p, prices: currentPrices(p), contract: contracts[p.id] ?? null, contract_template: templates[p.id] ?? null })),
       });
     }
 
     // ------------------------------------------------------------------ checkout
     if (action === 'checkout') {
-      const method = body.method === 'card' ? 'card' : 'pix';
+      const method = body.method === 'card' ? 'card' : 'pix';   // no carnê, é como a ENTRADA é paga
+      const carne = body.carne === true;
+      if (carne && (!site.settings.carne_enabled || !(await getCredential(orgId, 'asaas_api_key').catch(() => null)))) {
+        return fail('O carnê pelo site está pausado no momento. Escolha Pix ou cartão, ou fale com a gente pelo WhatsApp.');
+      }
       if (site.settings.sales_enabled === false) return fail('As vendas pelo site estão pausadas no momento. Fale com a gente pelo WhatsApp.');
       if (method === 'pix' && !site.settings.pix_enabled) return fail('O Pix pelo site está pausado no momento. Fale com a gente pelo WhatsApp.');
       if (method === 'card' && !site.settings.card_enabled) return fail('O cartão pelo site está pausado no momento. Escolha Pix ou fale com a gente pelo WhatsApp.');
@@ -375,7 +401,7 @@ Deno.serve(async (req) => {
         .eq('org_id', orgId).eq('holder_cpf', cpf).eq('price_id', priceId).eq('status', 'aguardando_pagamento').eq('payment_method', 'pix')
         .gte('created_at', since24).not('pix_payload', 'is', null).order('created_at', { ascending: false }).limit(1);
       const reuse = (same ?? [])[0] as Record<string, unknown> | undefined;
-      if (method === 'pix' && reuse && String(reuse.due_date ?? '') >= dayInAcre()) return jsonResponse({ ok: true, code: reuse.code, reused: true });
+      if (!carne && method === 'pix' && reuse && !reuse.carne_installments && String(reuse.due_date ?? '') >= dayInAcre()) return jsonResponse({ ok: true, code: reuse.code, reused: true });
 
       if (ip) {
         const { count } = await db.from('site_orders').select('id', { count: 'exact', head: true }).eq('ip', ip).gte('created_at', since30);
@@ -398,10 +424,11 @@ Deno.serve(async (req) => {
       const { data: docRow } = await db.from('soc_plan_documents').select('title, version_label, path, uploaded_at')
         .eq('plan_id', planId).eq('kind', 'contrato').is('deleted_at', null).order('uploaded_at', { ascending: false }).limit(1).maybeSingle();
       const { data: cmsRow } = await db.from('site_content').select('published, published_version').eq('org_id', orgId).maybeSingle();
+      const { data: tplRow } = await db.from('soc_doc_templates').select('version').eq('plan_id', planId).eq('kind', 'contrato').eq('status', 'vigente').is('addendum_id', null).maybeSingle();
       const cmsPub = (cmsRow as { published: Record<string, Record<string, unknown>>; published_version: number } | null);
       const acceptedDocs = {
         plan_id: planId, plan_version: pr?.version ?? null, term_kind: pr?.term_kind ?? null, term_value: pr?.term_value ?? null,
-        contract_version: termsVersion, contract_doc: docRow ?? null,
+        contract_version: termsVersion, contract_doc: docRow ?? null, contract_template_version: tplRow ? (tplRow as { version: number }).version : null,
         site_content_version: cmsPub?.published_version ?? null,
         privacy_version: (cmsPub?.published?.privacidade?.version as string | undefined) ?? null,
         accept_text: (cmsPub?.published?.checkout?.accept_text as string | undefined) ?? null,
@@ -409,7 +436,11 @@ Deno.serve(async (req) => {
         accepted_at: new Date().toISOString(),
       };
       const due = dayInAcre(1);
-      const amount = method === 'pix' ? pixPrice(price.price_cents, Number(site.settings.pix_discount_pct)) : price.price_cents;
+      const carneN = carne ? Number(site.settings.carne_installments) : null;
+      const carnePct = carne ? Number(site.settings.carne_entry_pct) : null;
+      // carnê: cobra agora só a entrada (sem desconto do Pix); o total do contrato é o preço de tabela
+      const amount = carne ? carneSplit(price.price_cents, carnePct!, carneN!).entry
+        : method === 'pix' ? pixPrice(price.price_cents, Number(site.settings.pix_discount_pct)) : price.price_cents;
 
       let order: { id: string; code: string } | null = null;
       for (let i = 0; i < 4 && !order; i++) {
@@ -418,7 +449,7 @@ Deno.serve(async (req) => {
           amount_cents: amount, list_cents: price.price_cents, payment_method: method, holder_name: name, holder_cpf: cpf, holder_email: email, holder_phone: phone,
           holder_birth: birth, holder_cep: cep || null, holder_city: city || null, holder_uf: uf || null, lote: price.lote ?? null, accepted_docs: acceptedDocs,
           holder_street: street, holder_number: number, holder_district: district, holder_complement: complement, dependents: deps, terms_version: termsVersion, terms_accepted_at: new Date().toISOString(),
-          due_date: due, ip, user_agent: (req.headers.get('user-agent') ?? '').slice(0, 300),
+          due_date: due, ip, user_agent: (req.headers.get('user-agent') ?? '').slice(0, 300), carne_installments: carneN, carne_entry_pct: carnePct,
         }).select('id, code').single();
         if (data) order = data as { id: string; code: string };
         else if (error && !/duplicate key|unique/i.test(error.message)) throw error;
@@ -459,7 +490,7 @@ Deno.serve(async (req) => {
             billingType: 'PIX',
             value: centsToAsaas(amount),
             dueDate: due,
-            description: `${plan.name} — ${price.people} pessoa(s) — pedido ${order.code}`.slice(0, 500),
+            description: `${plan.name} — ${price.people} pessoa(s) — ${carne ? 'entrada do carnê — ' : ''}pedido ${order.code}`.slice(0, 500),
             externalReference: `site:${order.id}`,
           }),
         });

@@ -22,6 +22,7 @@ import {
 } from '@/lib/sales';
 import type { Pipeline } from '@/types/crm';
 import { formatPhone, maskPhoneInput } from '@/lib/format';
+import { maskMoney } from '@/lib/money';
 
 const inputCls =
   'w-full rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-fill-subtle)] px-3 py-2 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--accent-primary)]';
@@ -143,7 +144,7 @@ export function NewSaleDialog({
     if (!d) return;
     if (d.pipeline_id) setPipelineId(d.pipeline_id);
     if (!title) setTitle(d.title);
-    if (!valueRaw && d.value) setValueRaw(String(d.value).replace('.', ','));
+    if (!valueRaw && d.value) setValueRaw(maskMoney(Number(d.value).toFixed(2)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [existingDealId]);
 
@@ -305,7 +306,7 @@ export function NewSaleDialog({
           </div>
           <div>
             <label className={labelCls} htmlFor="ns-value">{ptype === 'recorrente' ? 'Valor de cada cobrança *' : 'Valor total *'}</label>
-            <input id="ns-value" value={valueRaw} onChange={(e) => setValueRaw(e.target.value)} placeholder="0,00" inputMode="decimal" className={inputCls} />
+            <input id="ns-value" value={valueRaw} onChange={(e) => setValueRaw(maskMoney(e.target.value))} placeholder="0,00" inputMode="decimal" className={inputCls} />
           </div>
           <div>
             <label className={labelCls} htmlFor="ns-owner">Vendedor</label>
@@ -361,7 +362,7 @@ export function NewSaleDialog({
             {ptype === 'parcelado' && (
               <div>
                 <label className={labelCls} htmlFor="ns-entry">Entrada (opcional)</label>
-                <input id="ns-entry" value={entryRaw} onChange={(e) => setEntryRaw(e.target.value)} placeholder="0,00" inputMode="decimal" className={inputCls} />
+                <input id="ns-entry" value={entryRaw} onChange={(e) => setEntryRaw(maskMoney(e.target.value))} placeholder="0,00" inputMode="decimal" className={inputCls} />
                 {entryInvalid && <div className="mt-1 text-xs text-[var(--color-error)]">A entrada precisa ser menor que o total.</div>}
               </div>
             )}

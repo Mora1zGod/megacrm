@@ -1,0 +1,570 @@
+// Portal do Associado (público, sem login do CRM) — mesma cara do portal atual: barra branca com o logo, "Minha Conta" com 6 atalhos
+// (Início, Agendamento, Integrantes, Estacionamento, Pagamentos, Documentos) e o conteúdo embaixo.
+// Tudo passa pela Edge Function portal-associado. O token da sessão fica só na aba (sessionStorage); o do "aparelho confiável" no
+// localStorage. Sessão caiu (401) → volta para o login.
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import qrcode from 'qrcode-generator';
+import {
+  CalendarDays, Camera, Car, ChevronRight, CircleAlert, Copy, Eye, FileCheck2, FileText, FolderOpen, Home, Loader2, Lock, LogOut,
+  ShieldCheck, Star, UserRound, Users,
+} from 'lucide-react';
+import { getSupabase } from '@/lib/supabase';
+import { brl, maskCpf, type SiteData } from '../siteApi';
+import { LogoBox } from '../public/SiteChrome';
+
+const TOKEN_KEY = 'amai_portal_token';
+const DEVICE_KEY = 'amai_portal_device';
+const store = {
+  get: (s: Storage, k: string) => { try { return s.getItem(k); } catch { return null; } },
+  set: (s: Storage, k: string, v: string | null) => { try { if (v) s.setItem(k, v); else s.removeItem(k); } catch { /* aba privada */ } },
+};
+
+type Resp<T> = ({ ok: true } & T) | { ok: false; error: string; status: number };
+async function callPortal<T>(slug: string, body: Record<string, unknown>): Promise<Resp<T>> {
+  try {
+    const { data, error } = await getSupabase().functions.invoke('portal-associado', { body: { slug, ...body } });
+    if (data?.ok) return data as Resp<T>;
+    let status = 0; let msg = (data as { error?: string } | null)?.error;
+    if (error && 'context' in error) {
+      const res = (error as { context: Response }).context;
+      status = res.status;
+      try { msg = (await res.json())?.error ?? msg; } catch { /* sem corpo */ }
+    }
+    return { ok: false, error: msg ?? 'Não foi possível concluir agora. Tente de novo.', status };
+  } catch {
+    return { ok: false, error: 'Sem conexão. Confira sua internet e tente de novo.', status: 0 };
+  }
+}
+
+interface Me {
+  member: { first_name: string; name: string; titulo: string | null; plan: string | null; valid_until: string | null; people: number | null; contract_status: string; open_installments: number; overdue_installments: number };
+  features: { visits: boolean; parking: boolean };
+  whatsapp: string | null;
+}
+const fmtD = (d: string | null | undefined) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
+const inputCls = 'h-11 w-full rounded-lg border border-[#d3e2f0] bg-white px-3 text-sm text-[#12243d] outline-none focus:border-[#1b5fc8] focus:ring-2 focus:ring-[#1b5fc8]/20';
+const btnBlue = 'inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#1b5fc8] px-6 text-sm font-bold text-white transition-colors hover:bg-[#10366f] disabled:cursor-not-allowed disabled:opacity-50';
+
+export function PortalApp({ base, slug, data }: { base: string; slug: string; data: SiteData }) {
+  const [token, setToken] = useState<string | null>(() => store.get(sessionStorage, TOKEN_KEY));
+  const portalBase = `${base}/portal`;
+  const logo = data.org.logo_url || '/site/logo.png';
+  const signIn = (t: string, device?: string | null) => { store.set(sessionStorage, TOKEN_KEY, t); if (device) store.set(localStorage, DEVICE_KEY, device); setToken(t); };
+  const signOut = useCallback(() => { store.set(sessionStorage, TOKEN_KEY, null); setToken(null); }, []);
+  useEffect(() => { document.title = `Portal do Associado — ${data.org.name}`; }, [data.org.name]);
+  if (!data.portal) {
+    return <Shell logo={logo} base={base}><Panel><p className="text-sm text-[#12243d]/70">O Portal do Associado ainda não está disponível. Fale com a Central de Atendimento.</p></Panel></Shell>;
+  }
+  if (!token) return <Shell logo={logo} base={base}><LoginBox slug={slug} onDone={signIn} /></Shell>;
+  return <Account slug={slug} token={token} logo={logo} base={base} portalBase={portalBase} onSignOut={signOut} />;
+}
+
+function Shell({ logo, base, children, right }: { logo: string; base: string; children: ReactNode; right?: ReactNode }) {
+  return (
+    <div className="amai-site min-h-dvh bg-[#f6f7fb]">
+      <header className="sticky top-0 z-40 border-b border-[#e6ebf2] bg-white">
+        <div className="mx-auto flex h-16 w-full max-w-[1600px] items-center gap-4 px-4 sm:px-6">
+          <Link to={base} aria-label="Ir para o site"><LogoBox src={logo} className="h-11" /></Link>
+          <div className="ml-auto flex items-center gap-3">{right}</div>
+        </div>
+      </header>
+      <main className="mx-auto w-full max-w-[1600px] px-3 py-5 sm:px-6">{children}</main>
+    </div>
+  );
+}
+const Panel = ({ children, className = '' }: { children: ReactNode; className?: string }) => (
+  <section className={`rounded-2xl border border-[#e6ebf2] bg-[#f2f6fb] p-5 sm:p-7 ${className}`}>{children}</section>
+);
+const Title = ({ t, s }: { t: string; s?: string }) => (
+  <div className="mb-5"><h1 className="font-display text-2xl font-bold text-[#0a2350] sm:text-[28px]">{t}</h1>{s && <p className="mt-1 text-sm text-[#12243d]/65">{s}</p>}</div>
+);
+const Err = ({ m }: { m: string | null }) => (m ? <p role="alert" className="flex items-start gap-2 rounded-lg bg-[#ef5b35]/10 px-3 py-2.5 text-sm font-semibold text-[#b53a1d]"><CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />{m}</p> : null);
+
+// ---------------------------------------------------------------- login
+function LoginBox({ slug, onDone }: { slug: string; onDone: (t: string, device?: string | null) => void }) {
+  const [mode, setMode] = useState<'login' | 'code' | 'first' | 'first_code'>('login');
+  const [cpf, setCpf] = useState('');
+  const [pass, setPass] = useState('');
+  const [pass2, setPass2] = useState('');
+  const [code, setCode] = useState('');
+  const [ticket, setTicket] = useState('');
+  const [trust, setTrust] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const go = (m: typeof mode) => { setMode(m); setErr(null); setInfo(null); setCode(''); };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setErr(null); setBusy(true);
+    try {
+      if (mode === 'login') {
+        const r = await callPortal<{ token?: string; next?: string; ticket?: string; channel?: string }>(slug, { action: 'login', cpf, password: pass, device: store.get(localStorage, DEVICE_KEY) });
+        if (!r.ok) return setErr(r.error);
+        if (r.token) return onDone(r.token);
+        setTicket(r.ticket ?? ''); setMode('code');
+        setInfo(r.channel === 'email' ? 'Enviamos um código de 6 números para o seu e-mail cadastrado.' : 'Enviamos um código de 6 números para o seu WhatsApp cadastrado.');
+      } else if (mode === 'code') {
+        const r = await callPortal<{ token: string; device?: string }>(slug, { action: 'verify', ticket, code, trust });
+        if (!r.ok) return setErr(r.error);
+        onDone(r.token, r.device);
+      } else if (mode === 'first') {
+        const r = await callPortal<{ ticket: string; message: string }>(slug, { action: 'request_code', cpf });
+        if (!r.ok) return setErr(r.error);
+        setTicket(r.ticket); setInfo(r.message); setMode('first_code');
+      } else {
+        if (pass !== pass2) return setErr('As duas senhas não são iguais.');
+        const r = await callPortal<{ token: string; device?: string }>(slug, { action: 'set_password', ticket, code, password: pass, trust });
+        if (!r.ok) return setErr(r.error);
+        onDone(r.token, r.device);
+      }
+    } finally { setBusy(false); }
+  };
+
+  const title = { login: 'Portal do Associado', code: 'Confirme que é você', first: 'Primeiro acesso ou nova senha', first_code: 'Crie sua senha' }[mode];
+  return (
+    <div className="mx-auto mt-6 w-full max-w-md rounded-2xl border border-[#e6ebf2] bg-white p-6 shadow-sm sm:mt-12 sm:p-8">
+      <div className="mb-5 flex items-center gap-3">
+        <span className="grid h-11 w-11 place-items-center rounded-xl bg-[#1b5fc8] text-white"><Lock className="h-5 w-5" /></span>
+        <div><h1 className="font-display text-xl font-bold text-[#0a2350]">{title}</h1><p className="text-xs text-[#12243d]/60">Acesso seguro com código no WhatsApp.</p></div>
+      </div>
+      <form className="flex flex-col gap-3.5" onSubmit={submit} noValidate>
+        {(mode === 'login' || mode === 'first') && (
+          <label className="text-sm font-semibold text-[#0a2350]">CPF do titular
+            <input className={`${inputCls} mt-1`} inputMode="numeric" autoComplete="username" value={cpf} onChange={(e) => setCpf(maskCpf(e.target.value))} placeholder="000.000.000-00" />
+          </label>
+        )}
+        {mode === 'login' && (
+          <label className="text-sm font-semibold text-[#0a2350]">Senha
+            <input className={`${inputCls} mt-1`} type="password" autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} />
+          </label>
+        )}
+        {info && <p className="rounded-lg bg-[#1b5fc8]/8 px-3 py-2.5 text-sm text-[#10366f]">{info}</p>}
+        {(mode === 'code' || mode === 'first_code') && (
+          <label className="text-sm font-semibold text-[#0a2350]">Código de 6 números
+            <input className={`${inputCls} mt-1 text-center font-mono text-xl tracking-[0.5em]`} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+          </label>
+        )}
+        {mode === 'first_code' && (
+          <>
+            <label className="text-sm font-semibold text-[#0a2350]">Nova senha
+              <input className={`${inputCls} mt-1`} type="password" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} />
+              <span className="mt-1 block text-xs font-normal text-[#12243d]/55">No mínimo 8 caracteres, com letras e números.</span>
+            </label>
+            <label className="text-sm font-semibold text-[#0a2350]">Repita a senha
+              <input className={`${inputCls} mt-1`} type="password" autoComplete="new-password" value={pass2} onChange={(e) => setPass2(e.target.value)} />
+            </label>
+          </>
+        )}
+        {(mode === 'code' || mode === 'first_code') && (
+          <label className="flex cursor-pointer items-start gap-2.5 text-sm text-[#12243d]/80">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#1b5fc8]" checked={trust} onChange={(e) => setTrust(e.target.checked)} />
+            Este aparelho é meu — não pedir código aqui por 30 dias
+          </label>
+        )}
+        <Err m={err} />
+        <button type="submit" className={`${btnBlue} w-full`} disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}
+          {{ login: 'Entrar', code: 'Confirmar', first: 'Enviar código', first_code: 'Salvar senha e entrar' }[mode]}
+        </button>
+      </form>
+      <div className="mt-4 flex flex-col items-center gap-2 text-sm">
+        {mode === 'login' && <button type="button" className="font-semibold text-[#1b5fc8] hover:underline" onClick={() => go('first')}>Primeiro acesso / Esqueci minha senha</button>}
+        {mode !== 'login' && <button type="button" className="font-semibold text-[#12243d]/60 hover:underline" onClick={() => go('login')}>Voltar</button>}
+      </div>
+      <p className="mt-5 flex items-start gap-2 border-t border-[#e6ebf2] pt-4 text-xs text-[#12243d]/55"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#43a83c]" />A equipe do parque nunca pede sua senha nem o código. Não passe para ninguém.</p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- conta
+const MENU = [
+  { to: 'inicio', icon: Home, t: 'Início', s: 'Resumo do seu plano' },
+  { to: 'agendamento', icon: CalendarDays, t: 'Agendamento', s: 'Agende sua visita' },
+  { to: 'integrantes', icon: Users, t: 'Integrantes', s: 'Dependentes e acessos' },
+  { to: 'estacionamento', icon: Car, t: 'Estacionamento', s: 'QRCode de acesso' },
+  { to: 'pagamentos', icon: FolderOpen, t: 'Pagamentos', s: 'Cobranças e histórico' },
+  { to: 'documentos', icon: FileCheck2, t: 'Documentos', s: 'Termos e regulamentos' },
+] as const;
+
+function Account({ slug, token, logo, base, portalBase, onSignOut }: { slug: string; token: string; logo: string; base: string; portalBase: string; onSignOut: () => void }) {
+  const loc = useLocation();
+  const [me, setMe] = useState<Me | null>(null);
+  const api = useCallback(async <T,>(body: Record<string, unknown>) => {
+    const r = await callPortal<T>(slug, { ...body, token });
+    if (!r.ok && r.status === 401) onSignOut();
+    return r;
+  }, [slug, token, onSignOut]);
+  useEffect(() => { void api<Me>({ action: 'me' }).then((r) => { if (r.ok) setMe(r); }); }, [api]);
+  const logout = async () => { await api({ action: 'logout' }); onSignOut(); };
+  const active = loc.pathname.split('/portal/')[1]?.split('/')[0] || 'inicio';
+  return (
+    <Shell logo={logo} base={base} right={
+      <>
+        <span className="hidden max-w-[220px] truncate text-sm font-semibold text-[#0a2350] sm:block">{me?.member.name ?? ''}</span>
+        <button type="button" onClick={() => void logout()} className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#d3e2f0] px-3 py-1.5 text-xs font-bold text-[#0a2350] hover:border-[#1b5fc8]"><LogOut className="h-3.5 w-3.5" />Sair</button>
+      </>
+    }>
+      <p className="mb-2.5 flex items-center gap-2 text-[15px] text-[#0a2350]"><UserRound className="h-4 w-4" />Minha Conta</p>
+      <nav aria-label="Menu do portal" className="rounded-2xl border border-[#e6ebf2] bg-[#f2f6fb] p-3">
+        <ul className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
+          {MENU.map((m) => {
+            const on = active === m.to;
+            const Icon = m.icon;
+            return (
+              <li key={m.to}>
+                <Link to={`${portalBase}/${m.to}`} aria-current={on ? 'page' : undefined}
+                  className={`flex h-full items-center gap-3 rounded-xl border bg-white px-3 py-3 transition-colors sm:px-4 sm:py-4 ${on ? 'border-[#1b5fc8] shadow-[0_0_0_1px_#1b5fc8]' : 'border-[#e1e8f1] hover:border-[#1b5fc8]/50'}`}>
+                  <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${on ? 'bg-[#1b5fc8] text-white' : 'bg-[#eaf1fb] text-[#1b5fc8]'}`}><Icon className="h-5 w-5" strokeWidth={1.75} /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className={`block truncate text-sm font-bold ${on ? 'text-[#1b5fc8]' : 'text-[#0a2350]'}`}>{m.t}</span>
+                    <span className="hidden truncate text-xs text-[#12243d]/55 sm:block">{m.s}</span>
+                  </span>
+                  <ChevronRight className="hidden h-4 w-4 shrink-0 text-[#12243d]/35 sm:block" />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+      <div className="mt-4">
+        <Routes>
+          <Route index element={<Navigate to="inicio" replace />} />
+          <Route path="inicio" element={<Inicio me={me} api={api} />} />
+          <Route path="agendamento" element={<Agendamento api={api} me={me} />} />
+          <Route path="integrantes" element={<Integrantes api={api} me={me} />} />
+          <Route path="estacionamento" element={<Estacionamento api={api} me={me} />} />
+          <Route path="pagamentos" element={<Pagamentos api={api} />} />
+          <Route path="documentos" element={<Documentos api={api} base={base} />} />
+          <Route path="*" element={<Navigate to="inicio" replace />} />
+        </Routes>
+      </div>
+    </Shell>
+  );
+}
+type Api = <T>(body: Record<string, unknown>) => Promise<Resp<T>>;
+const Loading = () => <div className="grid h-40 place-items-center"><Loader2 className="h-7 w-7 animate-spin text-[#1b5fc8]" /></div>;
+
+// ---------------------------------------------------------------- início
+function Inicio({ me, api }: { me: Me | null; api: Api }) {
+  const nav = useNavigate();
+  const [photo, setPhoto] = useState<string | null>(null);
+  useEffect(() => { void api<{ people: Array<{ id: string; photo: { url: string | null; status: string } | null }> }>({ action: 'people' }).then((r) => { if (r.ok) setPhoto(r.people.find((p) => p.id === 'titular')?.photo?.url ?? null); }); }, [api]);
+  if (!me) return <Panel><Loading /></Panel>;
+  const m = me.member;
+  const valid = !!m.valid_until && m.valid_until >= new Date().toISOString().slice(0, 10) && !['encerrado'].includes(m.contract_status);
+  return (
+    <Panel>
+      <Title t={`Olá, ${m.first_name}!`} s="Confira o resumo do seu plano AMAI Park." />
+      {m.overdue_installments > 0 && (
+        <button type="button" onClick={() => nav('../pagamentos')} className="mb-4 flex w-full items-center gap-2 rounded-xl border border-[#ef5b35]/30 bg-[#ef5b35]/10 px-4 py-3 text-left text-sm font-semibold text-[#b53a1d]">
+          <CircleAlert className="h-4 w-4 shrink-0" />Você tem {m.overdue_installments} parcela(s) vencida(s). Toque para pagar.
+        </button>
+      )}
+      <div className="overflow-hidden rounded-2xl border border-[#e1e8f1] bg-white shadow-sm">
+        <div className="bg-gradient-to-r from-[#1b5fc8] to-[#1452b4] px-5 py-5 text-white sm:px-6">
+          <div className="flex items-start justify-between gap-3">
+            <p className="flex items-center gap-2 text-sm font-bold"><Star className="h-4 w-4 fill-[#f6c60e] text-[#f6c60e]" />{m.plan ?? 'AMAI'}</p>
+            {m.titulo && <p className="text-sm font-bold text-[#f6c60e]">Título: {m.titulo}</p>}
+          </div>
+          <div className="mt-4 flex items-center gap-4">
+            <span className="grid h-[72px] w-[72px] shrink-0 place-items-center overflow-hidden rounded-2xl border border-white/30 bg-white/10">
+              {photo ? <img src={photo} alt="" className="h-full w-full object-cover" /> : <UserRound className="h-9 w-9 text-white/80" strokeWidth={1.5} />}
+            </span>
+            <p className="min-w-0 text-base font-semibold">{m.name}</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-4 px-5 py-4 text-sm sm:px-6">
+          <div><p className="text-xs text-[#12243d]/55">Válido até</p><p className="flex items-center gap-2 font-semibold text-[#0a2350]">{fmtD(m.valid_until)}<span className={`h-2 w-2 rounded-full ${valid ? 'bg-[#43a83c]' : 'bg-[#b3c9de]'}`} aria-hidden="true" /></p></div>
+          <div><p className="text-xs text-[#12243d]/55">Pessoas no plano</p><p className="font-semibold text-[#0a2350]">{m.people ?? 1} {(m.people ?? 1) === 1 ? 'pessoa' : 'pessoas'}</p></div>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+// ---------------------------------------------------------------- agendamento
+interface Person { id: string; name: string; kind: string; relationship: string }
+interface Visit { id: string; visit_date: string; people: Array<{ name: string }>; people_count: number; status: string }
+function Agendamento({ api, me }: { api: Api; me: Me | null }) {
+  const [tab, setTab] = useState<'novo' | 'meus'>('novo');
+  const [d, setD] = useState<{ visits: Visit[]; today: string; rules: { enabled: boolean; days_ahead: number; closed_weekdays: number[] }; people: Person[] } | null>(null);
+  const [date, setDate] = useState('');
+  const [sel, setSel] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const load = useCallback(() => { void api<NonNullable<typeof d>>({ action: 'visits' }).then((r) => { if (r.ok) { setD(r); setDate((x) => x || r.today); setSel((s) => (s.length ? s : r.people.map((p) => p.id))); } }); }, [api]);
+  useEffect(load, [load]);
+  if (!d) return <Panel><Loading /></Panel>;
+  const max = new Date(Date.parse(`${d.today}T12:00:00Z`) + d.rules.days_ahead * 86400e3).toISOString().slice(0, 10);
+  const book = async () => {
+    setBusy(true); setMsg(null);
+    const r = await api({ action: 'book_visit', date, people: sel });
+    setBusy(false);
+    if (!r.ok) return setMsg({ ok: false, t: r.error });
+    setMsg({ ok: true, t: `Visita agendada para ${fmtD(date)}.` }); load();
+  };
+  const cancel = async (id: string) => { const r = await api({ action: 'cancel_visit', id }); if (!r.ok) setMsg({ ok: false, t: r.error }); load(); };
+  const ST: Record<string, string> = { agendada: 'Agendada', cancelada: 'Cancelada', compareceu: 'Compareceu', faltou: 'Não compareceu' };
+  return (
+    <Panel>
+      <Title t="Agendamento" s="Realize o agendamento para a sua visita." />
+      <div className="rounded-2xl border border-[#e1e8f1] bg-white p-4 sm:p-6">
+        <div role="tablist" className="mb-5 flex gap-6 border-b border-[#eef2f7]">
+          {([['novo', 'Novo Agendamento'], ['meus', 'Meus Agendamentos']] as const).map(([k, l]) => (
+            <button key={k} role="tab" aria-selected={tab === k} type="button" onClick={() => setTab(k)}
+              className={`-mb-px cursor-pointer border-t-[3px] px-1.5 pb-2.5 pt-2 text-sm ${tab === k ? 'border-[#f07c1e] text-[#f07c1e]' : 'border-transparent text-[#12243d]/80'}`}>{l}</button>
+          ))}
+        </div>
+        {tab === 'novo' ? (
+          !d.rules.enabled || !me?.features.visits ? <p className="text-sm text-[#12243d]/70">O agendamento pelo portal está fechado no momento. Fale com a Central de Atendimento.</p> : (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <label className="text-sm text-[#12243d]">Data agendamento
+                <input type="date" className={`${inputCls} mt-1 max-w-sm`} min={d.today} max={max} value={date} onChange={(e) => setDate(e.target.value)} />
+                {d.rules.closed_weekdays.length > 0 && <span className="mt-1 block text-xs text-[#12243d]/55">O parque não abre: {d.rules.closed_weekdays.map((w) => ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][w]).join(', ')}.</span>}
+              </label>
+              <div>
+                <p className="flex items-center gap-2 border-b border-[#eef2f7] pb-2 text-sm font-bold text-[#0a2350]"><Users className="h-4 w-4" />Integrantes presentes nessa visita</p>
+                <ul className="mt-2 flex flex-col">
+                  {d.people.map((p) => {
+                    const on = sel.includes(p.id);
+                    return (
+                      <li key={p.id} className="flex items-center gap-3 py-2">
+                        <button type="button" role="switch" aria-checked={on} aria-label={p.name} onClick={() => setSel((s) => (on ? s.filter((x) => x !== p.id) : [...s, p.id]))}
+                          className={`relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors ${on ? 'bg-[#43a83c]' : 'bg-[#d3dbe6]'}`}>
+                          <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
+                        </button>
+                        <span className="text-sm text-[#0a2350]">{p.name}<span className="ml-1.5 text-xs text-[#12243d]/50">{p.kind === 'titular' ? 'titular' : p.relationship}</span></span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {msg && <p role="status" className={`mt-2 rounded-lg px-3 py-2 text-sm font-semibold ${msg.ok ? 'bg-[#43a83c]/10 text-[#2b7a26]' : 'bg-[#ef5b35]/10 text-[#b53a1d]'}`}>{msg.t}</p>}
+                <button type="button" onClick={() => void book()} disabled={busy || !sel.length || !date}
+                  className="mt-3 flex h-10 w-full max-w-md cursor-pointer items-center justify-center gap-2 rounded-full bg-[#28a745] text-sm font-bold text-white hover:bg-[#22913c] disabled:opacity-50">
+                  {busy && <Loader2 className="h-4 w-4 animate-spin" />}Agendar visita
+                </button>
+              </div>
+            </div>
+          )
+        ) : d.visits.length === 0 ? <p className="py-6 text-center text-sm text-[#12243d]/60">Nenhum agendamento ainda.</p> : (
+          <ul className="divide-y divide-[#eef2f7]">
+            {d.visits.map((v) => (
+              <li key={v.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
+                <span className="font-bold text-[#0a2350]">{fmtD(v.visit_date)}</span>
+                <span className="min-w-0 flex-1 text-[#12243d]/70">{v.people.map((p) => p.name.split(' ')[0]).join(', ')}</span>
+                <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${v.status === 'agendada' ? 'bg-[#1b5fc8]/10 text-[#1b5fc8]' : v.status === 'compareceu' ? 'bg-[#43a83c]/10 text-[#2b7a26]' : 'bg-[#12243d]/5 text-[#12243d]/60'}`}>{ST[v.status] ?? v.status}</span>
+                {v.status === 'agendada' && v.visit_date >= d.today && <button type="button" className="text-xs font-bold text-[#b53a1d] hover:underline" onClick={() => void cancel(v.id)}>Cancelar</button>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+// ---------------------------------------------------------------- integrantes (foto do rosto)
+interface PersonPhoto extends Person { photo: { status: string; reject_reason: string | null; url: string | null } | null }
+async function toJpeg(file: File): Promise<string> {
+  const img = await createImageBitmap(file);
+  const scale = Math.min(1, 1000 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+function Integrantes({ api, me }: { api: Api; me: Me | null }) {
+  const [list, setList] = useState<PersonPhoto[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const target = useRef<string>('');
+  const load = useCallback(() => { void api<{ people: PersonPhoto[] }>({ action: 'people' }).then((r) => { if (r.ok) setList(r.people); }); }, [api]);
+  useEffect(load, [load]);
+  const pick = (id: string) => { target.current = id; setErr(null); fileRef.current?.click(); };
+  const onFile = async (f: File | undefined) => {
+    if (!f) return;
+    setBusy(target.current);
+    try {
+      const image = await toJpeg(f);
+      const r = await api({ action: 'upload_photo', person: target.current, image });
+      if (!r.ok) setErr(r.error); else load();
+    } catch { setErr('Não foi possível ler a foto. Tente outra.'); } finally { setBusy(null); if (fileRef.current) fileRef.current.value = ''; }
+  };
+  const PH: Record<string, [string, string]> = { enviada: ['Em análise', 'bg-[#f6c60e]/20 text-[#7a5d00]'], aprovada: ['Aprovada', 'bg-[#43a83c]/10 text-[#2b7a26]'], recusada: ['Recusada', 'bg-[#ef5b35]/10 text-[#b53a1d]'] };
+  return (
+    <Panel>
+      <Title t="Integrantes" s="A entrada é por reconhecimento facial: cadastre a foto do rosto de cada integrante. Ela é conferida pela equipe e usada como identificação na catraca." />
+      <input ref={fileRef} type="file" accept="image/jpeg,image/png" capture="user" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
+      {!list ? <Loading /> : (
+        <>
+          <div className="mb-3 flex items-center justify-between rounded-xl border border-[#e1e8f1] bg-white px-4 py-3">
+            <p className="font-display font-bold text-[#0a2350]">{me?.member.plan ?? 'AMAI'}</p>
+            <p className="text-xs text-[#12243d]/55">{list.length} {list.length === 1 ? 'pessoa cadastrada' : 'pessoas cadastradas'}</p>
+          </div>
+          <Err m={err} />
+          <ul className="mt-3 grid gap-3 md:grid-cols-2">
+            {list.map((p) => (
+              <li key={p.id} className="flex items-center gap-4 rounded-xl border border-[#e1e8f1] bg-white p-4">
+                <span className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-[#63c3e6]/60 bg-[#f2f6fb]">
+                  {p.photo?.url ? <img src={p.photo.url} alt={`Foto de ${p.name}`} className="h-full w-full object-cover" /> : <UserRound className="h-10 w-10 text-[#1b5fc8]/60" strokeWidth={1.5} />}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-[#12243d]/55">{p.kind === 'titular' ? 'Titular' : `Dependente · ${p.relationship}`}</p>
+                  <p className="truncate font-semibold text-[#0a2350]">{p.name}</p>
+                  {p.photo && PH[p.photo.status] && <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-bold ${PH[p.photo.status][1]}`}>{PH[p.photo.status][0]}</span>}
+                  {p.photo?.status === 'recusada' && p.photo.reject_reason && <p className="mt-1 text-xs text-[#b53a1d]">{p.photo.reject_reason}</p>}
+                  <button type="button" disabled={!!busy} onClick={() => pick(p.id)} className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#1b5fc8]/40 px-3 py-1 text-xs font-bold text-[#1b5fc8] hover:bg-[#1b5fc8]/5 disabled:opacity-50">
+                    {busy === p.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}{p.photo ? 'Trocar foto' : 'Foto'}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-xs text-[#12243d]/60">Foto de frente, rosto inteiro, boa luz, sem boné nem óculos escuros. Para trocar um integrante, fale com o parque — a alteração é feita pelo atendimento.</p>
+        </>
+      )}
+    </Panel>
+  );
+}
+
+// ---------------------------------------------------------------- estacionamento
+function Estacionamento({ api, me }: { api: Api; me: Me | null }) {
+  const [d, setD] = useState<{ qr: string; code: string; plates: string[]; titulo: string | null; name: string } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [plates, setPlates] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { void api<NonNullable<typeof d>>({ action: 'parking' }).then((r) => { if (r.ok) { setD(r); setPlates(r.plates.join(', ')); } else setErr(r.error); }); }, [api]);
+  const svg = useMemo(() => { if (!d) return ''; const q = qrcode(0, 'M'); q.addData(d.qr); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); }, [d]);
+  const save = async () => {
+    setBusy(true); setErr(null);
+    const r = await api<NonNullable<typeof d>>({ action: 'set_plates', plates: plates.split(/[,\s;]+/).filter(Boolean) });
+    setBusy(false);
+    if (!r.ok) setErr(r.error); else { setD(r); setPlates(r.plates.join(', ')); }
+  };
+  return (
+    <Panel>
+      <Title t="Estacionamento" s="Mostre este QR Code na entrada do estacionamento do parque." />
+      {!d && !err ? <Loading /> : !d ? <Err m={err} /> : (
+        <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
+          <div className="rounded-2xl border border-[#e1e8f1] bg-white p-5 text-center">
+            <div className="mx-auto w-full max-w-[260px] [&_svg]:h-auto [&_svg]:w-full" role="img" aria-label="QR Code do estacionamento" dangerouslySetInnerHTML={{ __html: svg }} />
+            <p className="mt-2 font-mono text-sm font-bold tracking-wider text-[#0a2350]">{d.code}</p>
+            <p className="text-xs text-[#12243d]/60">{d.name}{d.titulo ? ` · Título ${d.titulo}` : ''}</p>
+          </div>
+          <div className="rounded-2xl border border-[#e1e8f1] bg-white p-5">
+            <p className="font-bold text-[#0a2350]">Placas dos seus veículos</p>
+            <p className="mt-1 text-xs text-[#12243d]/60">Até 3 placas, separadas por vírgula. Ajuda a equipe na conferência.</p>
+            <input className={`${inputCls} mt-3 uppercase`} value={plates} onChange={(e) => setPlates(e.target.value.toUpperCase())} placeholder="ABC1D23, XYZ9876" />
+            <div className="mt-3"><Err m={err} /></div>
+            <button type="button" className={`${btnBlue} mt-3`} disabled={busy} onClick={() => void save()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Salvar placas</button>
+            {me && me.member.overdue_installments > 0 && <p className="mt-4 text-xs text-[#b53a1d]">Há parcela vencida no seu plano: a entrada pode ser conferida pela equipe.</p>}
+          </div>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+// ---------------------------------------------------------------- pagamentos
+interface Inst { id: string; number: number; label: string | null; due_date: string; amount_cents: number; status: string; paid_at: string | null;
+  charge: { billing_type: string; status: string; invoice_url: string | null; bank_slip_url: string | null; pix_payload: string | null; due_date: string } | null }
+function Pagamentos({ api }: { api: Api }) {
+  const [d, setD] = useState<{ today: string; installments: Inst[] } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const load = useCallback(() => { void api<NonNullable<typeof d>>({ action: 'payments' }).then((r) => { if (r.ok) setD(r); }); }, [api]);
+  useEffect(load, [load]);
+  const pay = async (i: Inst, type: 'BOLETO' | 'PIX') => {
+    setBusy(`${i.id}:${type}`); setErr(null);
+    const r = await api<{ charge: { invoice_url: string | null; bank_slip_url: string | null } }>({ action: 'pay', installment_id: i.id, billing_type: type });
+    setBusy(null);
+    if (!r.ok) return setErr(r.error);
+    load();
+    const url = type === 'BOLETO' ? r.charge.bank_slip_url ?? r.charge.invoice_url : null;
+    if (url && /^https:\/\//.test(url)) window.open(url, '_blank', 'noopener');
+  };
+  const copy = (id: string, t: string) => { void navigator.clipboard?.writeText(t); setCopied(id); setTimeout(() => setCopied(null), 2500); };
+  if (!d) return <Panel><Title t="Pagamentos" s="Suas cobranças e o histórico do que já foi pago." /><Loading /></Panel>;
+  return (
+    <Panel>
+      <Title t="Pagamentos" s="Suas cobranças e o histórico do que já foi pago." />
+      <Err m={err} />
+      {d.installments.length === 0 ? (
+        <div className="rounded-2xl border border-[#e1e8f1] bg-white px-4 py-8 text-center">
+          <FolderOpen className="mx-auto h-7 w-7 text-[#12243d]/40" strokeWidth={1.5} />
+          <p className="mt-2 text-sm font-bold text-[#0a2350]">Nenhum pagamento encontrado</p>
+          <p className="text-xs text-[#12243d]/60">Quando houver cobranças ou pagamentos, eles aparecerão aqui.</p>
+        </div>
+      ) : (
+        <ul className="mt-3 flex flex-col gap-2.5">
+          {d.installments.map((i) => {
+            const late = i.status === 'aberta' && i.due_date < d.today;
+            const st = i.status === 'paga' ? ['Paga', 'bg-[#43a83c]/10 text-[#2b7a26]'] : i.status === 'cancelada' ? ['Cancelada', 'bg-[#12243d]/5 text-[#12243d]/60'] : late ? ['Vencida', 'bg-[#ef5b35]/10 text-[#b53a1d]'] : ['Em aberto', 'bg-[#1b5fc8]/10 text-[#1b5fc8]'];
+            const c = i.charge;
+            return (
+              <li key={i.id} className="rounded-xl border border-[#e1e8f1] bg-white p-4">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <p className="min-w-0 flex-1 font-semibold text-[#0a2350]">{i.label ?? `Parcela ${i.number}`}</p>
+                  <p className="text-sm text-[#12243d]/70">{i.status === 'paga' ? `Paga em ${fmtD(i.paid_at)}` : `Vence ${fmtD(i.due_date)}`}</p>
+                  <p className="font-display font-bold tabular-nums text-[#0a2350]">{brl(i.amount_cents)}</p>
+                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${st[1]}`}>{st[0]}</span>
+                </div>
+                {i.status === 'aberta' && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {c?.billing_type === 'BOLETO' && (c.bank_slip_url || c.invoice_url) && <a href={(c.bank_slip_url || c.invoice_url)!} target="_blank" rel="noopener noreferrer" className={`${btnBlue} h-9 px-4 text-xs`}><FileText className="h-4 w-4" />Abrir boleto</a>}
+                    {c?.billing_type === 'PIX' && c.pix_payload && <button type="button" onClick={() => copy(i.id, c.pix_payload!)} className={`${btnBlue} h-9 px-4 text-xs`}><Copy className="h-4 w-4" />{copied === i.id ? 'Copiado!' : 'Copiar Pix copia e cola'}</button>}
+                    {c?.billing_type === 'PIX' && c.invoice_url && <a href={c.invoice_url} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#d3e2f0] px-4 text-xs font-bold text-[#0a2350]"><Eye className="h-4 w-4" />Ver QR Code</a>}
+                    {!c && (
+                      <>
+                        <button type="button" disabled={!!busy} onClick={() => void pay(i, 'BOLETO')} className={`${btnBlue} h-9 px-4 text-xs`}>{busy === `${i.id}:BOLETO` ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}Gerar boleto</button>
+                        <button type="button" disabled={!!busy} onClick={() => void pay(i, 'PIX')} className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-[#1b5fc8]/40 px-4 text-xs font-bold text-[#1b5fc8] disabled:opacity-50">{busy === `${i.id}:PIX` ? <Loader2 className="h-4 w-4 animate-spin" /> : null}Pagar com Pix</button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="mt-3 text-xs text-[#12243d]/55">O pagamento é confirmado sozinho em alguns minutos (boleto: até 3 dias úteis).</p>
+    </Panel>
+  );
+}
+
+// ---------------------------------------------------------------- documentos
+function Documentos({ api, base }: { api: Api; base: string }) {
+  const [docs, setDocs] = useState<Array<{ kind: string; title: string; description: string }> | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => { void api<{ docs: NonNullable<typeof docs> }>({ action: 'docs' }).then((r) => { if (r.ok) setDocs(r.docs); }); }, [api]);
+  const open = async (kind: string) => {
+    if (kind === 'regimento' || kind === 'privacidade') { window.open(`${base}/${kind}`, '_blank', 'noopener'); return; }
+    const w = window.open('', '_blank');
+    setBusy(kind); setErr(null);
+    const r = await api<{ url: string }>({ action: 'doc_url', kind });
+    setBusy(null);
+    if (!r.ok || !/^https:\/\//.test(r.url)) { w?.close(); setErr(r.ok ? 'Documento indisponível.' : r.error); return; }
+    if (w) { w.opener = null; w.location.href = r.url; } else window.location.assign(r.url);
+  };
+  return (
+    <Panel>
+      <Title t="Documentos" s="Consulte os documentos e termos do seu plano." />
+      <Err m={err} />
+      {!docs ? <Loading /> : docs.length === 0 ? <p className="text-sm text-[#12243d]/60">Nenhum documento disponível ainda.</p> : (
+        <ul className="mt-2 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {docs.map((d) => (
+            <li key={d.kind} className="flex flex-col rounded-xl border border-[#e1e8f1] bg-white p-5">
+              <span className="grid h-11 w-11 place-items-center rounded-full bg-[#eaf1fb] text-[#1b5fc8]">{d.kind === 'aditivo' ? <FileCheck2 className="h-5 w-5" /> : d.kind === 'contrato' ? <FileText className="h-5 w-5" /> : <ShieldCheck className="h-5 w-5" />}</span>
+              <p className="mt-4 font-bold text-[#0a2350]">{d.title}</p>
+              <p className="mt-1 flex-1 text-xs text-[#12243d]/60">{d.description}</p>
+              <button type="button" onClick={() => void open(d.kind)} className={`${btnBlue} mt-5 h-9 w-fit px-5 text-xs`}>{busy === d.kind ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}Visualizar</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}

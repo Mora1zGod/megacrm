@@ -1314,3 +1314,28 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   Aparência e mídia · Checkout · Pedidos (filtros, CSV, gaveta com "Conferir no ASAAS/Getnet" = `site-admin` `reconcile`) · Configurações.
   Prévia em iframe 1440/390, Publicar com nota, Histórico com restaurar. Boleto aparece como "Não integrado". Regimento entra oculto.
 - Testes: `pw_site3.js` (site 1440/390), `pw_admin3.js` (painel) com `site_mock.js` no scratchpad.
+
+## Portal do Associado + carnê no site (02/12/2026) — `20261203160000_portal_associado.sql`, edge `portal-associado`
+- **Carnê**: pedido do site com `site_orders.carne_installments` (N) e `carne_entry_pct`; `payment_method` continua 'pix'|'card' = como a
+  ENTRADA é paga (todo o caminho Pix/Getnet/avisos igual). `amount_cents` = entrada (sem desconto do Pix), `list_cents` = total. Na baixa,
+  `site_order_paid` → `_site_carne_installments`: parcela "Entrada" paga + N "Parcela k/N" abertas (`soc_installments.label`), vencimento no
+  mesmo dia dos meses seguintes (Postgres ajusta fim de mês); `site_carne_split` = mesma conta do site (`carneSplit`). Liga em Site e vendas →
+  Checkout (`site_settings.carne_enabled/carne_entry_pct/carne_installments`).
+- **Portal** `/site/:slug/portal/*` (`routes/site/portal/PortalApp.tsx`, cara do portal antigo: Início · Agendamento · Integrantes ·
+  Estacionamento · Pagamentos · Documentos). O associado NÃO tem conta no Supabase Auth: tudo pela edge `portal-associado` (service role,
+  sempre o sócio da sessão). Tabelas `portal_accounts/sessions/otps/devices/events` sem acesso para anon/authenticated.
+  Login: CPF + senha (PBKDF2-SHA256 310 mil) + código de 6 números no WhatsApp OFICIAL (modelo de Autenticação `site_settings.portal_otp_template`,
+  criado pelo CRM em Portal do associado → Configurações; sem ele/sem telefone → e-mail) em aparelho novo; "aparelho confiável" 30 dias.
+  Resposta igual para CPF que não existe; 5 senhas erradas = 15 min; limites por IP/CPF em `portal_events`; código 10 min/5 tentativas;
+  sessão 12 h, cai com 30 min parado; tokens só como SHA-256. O `zernio-webhook` troca o texto do código por "🔒 … (oculto)" no Atendimento.
+- Pagamentos do portal: gera boleto/Pix da parcela pelo ASAAS (mesma regra do `soc-cobranca`, `externalReference soc:`). Agendamento
+  (`soc_visits`, regras em site_settings `visit_*`), estacionamento (`soc_parking_passes`, QR `AMAIEST:<12>`, a equipe confere com
+  `soc_parking_check` — câmera ou código; sem cancela), foto do rosto (`soc_face_photos`, bucket privado de sócios; a equipe aprova/recusa
+  com `soc_face_review`; aprovar NÃO cadastra no aparelho facial).
+- CRM: Parque → **Portal do associado** (`/parque/portal`, `admin/PortalPage.tsx`) e aba **Portal** no sócio (`MemberPortalTab`:
+  `portal_member_status`, `portal_member_admin` reset_password/disable/enable/unlock — a equipe nunca vê nem define senha).
+- Site: contrato aparece PREENCHIDO com os dados do comprador antes do aceite (modelo vigente `soc_doc_templates` → `renderDocHtml` num iframe
+  `sandbox=""`); dados pessoais do checkout só na MEMÓRIA da página (sessionStorage guarda só plano/pessoas/forma); cartão Getnet abre DENTRO
+  do site (iframe com o `redirect_url`; `/retorno` dentro do quadro avisa a página por postMessage). Getnet `business-configurations` 404 =
+  parcelas/bandeiras ainda não cadastradas na Getnet (pedir ao suporte; formato BR não documentado).
+- Campos de dinheiro guardados como texto usam `maskMoney` (`lib/money.ts`): formata enquanto digita.

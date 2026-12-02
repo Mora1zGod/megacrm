@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { useMonthRevenue } from '@/hooks/useSales';
 import { formatBRL, formatBRLShort, parseMoney } from '@/lib/sales';
 import { useHideValues } from '@/hooks/useHideValues';
+import { maskMoney } from '@/lib/money';
 
 // Pill da meta do mês no topo (admin): vendido / meta + barra. Clique abre
 // o resumo, a edição da meta e o atalho para o Painel TV.
@@ -73,7 +74,7 @@ export function GoalPill() {
             <div className="flex gap-2">
               <input
                 value={goalRaw}
-                onChange={(e) => setGoalRaw(e.target.value)}
+                onChange={(e) => setGoalRaw(maskMoney(e.target.value))}
                 placeholder={data.goal ? 'Nova meta (R$)' : 'Meta do mês (R$)'}
                 inputMode="decimal"
                 className="min-w-0 flex-1 rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-fill-subtle)] px-2.5 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--accent-primary)]"

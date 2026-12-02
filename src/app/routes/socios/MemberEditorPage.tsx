@@ -4,8 +4,7 @@ import { toast } from 'sonner';
 import {
   Activity, AlertCircle, AlertTriangle, ArrowLeft, CalendarClock, CalendarDays, CheckCircle2, CreditCard, Eye, FileText, Hash, History, Home, Info, Layers, Loader2, Lock, Mail,
   MapPin, MessageCircle, MessageSquare, MoreHorizontal, Pencil, Phone, Plus, Receipt, RefreshCw, Save, ScanFace, ShieldCheck, StickyNote, UserRound, UsersRound, Wallet,
-  UploadCloud,
-} from 'lucide-react';
+  UploadCloud, Globe2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar } from '@/components/ui/Avatar';
 import { getSupabase } from '@/lib/supabase';
@@ -16,6 +15,7 @@ import { usePermission } from '../../providers/PermissionsProvider';
 import { Card, Field, Notice, SaveBar, Select, TabsBar } from './formParts';
 import { NoteDialog } from './SociosListParts';
 import { PocketTab } from './PocketTab';
+import { MemberPortalTab } from '../site/admin/PortalPage';
 import {
   AddendumTab, ContractStatusDialog, ContractTab, DependentDialog, DependentsTab, DocumentsTab, FacialTab, HistoryTab, InstallmentsTab, MEMBER_SELECT, type Ctx,
 } from './MemberTabs';
@@ -25,14 +25,16 @@ import {
   REL, cpfValid, dbError, fmtCpf, fmtDate, financialOf, inputCls, instState, maskCpf, onlyDigits, todayAcre, waLink, withReason, fmtDateTime,
   type Addendum, type ContractStatus, type Dependent, type Installment, type Member, type Plan, type PlanPrice, type SocEvent,
 } from './sociosShared';
+import { maskMoney } from '@/lib/money';
 
 // Tela 3 — cadastro e edição do sócio. /socios/novo cria; /socios/:id abre com abas (?aba=…).
-type Tab = 'resumo' | 'titular' | 'dependentes' | 'contrato' | 'parcelas' | 'documentos' | 'aditivos' | 'facial' | 'pocket' | 'historico';
+type Tab = 'resumo' | 'titular' | 'dependentes' | 'contrato' | 'parcelas' | 'documentos' | 'aditivos' | 'facial' | 'portal' | 'pocket' | 'historico';
 const TABS: { key: Tab; label: string; icon: React.ReactNode }[] = [
   { key: 'resumo', label: 'Resumo', icon: <Layers className="h-4 w-4" /> }, { key: 'titular', label: 'Titular', icon: <UserRound className="h-4 w-4" /> },
   { key: 'dependentes', label: 'Dependentes', icon: <UsersRound className="h-4 w-4" /> }, { key: 'contrato', label: 'Contrato', icon: <ShieldCheck className="h-4 w-4" /> },
   { key: 'parcelas', label: 'Parcelas', icon: <Receipt className="h-4 w-4" /> }, { key: 'documentos', label: 'Documentos', icon: <FileText className="h-4 w-4" /> },
   { key: 'aditivos', label: 'Aceites/Aditivos', icon: <StickyNote className="h-4 w-4" /> }, { key: 'facial', label: 'Acesso facial', icon: <ScanFace className="h-4 w-4" /> },
+  { key: 'portal', label: 'Portal', icon: <Globe2 className="h-4 w-4" /> },
   { key: 'pocket', label: 'Pocket', icon: <UploadCloud className="h-4 w-4" /> },
   { key: 'historico', label: 'Histórico', icon: <History className="h-4 w-4" /> },
 ];
@@ -50,7 +52,7 @@ const holderOf = (m: Member | null): Holder => ({
   address_street: m?.address_street ?? '', address_number: m?.address_number ?? '', address_district: m?.address_district ?? '', address_city: m?.address_city ?? '',
   address_uf: m?.address_uf ?? '', address: m?.address ?? '', fin_resp_name: m?.fin_resp_name ?? '', fin_resp_phone: m?.fin_resp_phone ? maskPhoneBR(m.fin_resp_phone) : '', notes: m?.notes ?? '',
   holder_phone2: m?.holder_phone2 ? maskPhoneBR(m.holder_phone2) : '', process_number: m?.process_number ?? '', payment_day: m?.payment_day != null ? String(m.payment_day) : '',
-  maintenance_frequency: m?.maintenance_frequency ?? '', maintenance_value: m?.maintenance_cents != null ? (m.maintenance_cents / 100).toFixed(2).replace('.', ',') : '',
+  maintenance_frequency: m?.maintenance_frequency ?? '', maintenance_value: m?.maintenance_cents != null ? maskMoney(String(m.maintenance_cents)) : '',
   payment_method_note: m?.payment_method_note ?? '',
 });
 const moneyCents = (s: string): number | null => {
@@ -169,7 +171,7 @@ function HolderForm({ h, setH, isNew, canEdit, canCpf, onRevealCpf }: { h: Holde
               <option value="">—</option><option value="mensal">Mensal</option><option value="anual">Anual</option><option value="vitalicia">Vitalícia</option>
             </select>
           </Field>
-          <Field label="R$ manutenção (titular + dependentes)" help="Valor combinado com o sócio. Não gera cobrança sozinho."><input className={inputCls} inputMode="decimal" value={h.maintenance_value} onChange={set('maintenance_value')} disabled={!canEdit} placeholder="0,00" /></Field>
+          <Field label="R$ manutenção (titular + dependentes)" help="Valor combinado com o sócio. Não gera cobrança sozinho."><input className={inputCls} inputMode="decimal" value={h.maintenance_value} onChange={(e) => setH({ ...h, maintenance_value: maskMoney(e.target.value) })} disabled={!canEdit} placeholder="0,00" /></Field>
           <Field label="Nº do processo"><input className={inputCls} value={h.process_number} onChange={set('process_number')} disabled={!canEdit} maxLength={60} /></Field>
           <Field label="Forma de pagamento" className="@min-[560px]/mem:col-span-4"><textarea aria-label="Forma de pagamento" className={`${inputCls} h-16 py-2`} value={h.payment_method_note} onChange={set('payment_method_note')} disabled={!canEdit} maxLength={500} /></Field>
         </div>
@@ -242,7 +244,7 @@ function NewMember() {
           </Field>
           <Field label="Preço de tabela (lote × pessoas)"><select className={inputCls} value={priceId} onChange={(e) => setPriceId(e.target.value)} disabled={!prices.length}>
             <option value="">{prices.length ? '— escolha —' : 'sem preço vigente cadastrado'}</option>{prices.map((p) => <option key={p.id} value={p.id}>Lote {p.lote ?? '—'} · {p.people ?? '—'} pessoa(s) · {brl(p.price_cents)}</option>)}</select></Field>
-          <Field label="Valor de aquisição (se diferente da tabela)"><input className={inputCls} inputMode="decimal" value={acq} onChange={(e) => setAcq(e.target.value)} placeholder={price ? brl(price.price_cents) : '0,00'} /></Field>
+          <Field label="Valor de aquisição (se diferente da tabela)"><input className={inputCls} inputMode="decimal" value={acq} onChange={(e) => setAcq(maskMoney(e.target.value))} placeholder={price ? brl(price.price_cents) : '0,00'} /></Field>
           <Field label="Nº do passaporte / contrato"><input className={inputCls} value={titulo} onChange={(e) => setTitulo(e.target.value)} maxLength={40} /></Field>
           <Field label="Data do contrato"><input className={inputCls} type="date" value={contractDate} onChange={(e) => setContractDate(e.target.value)} /></Field>
           <Field label="Situação inicial"><Select value={status} onChange={setStatus} options={{ rascunho: 'Rascunho', aguardando_documentos: 'Aguardando documentos', aguardando_aceite: 'Aguardando aceite' }} /></Field>
@@ -544,6 +546,7 @@ function ExistingMember({ id }: { id: string }) {
           {tab === 'documentos' && <DocumentsTab ctx={ctx} addendum={addendum} />}
           {tab === 'aditivos' && <AddendumTab ctx={ctx} addendum={addendum} />}
           {tab === 'facial' && <FacialTab ctx={ctx} onChanged={(m) => { setMember(m); void load(); }} />}
+          {tab === 'portal' && <MemberPortalTab memberId={member.id} canManage={canManage} />}
           {tab === 'pocket' && <PocketTab ctx={ctx} onChanged={(p) => setMember((m) => (m ? { ...m, ...p } : m))} />}
           {tab === 'historico' && <HistoryTab ctx={ctx} />}
           {canManage && <SaveBar dirty={dirty} saving={saving} onSave={() => void saveHolder()} onDiscard={() => { setH(base); setEditNotes(false); }} />}

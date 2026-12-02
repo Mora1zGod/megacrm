@@ -6,6 +6,7 @@ export interface SitePlan {
   id: string; name: string; family: string | null; summary: string | null;
   term_kind: string | null; term_value: number | null; paying_people_max: number | null; child_free_age: number | null;
   prices: SitePrice[]; contract: { url: string; title: string; version: string | null } | null;
+  contract_template?: { title: string; subtitle: string | null; blocks: Array<{ kind: 'titulo' | 'clausula' | 'texto' | 'assinaturas' | 'dependentes'; num?: string | null; text: string }>; version: number; version_label: string | null } | null;
 }
 export interface Attraction { title: string; text?: string; image?: string }
 export interface Faq { q: string; a: string }
@@ -23,17 +24,25 @@ export interface SiteData {
   content_version?: number | null;
   sales_open?: boolean;
   can_buy: boolean;
-  payments?: { pix: boolean; card: boolean; card_max_installments: number; pix_discount_pct: number };
+  payments?: { pix: boolean; card: boolean; card_max_installments: number; pix_discount_pct: number; carne?: { entry_pct: number; installments: number } | null };
+  portal?: boolean;
   plans: SitePlan[];
 }
 export interface SiteOrder {
   code: string; status: 'aguardando_pagamento' | 'pago' | 'cancelado' | 'expirado' | 'falhou'; plan_name: string; people: number;
   amount_cents: number; holder_name: string; created_at: string; due_date: string | null; paid_at: string | null;
   pix_payload?: string | null; pix_image?: string | null; invoice_url?: string | null;
-  payment_method?: 'pix' | 'card'; list_cents?: number | null; card_error?: string | null; lote?: number | null;
+  payment_method?: 'pix' | 'card'; list_cents?: number | null; carne?: CarneSplit | null; card_error?: string | null; lote?: number | null;
 }
 
 // Valor no Pix com desconto (mesma conta do servidor: arredonda para o centavo).
+// Carnê: entrada (% do preço de tabela) + N parcelas iguais no boleto; a última leva a diferença dos centavos (igual ao servidor).
+export interface CarneSplit { entry: number; each: number; last: number; n: number; total: number; pct: number }
+export function carneSplit(total: number, pct: number, n: number): CarneSplit {
+  const entry = Math.round(total * pct / 100);
+  const each = Math.floor((total - entry) / n);
+  return { entry, each, last: total - entry - each * (n - 1), n, total, pct };
+}
 export const pixPrice = (cents: number, pct: number) => Math.round(cents * (100 - Math.min(30, Math.max(0, pct || 0))) / 100);
 
 type Resp<T> = ({ ok: true } & T) | { ok: false; error: string };
@@ -67,16 +76,19 @@ export const ORDER_STATUS: Record<SiteOrder['status'], { label: string; cls: str
   falhou: { label: 'Não gerado', cls: 'bg-[#FDE4E1] text-[#9A2A1E]' },
 };
 
-// Pedido recém-criado: guarda CPF para a página do pedido acompanhar o pagamento (só nesta aba).
+// Pedido recém-criado. SEGURANÇA: o CPF fica só na MEMÓRIA da página (some ao sair do site, recarregar ou fechar) — nunca no
+// navegador. Na aba fica só o código do pedido (para voltar da página do cartão da Getnet); aí a página pede o CPF de novo.
+const orderCpf = new Map<string, string>();
 export function rememberOrder(code: string, cpf: string) {
-  try { sessionStorage.setItem(`amai_site_order:${code}`, cpf); sessionStorage.setItem('amai_site_last_order', code); } catch { /* sem storage */ }
+  orderCpf.set(code, cpf);
+  try { sessionStorage.setItem('amai_site_last_order', code); for (const k of Object.keys(sessionStorage)) if (k.startsWith('amai_site_order:')) sessionStorage.removeItem(k); } catch { /* sem storage */ }
 }
 // Último pedido desta aba (volta da página de cartão da Getnet).
 export function lastOrder(): string | null {
   try { const c = sessionStorage.getItem('amai_site_last_order'); return c && /^[A-Z0-9]{8}$/.test(c) ? c : null; } catch { return null; }
 }
 export function rememberedCpf(code: string): string | null {
-  try { return sessionStorage.getItem(`amai_site_order:${code}`); } catch { return null; }
+  return orderCpf.get(code) ?? null;
 }
 
 export const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
@@ -108,17 +120,29 @@ export const PARK_PHOTOS: Array<{ key: string; title: string }> = [
 ];
 export const photo = (key: string, small = false) => `/site/img/${key}${small ? '-p' : ''}.jpg`;
 
-// Rascunho da compra (só nesta aba): plano, pessoas, forma de pagamento e dados do titular — voltar entre as etapas não perde nada.
+// Rascunho da compra. SEGURANÇA (02/12): os DADOS PESSOAIS do titular ficam só na memória da página — voltar entre as etapas não perde
+// nada, mas sair do site, recarregar ou fechar apaga. Na aba (sessionStorage) fica só a escolha: plano, pessoas e forma de pagamento.
+// Sem mexer por 20 min, os dados pessoais somem também.
 export interface CheckoutDraft {
-  plan_id: string; price_id: string; people: number; method: 'pix' | 'card';
+  plan_id: string; price_id: string; people: number; method: 'pix' | 'card' | 'carne'; carne_entry?: 'pix' | 'card';
   holder?: { name: string; email: string; cpf: string; phone: string; birth: string; cep: string; street: string; number: string; district: string; complement: string; city: string; uf: string };
 }
 const DRAFT_KEY = 'amai_site_checkout';
+let memHolder: { h: NonNullable<CheckoutDraft['holder']>; at: number } | null = null;
+const HOLDER_TTL = 20 * 60_000;
 export function loadDraft(): CheckoutDraft | null {
-  try { const r = sessionStorage.getItem(DRAFT_KEY); return r ? (JSON.parse(r) as CheckoutDraft) : null; } catch { return null; }
+  let d: CheckoutDraft | null = null;
+  try { const r = sessionStorage.getItem(DRAFT_KEY); d = r ? (JSON.parse(r) as CheckoutDraft) : null; } catch { d = null; }
+  if (!d) return null;
+  if (d.holder) { delete d.holder; try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(d)); } catch { /* */ } } // limpa versão antiga que guardava dados
+  if (memHolder && Date.now() - memHolder.at < HOLDER_TTL) d.holder = memHolder.h; else memHolder = null;
+  return d;
 }
 export function saveDraft(d: CheckoutDraft | null) {
-  try { if (d) sessionStorage.setItem(DRAFT_KEY, JSON.stringify(d)); else sessionStorage.removeItem(DRAFT_KEY); } catch { /* sem storage */ }
+  if (!d) { memHolder = null; try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* */ } return; }
+  const { holder, ...choice } = d;
+  memHolder = holder ? { h: holder, at: Date.now() } : memHolder;
+  try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(choice)); } catch { /* sem storage */ }
 }
 export function cpfOk(v: string): boolean {
   const c = v.replace(/\D/g, '');

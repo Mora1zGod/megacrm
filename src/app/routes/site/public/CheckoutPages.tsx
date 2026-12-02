@@ -1,11 +1,12 @@
 // Etapas 2 (Seus dados) e 3 (Confira e assine), pedido (falta só o pagamento / confirmado), minhas compras e volta da Getnet.
-// O preço é refeito e conferido no servidor (site-public checkout); aqui só mostramos. Rascunho da compra fica na aba (sessionStorage).
+// O preço é refeito e conferido no servidor (site-public checkout); aqui só mostramos. Dados pessoais do rascunho ficam só na memória da página (siteApi saveDraft).
+import { renderDocHtml } from '../../socios/docTemplates';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, CircleCheck, Clock, Copy, CreditCard, FileText, Loader2, Lock, Pencil, QrCode, RefreshCw, ShieldCheck, Users, X } from 'lucide-react';
 import { lookupCep } from '@/lib/cnpj-lookup';
 import {
-  brl, callSite, cpfOk, dateOk, lastOrder, loadDraft, maskCep, maskCpf, maskDate, maskPhone, ORDER_STATUS, pixPrice, rememberedCpf, rememberOrder,
+  brl, callSite, cpfOk, dateOk, lastOrder, loadDraft, maskCep, maskCpf, maskDate, maskPhone, ORDER_STATUS, carneSplit, pixPrice, rememberedCpf, rememberOrder,
   saveDraft, UFS, type CheckoutDraft, type SiteData, type SiteOrder, type SitePlan,
 } from '../siteApi';
 import { fill, planLabel, termText, type SiteContent, type Tokens } from '../siteContent';
@@ -38,7 +39,7 @@ export function DadosPage({ base, data, content }: { base: string; data: SiteDat
   const [h, setH] = useState<Holder>(() => ({ ...EMPTY, ...(draft?.holder ?? {}) }));
   const [touched, setTouched] = useState(false);
   if (!draft || !plan || !price) return <Navigate to={`${base}#simular`} replace />;
-  const card = draft.method === 'card';
+  const card = draft.method === 'card' || (draft.method === 'carne' && draft.carne_entry === 'card');
   const set = (k: keyof Holder, v: string) => setH((x) => ({ ...x, [k]: v }));
   const errs: Partial<Record<keyof Holder, string>> = {};
   if (h.name.trim().length < 5 || !h.name.trim().includes(' ')) errs.name = 'Informe o nome completo.';
@@ -126,7 +127,11 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
   const nav = useNavigate();
   const { draft, plan, price } = useDraftPlan(data);
   const pay = payInfo(data);
-  const [method, setMethod] = useState<'pix' | 'card'>(draft?.method ?? 'pix');
+  const isCarne = draft?.method === 'carne' && !!pay.carne;
+  const [method, setMethod] = useState<'pix' | 'card'>(() => {
+    const m = draft?.method === 'carne' ? draft.carne_entry : draft?.method;
+    return m === 'card' && pay.card ? 'card' : pay.pix ? 'pix' : 'card';
+  });
   const [accept, setAccept] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -134,14 +139,15 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
   if (!draft || !plan || !price) return <Navigate to={`${base}#simular`} replace />;
   if (!draft.holder) return <Navigate to={`${base}/comprar/dados`} replace />;
   const h = draft.holder;
-  const total = method === 'pix' ? pixPrice(price.price_cents, pay.pct) : price.price_cents;
+  const carne = isCarne && pay.carne ? carneSplit(price.price_cents, pay.carne.entry_pct, pay.carne.installments) : null;
+  const total = carne ? carne.entry : method === 'pix' ? pixPrice(price.price_cents, pay.pct) : price.price_cents;
   const term = termText(plan);
   const ck = content.checkout;
   const tok = tokensFor(plan);
   const regimentoOn = content.pages.regimento?.visible && !!content.regimento.body;
   const privOn = content.pages.privacidade?.visible && !!content.privacidade.body;
   const changeMethod = (m: 'pix' | 'card') => {
-    setMethod(m); saveDraft({ ...draft, method: m });
+    setMethod(m); saveDraft(isCarne ? { ...draft, method: 'carne', carne_entry: m } : { ...draft, method: m });
     if (m === 'card' && !(h.street && h.number && h.cep && h.city && h.uf)) nav(`${base}/comprar/dados`);
   };
   const submit = async (e: FormEvent) => {
@@ -150,15 +156,14 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
     setBusy(true); setErr(null);
     const toIso = (d: string) => { const m = d.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : d; };
     const r = await callSite<{ code: string; pay_url?: string }>({
-      action: 'checkout', site: slug, plan_id: plan.id, price_id: price.id, method, accept_terms: true,
+      action: 'checkout', site: slug, plan_id: plan.id, price_id: price.id, method, carne: isCarne, accept_terms: true,
       holder: { name: h.name, cpf: h.cpf, email: h.email, phone: h.phone, birth: toIso(h.birth), cep: h.cep, street: h.street, number: h.number, district: h.district, complement: h.complement, city: h.city, uf: h.uf },
       dependents: [],
     });
     if (!r.ok) { setBusy(false); setErr(r.error); return; }
     rememberOrder(r.code, h.cpf.replace(/\D/g, ''));
     saveDraft(null);
-    if (r.pay_url && /^https:\/\//.test(r.pay_url)) { window.location.assign(r.pay_url); return; }
-    nav(`${base}/pedido/${r.code}`);
+    nav(`${base}/pedido/${r.code}`);   // cartão: a página do pedido abre o formulário da Getnet dentro do site
   };
   const Row = ({ k, v }: { k: string; v: string }) => (
     <p className="flex flex-wrap items-baseline justify-between gap-x-4 py-1 text-sm"><span className="text-[#12243d]/60">{k}</span><span className="font-semibold text-[#0a2350]">{v}</span></p>
@@ -194,13 +199,16 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
             </ul>
             <div className="mt-3 border-t border-[#d3e2f0] pt-3">
               <p className="text-sm font-semibold text-[#0a2350] tabular-nums">
-                {method === 'pix'
+                {carne
+                  ? `Boleto (carnê): entrada de ${brl(carne.entry)} no ${method === 'pix' ? 'PIX' : 'cartão'} + ${carne.n}x de ${brl(carne.each)}${carne.last !== carne.each ? ` (última ${brl(carne.last)})` : ''} no boleto`
+                  : method === 'pix'
                   ? `PIX à vista: ${brl(total)}${pay.pct > 0 ? ` (${String(pay.pct).replace('.', ',')}% de desconto)` : ''}`
                   : `Cartão de crédito: ${brl(total)}${pay.maxInst > 1 ? ` — em até ${pay.maxInst}x sem juros` : ''}`}
               </p>
-              {pay.pix && pay.card && (
+              {carne && <p className="mt-1.5 text-xs text-[#12243d]/60">Total do contrato: {brl(carne.total)}, sem juros. Os boletos das parcelas ficam no Portal do Associado, com vencimento todo mês no mesmo dia do pagamento da entrada.</p>}
+              {carne && pay.pix && pay.card && (
                 <div className="mt-3">
-                  <p className="mb-2 text-xs text-[#12243d]/60">Pagar no</p>
+                  <p className="mb-2 text-xs text-[#12243d]/60">Pagar a entrada no</p>
                   <div className="grid grid-cols-2 gap-2">
                     {(['pix', 'card'] as const).map((m) => (
                       <button key={m} type="button" aria-pressed={method === m} onClick={() => changeMethod(m)}
@@ -235,19 +243,61 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
       {dlg && (
         <Dialog title={dlg === 'docs' ? ck.docs_title : ck.decl_title} onClose={() => setDlg(null)}>
           {dlg === 'docs' ? (
-            <ul className="flex flex-col gap-2 text-sm">
-              {plan.contract
-                ? <li><a href={plan.contract.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-[1rem] border border-[#d3e2f0] px-4 py-3 font-semibold text-[#1b5fc8] hover:border-[#1b5fc8]"><FileText className="h-4 w-4" />{plan.contract.title || 'Contrato'}{plan.contract.version ? ` (${plan.contract.version})` : ''}</a></li>
-                : <li className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-[#b53a1d]">O contrato deste plano ainda não foi anexado. Fale com a nossa equipe antes de comprar.</li>}
-              {regimentoOn && <li><a href={`${base}/regimento`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-[1rem] border border-[#d3e2f0] px-4 py-3 font-semibold text-[#1b5fc8] hover:border-[#1b5fc8]"><FileText className="h-4 w-4" />{content.regimento.title}{content.regimento.version ? ` (${content.regimento.version})` : ''}</a></li>}
-              {privOn && <li><a href={`${base}/privacidade`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-[1rem] border border-[#d3e2f0] px-4 py-3 font-semibold text-[#1b5fc8] hover:border-[#1b5fc8]"><FileText className="h-4 w-4" />{content.privacidade.title}{content.privacidade.version ? ` (${content.privacidade.version})` : ''}</a></li>}
-            </ul>
+            <DocsViewer plan={plan} people={draft.people} total={price.price_cents} holder={h} regimento={regimentoOn ? content.regimento : null} privacidade={privOn ? content.privacidade : null} base={base} />
           ) : (
             <div className="whitespace-pre-line text-sm leading-relaxed text-[#12243d]/80">{fill(ck.decl_body, tok) ?? ck.decl_body}</div>
           )}
         </Dialog>
       )}
     </CheckoutShell>
+  );
+}
+
+// Documentos do contrato DENTRO do site (como no Pocket): o modelo publicado em Planos preenchido com os dados do comprador,
+// em abas Contrato / Regimento / Privacidade. O HTML é gerado aqui e mostrado num quadro sem scripts (sandbox).
+function DocsViewer({ plan, people, total, holder, regimento, privacidade, base }: {
+  plan: SitePlan; people: number; total: number; holder: NonNullable<ReturnType<typeof loadDraft>>['holder'];
+  regimento: { title: string; body: string } | null; privacidade: { title: string; body: string } | null; base: string;
+}) {
+  const tabs = [
+    (plan.contract_template || plan.contract) && { k: 'contrato', l: 'Contrato' },
+    regimento && { k: 'regimento', l: 'Regimento Interno' },
+    privacidade && { k: 'privacidade', l: 'Privacidade' },
+  ].filter(Boolean) as Array<{ k: string; l: string }>;
+  const [tab, setTab] = useState(tabs[0]?.k ?? 'contrato');
+  const html = useMemo(() => {
+    const t = plan.contract_template;
+    if (!t || !holder) return null;
+    const now = new Date(Date.now() - 5 * 3600_000);
+    const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+    const vars: Record<string, string> = Object.fromEntries(Object.entries({
+      nome: holder.name.toUpperCase(), cpf: holder.cpf, nascimento: holder.birth, email: holder.email, telefone: holder.phone,
+      endereco: [holder.street, holder.number].filter(Boolean).join(', '), bairro: holder.district, cidade: holder.city, uf: holder.uf, cep: holder.cep,
+      plano: plan.name, pessoas: String(people), valor: brl(total),
+      data_contrato: now.toISOString().slice(0, 10).split('-').reverse().join('/'), data_hoje: now.toISOString().slice(0, 10).split('-').reverse().join('/'),
+      data_extenso: `${now.getUTCDate()} de ${MONTHS[now.getUTCMonth()]} de ${now.getUTCFullYear()}`,
+    }).filter(([, v]) => v && String(v).trim()));
+    return renderDocHtml({ ...t, status: 'vigente', kind: 'contrato' }, vars, [], `${plan.name} — o nº do passaporte e do contrato saem depois do pagamento`);
+  }, [plan, people, total, holder]);
+  return (
+    <div>
+      {tabs.length > 1 && (
+        <div className="mb-3 flex flex-wrap gap-2">
+          {tabs.map((t) => (
+            <button key={t.k} type="button" onClick={() => setTab(t.k)} aria-pressed={tab === t.k}
+              className={`rounded-full border-2 px-4 py-1.5 text-xs font-bold ${tab === t.k ? 'border-[#1b5fc8] bg-[#1b5fc8] text-white' : 'border-[#d3e2f0] text-[#0a2350]'}`}>{t.l}</button>
+          ))}
+        </div>
+      )}
+      {tab === 'contrato' && (html
+        ? <iframe title="Contrato" sandbox="" srcDoc={html} className="h-[60vh] w-full rounded-[1rem] border border-[#d3e2f0] bg-white" />
+        : plan.contract
+          ? <a href={plan.contract.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-[1rem] border border-[#d3e2f0] px-4 py-3 text-sm font-semibold text-[#1b5fc8]"><FileText className="h-4 w-4" />{plan.contract.title || 'Contrato'}</a>
+          : <p className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm text-[#b53a1d]">O contrato deste plano ainda não foi publicado. Fale com a nossa equipe antes de comprar.</p>)}
+      {tab === 'regimento' && regimento && <div className="h-[60vh] overflow-auto whitespace-pre-line rounded-[1rem] border border-[#d3e2f0] bg-white p-5 text-sm leading-relaxed text-[#12243d]/85"><p className="mb-3 font-bold text-[#0a2350]">{regimento.title}</p>{regimento.body}</div>}
+      {tab === 'privacidade' && privacidade && <div className="h-[60vh] overflow-auto whitespace-pre-line rounded-[1rem] border border-[#d3e2f0] bg-white p-5 text-sm leading-relaxed text-[#12243d]/85"><p className="mb-3 font-bold text-[#0a2350]">{privacidade.title}</p>{privacidade.body}</div>}
+      <p className="mt-3 text-xs text-[#12243d]/55">Você recebe a via do contrato no Portal do Associado depois da compra. <a className="underline" href={`${base}/termos`} target="_blank" rel="noreferrer">Termos de uso</a></p>
+    </div>
   );
 }
 
@@ -290,11 +340,27 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
   const [copied, setCopied] = useState(false);
   const [paying, setPaying] = useState(false);
   const [payErr, setPayErr] = useState<string | null>(null);
+  // Cartão DENTRO do site: o formulário da Getnet abre num quadro (iframe) aqui na página — o número do cartão vai direto para a
+  // Getnet, nunca passa pelo nosso sistema. Ao terminar, a Getnet volta para /retorno DENTRO do quadro, que avisa esta página.
+  const [cardUrl, setCardUrl] = useState<string | null>(null);
+  const autoCard = useRef(false);
   const fetchOrder = async (poll = false) => {
     const r = await callSite<{ order: SiteOrder }>({ action: 'status', site: slug, code, cpf: cpf.replace(/\D/g, ''), poll });
     if (r.ok) { setOrder(r.order); setErr(null); rememberOrder(code, cpf.replace(/\D/g, '')); } else if (!poll) { setErr(r.error); setAsked(false); }
   };
   useEffect(() => { if (asked) void fetchOrder(); }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin || (e.data as { type?: string } | null)?.type !== 'amai-getnet-retorno') return;
+      setCardUrl(null); void fetchOrder();
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    // pedido de cartão aguardando: já abre o formulário da Getnet na página (uma vez)
+    if (order?.payment_method === 'card' && order.status === 'aguardando_pagamento' && !order.card_error && !cardUrl && !autoCard.current) { autoCard.current = true; void payCard(); }
+  }, [order?.status, order?.payment_method]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (order?.status !== 'aguardando_pagamento') return;
     const t = window.setInterval(() => { if (!document.hidden) void fetchOrder(true); }, 5000);
@@ -307,7 +373,7 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
   const payCard = async () => {
     setPaying(true); setPayErr(null);
     const r = await callSite<{ pay_url: string }>({ action: 'card_pay', site: slug, code, cpf: cpf.replace(/\D/g, '') });
-    if (r.ok && /^https:\/\//.test(r.pay_url)) { window.location.assign(r.pay_url); return; }
+    if (r.ok && /^https:\/\/([a-z0-9-]+\.)*globalgetnet\.com\//i.test(r.pay_url)) { setCardUrl(r.pay_url); setPaying(false); return; }
     setPaying(false); setPayErr(r.ok ? 'Não foi possível abrir o pagamento.' : r.error);
   };
   if (!asked) {
@@ -357,6 +423,13 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
               </div>
               <p className="mt-1.5 text-xs text-[#12243d]/55">Nossa equipe confere seus dados e documentos e fala com você pelo WhatsApp. O acesso ao parque é liberado depois dessa conferência.</p>
             </div>
+            {order.carne && (
+              <div className="rounded-[1.5rem] border border-[#f6c60e] bg-[#f6c60e]/10 px-4 py-3.5 text-sm text-[#0a2350]">
+                <p className="font-bold">Carnê: {order.carne.n} parcelas de {brl(order.carne.each)} no boleto</p>
+                <p className="mt-1 text-xs text-[#12243d]/70">As parcelas já estão no Portal do Associado. Entre com seu CPF (no primeiro acesso, clique em "Primeiro acesso" e crie sua senha) para gerar cada boleto ou Pix.</p>
+                {data.portal && <Link to={`${base}/portal`} className="mt-3 inline-flex items-center gap-2 rounded-full bg-[#1b5fc8] px-4 py-2 text-xs font-bold text-white">Acessar o Portal do Associado<ArrowRight className="h-3.5 w-3.5" /></Link>}
+              </div>
+            )}
             {wa(data.site.sales_whatsapp) && (
               <a href={wa(data.site.sales_whatsapp, waMsg)!} target="_blank" rel="noopener noreferrer" className="flex w-full items-center justify-center gap-2.5 rounded-full bg-[#25D366] px-6 py-4 font-display text-base font-bold text-white transition-opacity hover:opacity-90">
                 <WhatsIcon className="h-5 w-5" />{ck.paid_cta}
@@ -376,7 +449,7 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
         <Card className="text-center">
           <span className={`inline-block rounded-full px-4 py-1.5 text-sm font-bold ${st.cls}`}>{st.label}</span>
           <h1 className="mt-4 font-display text-2xl font-bold text-[#0a2350]">Pedido {order.code}</h1>
-          <p className="mt-2 text-sm text-[#12243d]/65">{label} · {brl(order.amount_cents)}</p>
+          <p className="mt-2 text-sm text-[#12243d]/65">{label} · {brl(order.amount_cents)}{order.carne ? ` (entrada do carnê; depois ${order.carne.n}x de ${brl(order.carne.each)} no boleto)` : ''}</p>
           <p className="mt-4 text-sm text-[#12243d]/70">Este pedido não está mais aguardando pagamento.</p>
           <Link to={`${base}#simular`} className={`mt-6 ${btnYellow}`}>Fazer um novo pedido<ArrowRight className="h-4 w-4" /></Link>
         </Card>
@@ -401,9 +474,19 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
               <p className="rotulo-secao text-[#12243d]/55">Cartão de crédito</p>
               <p className="mt-1 font-display text-3xl font-extrabold text-[#0a2350] tabular-nums">{brl(order.amount_cents)}</p>
               {order.card_error && <p role="alert" className="mt-3 rounded-[1rem] bg-[#ef5b35]/10 px-4 py-2.5 text-sm font-semibold text-[#b53a1d]">{order.card_error}</p>}
+              {cardUrl ? (
+                <div className="mt-3 text-left">
+                  <iframe src={cardUrl} title="Pagamento com cartão — Getnet" allow="payment"
+                    sandbox="allow-scripts allow-forms allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+                    className="h-[720px] w-full rounded-[1rem] border border-[#d3e2f0] bg-white" />
+                  <p className="mt-2 flex items-center justify-center gap-1.5 text-center text-[11px] text-[#12243d]/55"><Lock className="h-3 w-3" />Ambiente seguro da Getnet. O número do cartão não passa pelo nosso sistema.</p>
+                  <a href={cardUrl} target="_blank" rel="noopener noreferrer" className="mt-1 block text-center text-[11px] font-semibold text-[#1b5fc8] underline-offset-2 hover:underline">O formulário não carregou? Abrir em outra aba</a>
+                </div>
+              ) : (
               <button type="button" disabled={paying} onClick={() => void payCard()} className="mx-auto mt-3 flex w-full max-w-sm items-center justify-center gap-2 rounded-full bg-[#f6c60e] px-4 py-3.5 font-display text-sm font-bold text-[#0a2350] transition-colors hover:bg-[#ffdf6b] disabled:opacity-60">
                 {paying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}{order.card_error ? 'Tentar outro cartão' : 'Pagar com cartão'}
               </button>
+              )}
               {payErr && <p role="alert" className="mt-2 text-xs font-semibold text-[#b53a1d]">{payErr}</p>}
               <p className="mt-2.5 flex items-center justify-center gap-1.5 text-[11px] text-[#12243d]/55"><RefreshCw className="h-3 w-3" />{ck.pix_note}</p>
             </div>
@@ -477,6 +560,11 @@ export function MinhasComprasPage({ base, slug }: { base: string; slug: string }
 // ---------------------------------------------------------------- volta da Getnet
 export function RetornoPage({ base }: { base: string }) {
   const code = lastOrder();
+  const framed = typeof window !== 'undefined' && window.self !== window.top;
+  useEffect(() => {
+    if (framed) { try { window.parent.postMessage({ type: 'amai-getnet-retorno' }, window.location.origin); } catch { /* */ } }
+  }, [framed]);
+  if (framed) return <div className="grid h-40 place-items-center text-sm text-[#12243d]/60"><Loader2 className="mb-2 h-6 w-6 animate-spin text-[#1b5fc8]" />Conferindo o pagamento…</div>;
   if (code) return <Navigate to={`${base}/pedido/${code}`} replace />;
   return (
     <CheckoutShell>

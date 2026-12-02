@@ -119,7 +119,16 @@ Deno.serve(async (req) => {
     if (action === 'business') {
       const ctx = await loadGetnet(org);
       if (!ctx) return fail('Salve as credenciais primeiro.');
-      const r = await getnetFetch(ctx, '/dpy/web-checkout/v1/business-configurations');
+      let r: Record<string, unknown>;
+      try {
+        r = await getnetFetch(ctx, '/dpy/web-checkout/v1/business-configurations');
+      } catch (e) {
+        // 404 = a loja ainda não tem parcelas/bandeiras cadastradas no Web Checkout (o cliente vê só "1x à vista")
+        if (e instanceof GetnetError && /404|not found/i.test(e.message)) {
+          return fail('A Getnet ainda não cadastrou as parcelas e bandeiras desta loja no Web Checkout — por isso o cliente vê só "1x à vista". Peça ao suporte/gerente da Getnet: "configurar no Web Checkout (business configurations) do seller da AMAI PARK o crédito Visa, Master, Elo, Amex e Hipercard com parcelado lojista sem juros de 2x a 12x, débito e Pix".');
+        }
+        throw e;
+      }
       const credit = (r.credit ?? {}) as Record<string, unknown>;
       const brands = Array.isArray(credit.brands) ? (credit.brands as Array<Record<string, unknown>>) : [];
       const summary = brands.map((b) => {

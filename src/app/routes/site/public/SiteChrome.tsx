@@ -25,7 +25,7 @@ export function LogoBox({ src, className = '' }: { src: string; className?: stri
   );
 }
 
-export function Header({ base, logo, whatsapp }: { base: string; logo: string; whatsapp: string | null }) {
+export function Header({ base, logo, whatsapp, portal = false }: { base: string; logo: string; whatsapp: string | null; portal?: boolean }) {
   const central = wa(whatsapp, WA_HELLO);
   return (
     <header className="sticky top-0 z-50 border-b border-[#d3e2f0] bg-white/95 backdrop-blur">
@@ -41,7 +41,7 @@ export function Header({ base, logo, whatsapp }: { base: string; logo: string; w
             </a>
           )}
           {central && <span className="hidden h-6 w-px bg-[#d3e2f0] md:block" aria-hidden="true" />}
-          <Link to={`${base}/minhas-compras`} className="inline-flex items-center justify-center gap-1.5 rounded-full px-2 py-2 text-[13px] font-semibold text-[#0a2350] transition-colors hover:text-[#1b5fc8]">
+          <Link to={portal ? `${base}/portal` : `${base}/minhas-compras`} className="inline-flex items-center justify-center gap-1.5 rounded-full px-2 py-2 text-[13px] font-semibold text-[#0a2350] transition-colors hover:text-[#1b5fc8]">
             <UserRound className="h-4 w-4" strokeWidth={1.75} />Entrar
           </Link>
           <Link to={`${base}#simular`} className="inline-flex items-center justify-center gap-2 rounded-full bg-[#f6c60e] px-4 py-2 text-[13px] font-semibold text-[#0a2350] transition-colors hover:bg-[#ffdf6b]">

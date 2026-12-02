@@ -8,6 +8,7 @@ import { getSupabase } from '@/lib/supabase';
 import { formatPhone } from '@/lib/format';
 import { useAppUser } from '@/app/providers/AppUserProvider';
 import { usePermission } from '../../providers/PermissionsProvider';
+import { maskMoney } from '@/lib/money';
 
 // /monitoramento — saúde do atendimento num lugar só (20261112190000_monitoring.sql → monitor_overview()).
 // Nasceu do dia em que o número oficial ficou recusando tudo (Meta 131042) e o CRM mostrava "enviado".
@@ -75,7 +76,7 @@ function Stat({ label, value, tone }: { label: string; value: ReactNode; tone?: 
 
 function SpendSettings({ data, canEdit, onSaved }: { data: NonNullable<Overview['wa_gasto']>; canEdit: boolean; onSaved: () => void }) {
   const { orgId } = useAppUser();
-  const toTxt = (c: number) => (c ? (c / 100).toFixed(2).replace('.', ',') : '');
+  const toTxt = (c: number) => (c ? maskMoney(String(c)) : '');
   const [f, setF] = useState({
     marketing: toTxt(data.precos.marketing), utility: toTxt(data.precos.utility), authentication: toTxt(data.precos.authentication),
     limite: toTxt(data.limite_mes_centavos), alertas: data.alertas_ligados,
@@ -105,7 +106,7 @@ function SpendSettings({ data, canEdit, onSaved }: { data: NonNullable<Overview[
           <label key={k} className="space-y-1 text-xs text-[var(--color-text-secondary)]">
             <span>{l} (R$)</span>
             <input className={input} inputMode="decimal" disabled={!canEdit} value={f[k]} placeholder="0,00"
-              onChange={(e) => setF({ ...f, [k]: e.target.value.replace(/[^\d,.]/g, '') })} />
+              onChange={(e) => setF({ ...f, [k]: maskMoney(e.target.value) })} />
           </label>
         ))}
       </div>

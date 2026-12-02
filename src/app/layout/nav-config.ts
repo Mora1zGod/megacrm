@@ -21,8 +21,7 @@ import {
   Activity,
   BadgeCheck,
   Layers3,
-  type LucideIcon,
-} from 'lucide-react';
+  type LucideIcon, UserRoundCheck } from 'lucide-react';
 
 export interface NavItem {
   to: string;
@@ -61,6 +60,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/planos', label: 'Planos e passaportes', icon: Layers3, group: 'Parque', perm: 'socios.view' },
   { to: '/recadastramentos', label: 'Recadastramento', icon: IdCard, group: 'Parque', perm: 'recad.view' },
   { to: '/parque/site', label: 'Site e vendas', icon: Globe, group: 'Parque', perm: 'site.view' },
+  { to: '/parque/portal', label: 'Portal do associado', icon: UserRoundCheck, group: 'Parque', perm: 'socios.view' },
   { to: '/campaigns', label: 'Campanhas', icon: Megaphone, group: 'Engajamento', perm: 'campaigns.view' },
   { to: '/automations', label: 'Automações', icon: Zap, group: 'Engajamento', perm: 'automations.view' },
   { to: '/ai-agent', label: 'Agente de IA', icon: Bot, group: 'Engajamento', perm: 'settings.ai' },

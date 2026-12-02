@@ -19,6 +19,7 @@ import {
   type Addendum, type Plan, type PlanPrice, type SaleChannel, type SocDoc,
 } from '../socios/sociosShared';
 import { PlanStatusDialog, termText } from './PlanosPage';
+import { maskMoney } from '@/lib/money';
 
 // Tela 4 — editor de plano (/planos/:id). Serve para todas as famílias; o aditivo fica separado das regras efetivas.
 // Plano publicado: regra de contrato travada (duplicar versão). Aditivo: minuta → jurídico → publicado → aceite → aplicável.
@@ -468,7 +469,7 @@ function PricesCard({ plan, prices, canPlans, onChanged }: { plan: Plan; prices:
         <div className="mt-4 grid gap-3 rounded-[var(--radius-control)] bg-[var(--color-surface-raised)] p-3 @min-[700px]/pe:grid-cols-6">
           <Field label="Lote"><input className={inputCls} inputMode="numeric" value={form.lote} onChange={(e) => setForm((x) => ({ ...x, lote: onlyDigits(e.target.value).slice(0, 2) }))} /></Field>
           <Field label="Pessoas"><input className={inputCls} inputMode="numeric" value={form.people} onChange={(e) => setForm((x) => ({ ...x, people: onlyDigits(e.target.value).slice(0, 2) }))} /></Field>
-          <Field label="Valor (R$)" required><input className={inputCls} inputMode="decimal" value={form.value} onChange={(e) => setForm((x) => ({ ...x, value: e.target.value }))} placeholder="0,00" /></Field>
+          <Field label="Valor (R$)" required><input className={inputCls} inputMode="decimal" value={form.value} onChange={(e) => setForm((x) => ({ ...x, value: maskMoney(e.target.value) }))} placeholder="0,00" /></Field>
           <Field label="Vale de" required><input className={inputCls} type="date" value={form.from} onChange={(e) => setForm((x) => ({ ...x, from: e.target.value }))} /></Field>
           <Field label="Até (opcional)"><input className={inputCls} type="date" value={form.to} onChange={(e) => setForm((x) => ({ ...x, to: e.target.value }))} /></Field>
           <div className="flex items-end"><Button className="w-full" onClick={() => void add()} loading={busy}><Plus className="h-4 w-4" /> Incluir</Button></div>
@@ -526,7 +527,7 @@ function ChangePricesDialog({ plan, prices, onClose, onDone }: { plan: Plan; pri
             <tr key={p.id} className="border-t border-[var(--color-border-soft)]">
               <td className="py-1.5">{p.lote ? `${p.lote}º` : '—'}</td><td className="py-1.5">{p.people ?? '—'}</td>
               <td className="py-1.5 text-right tabular-nums text-[var(--color-text-secondary)]">{brl(p.price_cents)}</td>
-              <td className="py-1.5 pl-3"><input aria-label={`Novo valor para ${p.people ?? '—'} pessoa(s)`} className={`${inputCls} h-9 ${cents == null || cents <= 0 ? 'border-[var(--color-error)]' : cents !== p.price_cents ? 'border-[var(--accent-primary)] font-semibold' : ''}`} inputMode="decimal" value={vals[p.id] ?? ''} onChange={(e) => setVals((v) => ({ ...v, [p.id]: e.target.value }))} /></td>
+              <td className="py-1.5 pl-3"><input aria-label={`Novo valor para ${p.people ?? '—'} pessoa(s)`} className={`${inputCls} h-9 ${cents == null || cents <= 0 ? 'border-[var(--color-error)]' : cents !== p.price_cents ? 'border-[var(--accent-primary)] font-semibold' : ''}`} inputMode="decimal" value={vals[p.id] ?? ''} onChange={(e) => setVals((v) => ({ ...v, [p.id]: maskMoney(e.target.value) }))} /></td>
             </tr>
           ))}
         </tbody>
@@ -734,8 +735,8 @@ function AddendumEditor({ a, docs, canPlans, canApprove, accepted, onChanged }: 
         <div className="grid gap-3 @min-[700px]/pe:grid-cols-2">
           <Field label="Título"><input className={inputCls} value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} disabled={!editable} maxLength={160} /></Field>
           <Field label="Versão / identificação"><input className={inputCls} value={v.version_label} onChange={(e) => setV({ ...v, version_label: e.target.value })} disabled={!editable} maxLength={80} /></Field>
-          <Field label="Manutenção do titular (R$/mês)" help="Proposta da minuta. Só vale após aprovação, publicação, aceite e abertura da 1ª fase."><input className={inputCls} inputMode="decimal" value={v.holder} onChange={(e) => setV({ ...v, holder: e.target.value })} disabled={!editable} /></Field>
-          <Field label="Por dependente ativo e validado (R$/mês)"><input className={inputCls} inputMode="decimal" value={v.dep} onChange={(e) => setV({ ...v, dep: e.target.value })} disabled={!editable} /></Field>
+          <Field label="Manutenção do titular (R$/mês)" help="Proposta da minuta. Só vale após aprovação, publicação, aceite e abertura da 1ª fase."><input className={inputCls} inputMode="decimal" value={v.holder} onChange={(e) => setV({ ...v, holder: maskMoney(e.target.value) })} disabled={!editable} /></Field>
+          <Field label="Por dependente ativo e validado (R$/mês)"><input className={inputCls} inputMode="decimal" value={v.dep} onChange={(e) => setV({ ...v, dep: maskMoney(e.target.value) })} disabled={!editable} /></Field>
           <Field label="Meses com valor fixo (cobrança efetiva)"><input className={inputCls} inputMode="numeric" value={v.fixed} onChange={(e) => setV({ ...v, fixed: onlyDigits(e.target.value).slice(0, 3) })} disabled={!editable} /></Field>
           <Field label="Reajuste após cada ciclo (%)" help="Aparece na minuta; só vale se a versão final aprovar (marcado na aprovação)."><input className={inputCls} inputMode="decimal" value={v.adjust} onChange={(e) => setV({ ...v, adjust: e.target.value })} disabled={!editable} /></Field>
           <Field label="Cedente do aditivo" help="Conforme o documento. A minuta traz AMAZON EVENTOS LTDA no cabeçalho — confirmar com o jurídico. O sistema não troca sozinho."><input className={inputCls} value={v.cedente} onChange={(e) => setV({ ...v, cedente: e.target.value })} disabled={!editable} maxLength={160} /></Field>

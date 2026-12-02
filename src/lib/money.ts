@@ -39,3 +39,6 @@ export function splitInstallments(totalCents: number, n: number): number[] {
   const rest = totalCents - base * n;
   return Array.from({ length: n }, (_, i) => base + (i === 0 ? rest : 0));
 }
+
+// Campo de dinheiro guardado como TEXTO: formata enquanto digita ("250000" → "2.500,00"). Os leitores (parseBRL/parseMoney) aceitam o resultado.
+export const maskMoney = (text: string): string => maskMoneyInput(text).display;

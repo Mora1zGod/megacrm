@@ -4,6 +4,7 @@
 // cadastro facial (informado pela equipe até a integração), aditivo e o espelho do Pocket. Nunca juntar num enum só.
 import { toast } from 'sonner';
 import { getSupabase } from '@/lib/supabase';
+import { maskMoney } from '@/lib/money';
 
 export type ContractStatus = 'rascunho' | 'aguardando_documentos' | 'aguardando_aceite' | 'vigente' | 'encerrado' | 'rescindido' | 'transferido';
 export type RegistrationStatus = 'pendente_analise' | 'conferido' | 'documentos_faltantes';
@@ -244,7 +245,7 @@ export const maskCnpj = (raw: string) => {
   const d = onlyDigits(raw).slice(0, 14);
   return d.replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2');
 };
-export const centsInput = (c: number | null | undefined) => (c == null ? '' : (c / 100).toFixed(2).replace('.', ','));
+export const centsInput = (c: number | null | undefined) => (c == null ? '' : maskMoney(String(c)));
 
 // ------------------------------------------------------------------ arquivos (bucket privado whatsapp-hub-socios)
 export const SOC_BUCKET = 'whatsapp-hub-socios';

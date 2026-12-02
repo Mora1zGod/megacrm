@@ -1,0 +1,589 @@
+// ============================================================================
+// portal-associado — Portal do Associado (sem JWT do Supabase; sessão própria)  (02/12/2026)
+// ----------------------------------------------------------------------------
+// O associado NUNCA recebe chave do banco: tudo passa por aqui, com service role e SEMPRE filtrando pelo sócio da sessão.
+//
+// Login (o mais seguro possível, depois da invasão do sistema anterior):
+//   CPF + senha (PBKDF2-SHA256, 310 mil voltas, sal por conta) → em aparelho novo, código de 6 números no WhatsApp OFICIAL
+//   (modelo de Autenticação da Meta, pelo Zernio; sem WhatsApp → e-mail). Primeiro acesso / esqueci a senha = código + senha nova.
+//   Respostas iguais para CPF inexistente (não dá para descobrir quem é sócio), bloqueio de 15 min após 5 senhas erradas,
+//   limites por IP e por CPF, código vale 10 min e 5 tentativas, sessão de 12 h que cai com 30 min parado, aparelho confiável 30 dias.
+//   Token da sessão e do aparelho: 32 bytes aleatórios; o banco guarda só o SHA-256.
+//
+// Ações públicas: login, verify, request_code, set_password
+// Ações com sessão ({ token }): me, logout, payments, pay, docs, doc_url, people, upload_photo, visits, book_visit, cancel_visit,
+//   parking, set_plates
+// ============================================================================
+import { getAdminClient } from '../_shared/supabase-admin.ts';
+import { jsonResponse, preflight } from '../_shared/cors.ts';
+import { AsaasError, asaasFetch, centsToAsaas, loadAsaas } from '../_shared/asaas.ts';
+import { loadOrgZernioContext } from '../_shared/channels.ts';
+import { createInboxConversation, resolveInboxConversation, sendInboxTemplate, isConversationNotFoundError } from '../_shared/zernio.ts';
+import { brandMail, sendSystemMail } from '../_shared/system-mail.ts';
+
+type Db = ReturnType<typeof getAdminClient>;
+type Member = {
+  id: string; org_id: string; holder_name: string; holder_cpf: string; holder_phone: string | null; holder_email: string | null;
+  titulo: string | null; plan_id: string | null; people_count: number | null; contract_status: string; contract_date: string | null;
+  start_date: string | null; renewal_date: string | null; asaas_customer_id: string | null; address_cep: string | null; address_number: string | null;
+};
+const MEMBER_COLS = 'id, org_id, holder_name, holder_cpf, holder_phone, holder_email, titulo, plan_id, people_count, contract_status, contract_date, start_date, renewal_date, asaas_customer_id, address_cep, address_number';
+const ENDED = ['rescindido', 'transferido'];
+const SLUG_RE = /^[a-z0-9-]{2,40}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PLATE_RE = /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/;
+const BUCKET = 'whatsapp-hub-socios';
+const PBKDF2_ITER = 310_000;
+const SESSION_HOURS = 12;
+const IDLE_MIN = 30;
+const DEVICE_DAYS = 30;
+const OTP_MIN = 10;
+const GENERIC_LOGIN = 'CPF ou senha incorretos.';
+const GENERIC_CODE = 'Código incorreto ou vencido. Peça um novo código.';
+
+class PortalError extends Error {
+  status: number;
+  constructor(message: string, status = 400) { super(message); this.status = status; }
+}
+const fail = (m: string, status = 400) => jsonResponse({ ok: false, error: m }, { status });
+const enc = new TextEncoder();
+const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '');
+const b64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
+const b64url = (b: Uint8Array) => b64(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function randomBytes(n: number) { const a = new Uint8Array(n); crypto.getRandomValues(a); return a; }
+async function sha256hex(s: string) {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+  return Array.from(h, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+function safeEqual(a: string, b: string) {
+  if (a.length !== b.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}
+async function pbkdf2(password: string, saltB64: string, iter: number) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const salt = Uint8Array.from(atob(saltB64), (c) => c.charCodeAt(0));
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, key, 256);
+  return b64(new Uint8Array(bits));
+}
+function cpfValid(cpf: string) {
+  if (!/^\d{11}$/.test(cpf) || /^(\d)\1{10}$/.test(cpf)) return false;
+  const calc = (n: number) => { let s = 0; for (let i = 0; i < n; i++) s += Number(cpf[i]) * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; };
+  return calc(9) === Number(cpf[9]) && calc(10) === Number(cpf[10]);
+}
+function clientIp(req: Request) {
+  const xff = req.headers.get('x-forwarded-for');
+  if (xff) return xff.split(',')[0].trim().slice(0, 64) || null;
+  return (req.headers.get('cf-connecting-ip') ?? req.headers.get('x-real-ip') ?? '').trim().slice(0, 64) || null;
+}
+function dayInAcre(offsetDays = 0) { return new Date(Date.now() - 5 * 3600_000 + offsetDays * 86400_000).toISOString().slice(0, 10); }
+const firstName = (n: string) => n.trim().split(/\s+/)[0] ?? '';
+const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+function passwordProblem(p: string, cpf: string): string | null {
+  if (p.length < 8 || p.length > 72) return 'A senha precisa ter de 8 a 72 caracteres.';
+  if (!/[A-Za-z]/.test(p) || !/\d/.test(p)) return 'Use letras e números na senha.';
+  if (p.replace(/\D/g, '').includes(cpf.slice(0, 6)) || /^(.)\1+$/.test(p) || /^(12345678|password|senha123|amaipark)/i.test(p)) return 'Senha fácil demais. Escolha outra.';
+  return null;
+}
+
+async function loadSite(db: Db, slug: string) {
+  if (!SLUG_RE.test(slug)) return null;
+  const { data } = await db.from('site_settings')
+    .select('org_id, enabled, portal_enabled, portal_otp_template, visit_enabled, visit_days_ahead, visit_daily_capacity, visit_closed_weekdays, parking_enabled, sales_whatsapp, public_slug')
+    .eq('public_slug', slug).maybeSingle();
+  const s = data as { org_id: string; enabled: boolean; portal_enabled: boolean; portal_otp_template: string; visit_enabled: boolean; visit_days_ahead: number;
+    visit_daily_capacity: number | null; visit_closed_weekdays: number[]; parking_enabled: boolean; sales_whatsapp: string | null; public_slug: string } | null;
+  if (!s || !s.portal_enabled) return null;
+  const { data: org } = await db.from('organizations').select('name, status, logo_url').eq('id', s.org_id).maybeSingle();
+  const o = org as { name: string; status: string; logo_url: string | null } | null;
+  if (!o || o.status !== 'active') return null;
+  return { s, org: o };
+}
+type Site = NonNullable<Awaited<ReturnType<typeof loadSite>>>;
+
+async function event(db: Db, org: string | null, member: string | null, kind: string, ok: boolean, ip: string | null, cpfHash: string | null = null, meta: Record<string, unknown> = {}) {
+  await db.from('portal_events').insert({ org_id: org, member_id: member, kind, ok, ip, cpf_hash: cpfHash, meta });
+}
+async function countEvents(db: Db, col: 'ip' | 'cpf_hash', val: string | null, kinds: string[], sinceMin: number, onlyFails = true) {
+  if (!val) return 0;
+  let q = db.from('portal_events').select('id', { count: 'exact', head: true }).eq(col, val).in('kind', kinds).gte('at', minutesAgo(sinceMin));
+  if (onlyFails) q = q.eq('ok', false);
+  const { count } = await q;
+  return count ?? 0;
+}
+async function findMember(db: Db, org: string, cpf: string): Promise<Member | null> {
+  const { data } = await db.from('soc_members').select(MEMBER_COLS).eq('org_id', org).eq('holder_cpf', cpf)
+    .not('contract_status', 'in', `(${ENDED.join(',')})`).order('created_at', { ascending: false }).limit(1);
+  return ((data ?? [])[0] as Member | undefined) ?? null;
+}
+
+// ---------------------------------------------------------------- envio do código
+async function sendCode(db: Db, site: Site, m: Member, code: string): Promise<'whatsapp' | 'email'> {
+  const phone = digits(m.holder_phone);
+  if (phone.length >= 10) {
+    try {
+      const wa = phone.startsWith('55') && phone.length >= 12 ? phone : `55${phone}`;
+      const zctx = await loadOrgZernioContext(db, m.org_id, null);
+      let convId: string | null = null;
+      for (const pid of [`+${wa}`, wa]) {
+        const found = await resolveInboxConversation({ apiKey: zctx.apiKey, accountId: zctx.accountId, participantId: pid }).catch(() => null);
+        if (found?.id) { convId = found.id; break; }
+      }
+      if (!convId) convId = (await createInboxConversation({ apiKey: zctx.apiKey, accountId: zctx.accountId, participantId: `+${wa}` })).conversationId;
+      if (!convId) throw new Error('conversa não criada');
+      // Modelo de AUTENTICAÇÃO da Meta: o código vai no corpo e no botão "Copiar código" (ASSUMIDO: o Zernio repassa os components como a Meta).
+      const components = [
+        { type: 'body', parameters: [{ type: 'text', text: code }] },
+        { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: code }] },
+      ];
+      try {
+        await sendInboxTemplate({ apiKey: zctx.apiKey, accountId: zctx.accountId, conversationId: convId, name: site.s.portal_otp_template, language: 'pt_BR', components });
+      } catch (e) {
+        if (!isConversationNotFoundError(e)) throw e;
+        const created = await createInboxConversation({ apiKey: zctx.apiKey, accountId: zctx.accountId, participantId: `+${wa}` });
+        if (!created.conversationId) throw e;
+        await sendInboxTemplate({ apiKey: zctx.apiKey, accountId: zctx.accountId, conversationId: created.conversationId, name: site.s.portal_otp_template, language: 'pt_BR', components });
+      }
+      return 'whatsapp';
+    } catch (e) {
+      console.error(JSON.stringify({ event: 'portal_otp_whatsapp_failed', member: m.id, message: e instanceof Error ? e.message.slice(0, 200) : String(e) }));
+    }
+  }
+  if (m.holder_email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m.holder_email)) {
+    const mail = brandMail({
+      orgName: site.org.name, logoUrl: site.org.logo_url, title: 'Seu código de acesso',
+      paragraphs: [`Olá, ${firstName(m.holder_name)}!`, `Seu código para entrar no Portal do Associado é **${code}**.`, `Ele vale por ${OTP_MIN} minutos. Não passe esse código para ninguém — a equipe do parque nunca pede.`],
+    });
+    const r = await sendSystemMail(m.org_id, { to: m.holder_email, subject: `${code} é seu código de acesso — ${site.org.name}`, html: mail.html, text: mail.text });
+    if (r.ok) return 'email';
+  }
+  throw new PortalError('Não conseguimos enviar o código agora. Fale com a Central de Atendimento.', 503);
+}
+
+async function newOtp(db: Db, site: Site, m: Member, purpose: 'login' | 'set_password', ip: string | null) {
+  const n = new DataView(randomBytes(4).buffer).getUint32(0) % 1_000_000;
+  const code = String(n).padStart(6, '0');
+  const id = crypto.randomUUID();
+  const channel = await sendCode(db, site, m, code);
+  await db.from('portal_otps').update({ used_at: new Date().toISOString() }).eq('member_id', m.id).eq('purpose', purpose).is('used_at', null);
+  const { error } = await db.from('portal_otps').insert({
+    id, org_id: m.org_id, member_id: m.id, purpose, code_hash: await sha256hex(`${id}:${code}`), channel,
+    expires_at: new Date(Date.now() + OTP_MIN * 60_000).toISOString(), ip,
+  });
+  if (error) throw error;
+  await event(db, m.org_id, m.id, 'codigo_enviado', true, ip, null, { purpose, channel });
+  return { id, channel };
+}
+
+async function checkOtp(db: Db, ticket: string, code: string, purpose: string, ip: string | null) {
+  if (!UUID_RE.test(ticket) || !/^\d{6}$/.test(code)) throw new PortalError(GENERIC_CODE);
+  if (await countEvents(db, 'ip', ip, ['codigo_errado'], 15) >= 15) throw new PortalError('Muitas tentativas. Espere 15 minutos.', 429);
+  const { data } = await db.from('portal_otps').select('id, org_id, member_id, purpose, code_hash, attempts, expires_at, used_at').eq('id', ticket).maybeSingle();
+  const o = data as { id: string; org_id: string; member_id: string; purpose: string; code_hash: string; attempts: number; expires_at: string; used_at: string | null } | null;
+  if (!o || o.purpose !== purpose || o.used_at || Date.parse(o.expires_at) < Date.now() || o.attempts >= 5) {
+    await event(db, o?.org_id ?? null, o?.member_id ?? null, 'codigo_errado', false, ip);
+    throw new PortalError(GENERIC_CODE);
+  }
+  if (!safeEqual(await sha256hex(`${o.id}:${code}`), o.code_hash)) {
+    await db.from('portal_otps').update({ attempts: o.attempts + 1 }).eq('id', o.id);
+    await event(db, o.org_id, o.member_id, 'codigo_errado', false, ip);
+    throw new PortalError(o.attempts + 1 >= 5 ? GENERIC_CODE : 'Código incorreto. Confira e tente de novo.');
+  }
+  const { data: used } = await db.from('portal_otps').update({ used_at: new Date().toISOString() }).eq('id', o.id).is('used_at', null).select('id');
+  if (!used?.length) throw new PortalError(GENERIC_CODE);
+  return o;
+}
+
+async function newSession(db: Db, org: string, member: string, ip: string | null, ua: string, trust: boolean) {
+  const token = b64url(randomBytes(32));
+  await db.from('portal_sessions').insert({
+    org_id: org, member_id: member, token_hash: await sha256hex(token), ip, user_agent: ua.slice(0, 300),
+    expires_at: new Date(Date.now() + SESSION_HOURS * 3600_000).toISOString(),
+  });
+  await db.from('portal_accounts').update({ last_login_at: new Date().toISOString(), failed_count: 0, locked_until: null }).eq('member_id', member);
+  let device: string | null = null;
+  if (trust) {
+    device = b64url(randomBytes(32));
+    await db.from('portal_devices').insert({ org_id: org, member_id: member, device_hash: await sha256hex(device), expires_at: new Date(Date.now() + DEVICE_DAYS * 86400_000).toISOString() });
+  }
+  await event(db, org, member, 'login', true, ip);
+  return { token, device };
+}
+
+async function requireSession(db: Db, site: Site, token: unknown): Promise<Member> {
+  const t = String(token ?? '');
+  if (!/^[A-Za-z0-9_-]{40,60}$/.test(t)) throw new PortalError('Sua sessão terminou. Entre de novo.', 401);
+  const { data } = await db.from('portal_sessions').select('id, org_id, member_id, expires_at, revoked_at, last_seen_at').eq('token_hash', await sha256hex(t)).maybeSingle();
+  const s = data as { id: string; org_id: string; member_id: string; expires_at: string; revoked_at: string | null; last_seen_at: string } | null;
+  if (!s || s.revoked_at || s.org_id !== site.s.org_id || Date.parse(s.expires_at) < Date.now() || Date.parse(s.last_seen_at) < Date.now() - IDLE_MIN * 60_000) {
+    throw new PortalError('Sua sessão terminou. Entre de novo.', 401);
+  }
+  const { data: acc } = await db.from('portal_accounts').select('disabled').eq('member_id', s.member_id).maybeSingle();
+  if ((acc as { disabled?: boolean } | null)?.disabled) throw new PortalError('Acesso bloqueado. Fale com a Central de Atendimento.', 403);
+  const { data: mem } = await db.from('soc_members').select(MEMBER_COLS).eq('id', s.member_id).maybeSingle();
+  const m = mem as Member | null;
+  if (!m || ENDED.includes(m.contract_status)) throw new PortalError('Acesso encerrado. Fale com a Central de Atendimento.', 403);
+  if (Date.now() - Date.parse(s.last_seen_at) > 60_000) await db.from('portal_sessions').update({ last_seen_at: new Date().toISOString() }).eq('id', s.id);
+  return m;
+}
+
+async function people(db: Db, m: Member) {
+  const { data } = await db.from('soc_dependents').select('id, name, relationship, birth_date').eq('member_id', m.id).eq('status', 'ativo').order('created_at');
+  return [{ id: 'titular', name: m.holder_name, kind: 'titular', relationship: 'titular' },
+    ...((data ?? []) as Array<{ id: string; name: string; relationship: string }>).map((d) => ({ id: d.id, name: d.name, kind: 'dependente', relationship: d.relationship }))];
+}
+
+// ---------------------------------------------------------------- cobrança da parcela (mesma regra do soc-cobranca da equipe)
+async function payInstallment(db: Db, m: Member, instId: string, billingType: 'PIX' | 'BOLETO') {
+  const { data: instData } = await db.from('soc_installments').select('id, member_id, number, label, due_date, amount_cents, status').eq('id', instId).maybeSingle();
+  const inst = instData as { id: string; member_id: string; number: number; label: string | null; due_date: string; amount_cents: number; status: string } | null;
+  if (!inst || inst.member_id !== m.id) throw new PortalError('Parcela não encontrada.', 404);
+  if (inst.status !== 'aberta') throw new PortalError(inst.status === 'paga' ? 'Esta parcela já está paga.' : 'Esta parcela está cancelada.');
+  if (billingType === 'BOLETO' && inst.amount_cents < 500) throw new PortalError('Boleto só a partir de R$ 5,00. Use Pix.');
+  const { data: open } = await db.from('soc_charges').select('id, billing_type, invoice_url, bank_slip_url, pix_payload, status, due_date').eq('installment_id', inst.id).in('status', ['pending', 'open']).limit(1);
+  const cur = (open ?? [])[0] as Record<string, unknown> | undefined;
+  if (cur) {
+    if (cur.billing_type === billingType && cur.status === 'open') return cur;
+    throw new PortalError('Esta parcela já tem uma cobrança em aberto. Use a que já foi gerada ou fale com a Central para trocar.');
+  }
+  const cpf = digits(m.holder_cpf);
+  const ctx = await loadAsaas(m.org_id);
+  let customerId = m.asaas_customer_id;
+  if (!customerId) {
+    const found = await asaasFetch(ctx, `/customers?cpfCnpj=${cpf}&limit=1`);
+    const first = Array.isArray(found.data) ? (found.data[0] as Record<string, unknown> | undefined) : undefined;
+    if (first?.id) customerId = String(first.id);
+    else {
+      const phone = digits(m.holder_phone).replace(/^55/, '');
+      const created = await asaasFetch(ctx, '/customers', { method: 'POST', body: JSON.stringify({
+        name: m.holder_name, cpfCnpj: cpf, ...(m.holder_email ? { email: m.holder_email } : {}), ...(phone.length >= 10 ? { mobilePhone: phone } : {}),
+        ...(m.address_cep ? { postalCode: m.address_cep } : {}), ...(m.address_number ? { addressNumber: m.address_number } : {}),
+        externalReference: `socio:${m.id}`, notificationDisabled: true,
+      }) });
+      customerId = String(created.id ?? '');
+    }
+    if (!customerId) throw new PortalError('Não foi possível gerar a cobrança agora. Tente de novo.', 502);
+    await db.from('soc_members').update({ asaas_customer_id: customerId }).eq('id', m.id);
+  }
+  const today = dayInAcre();
+  const due = inst.due_date < today ? today : inst.due_date;
+  const { data: chData, error: chErr } = await db.from('soc_charges').insert({
+    org_id: m.org_id, member_id: m.id, installment_id: inst.id, billing_type: billingType, status: 'pending', value_cents: inst.amount_cents, due_date: due, created_by: null,
+  }).select('id').single();
+  if (chErr) throw new PortalError('Não foi possível registrar a cobrança. Tente de novo.', 500);
+  const chargeId = (chData as { id: string }).id;
+  const { data: planData } = m.plan_id ? await db.from('soc_plans').select('name').eq('id', m.plan_id).maybeSingle() : { data: null };
+  const label = `AMAI PARK — ${(planData as { name?: string } | null)?.name ?? 'Sócio'}${m.titulo ? ` nº ${m.titulo}` : ''} — ${inst.label ?? `parcela ${inst.number}`}`;
+  try {
+    const pay = await asaasFetch(ctx, '/payments', { method: 'POST', body: JSON.stringify({
+      customer: customerId, billingType, value: centsToAsaas(inst.amount_cents), dueDate: due, description: label.slice(0, 500), externalReference: `soc:${chargeId}`,
+    }) });
+    let pixPayload: string | null = null;
+    if (billingType === 'PIX') {
+      try { const qr = await asaasFetch(ctx, `/payments/${pay.id}/pixQrCode`); pixPayload = typeof qr.payload === 'string' ? qr.payload : null; } catch { /* a fatura mostra o Pix */ }
+    }
+    const upd = { provider_id: String(pay.id), status: 'open', invoice_url: (pay.invoiceUrl as string) ?? null, bank_slip_url: (pay.bankSlipUrl as string) ?? null, pix_payload: pixPayload };
+    await db.from('soc_charges').update(upd).eq('id', chargeId);
+    await db.from('soc_events').insert({ org_id: m.org_id, member_id: m.id, kind: 'cobranca_emitida', actor: null,
+      meta: { parcela: inst.number, forma: billingType, valor: inst.amount_cents, vencimento: due, origem: 'portal do associado' } });
+    return { ...upd, billing_type: billingType, due_date: due };
+  } catch (e) {
+    await db.from('soc_charges').update({ status: 'failed', error_message: e instanceof Error ? e.message.slice(0, 500) : 'Falha no ASAAS.' }).eq('id', chargeId);
+    throw e;
+  }
+}
+
+function sniffImage(b: Uint8Array): 'image/jpeg' | 'image/png' | null {
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+  return null;
+}
+
+Deno.serve(async (req) => {
+  const pre = preflight(req);
+  if (pre) return pre;
+  if (req.method !== 'POST') return fail('Método não permitido.', 405);
+  let body: Record<string, unknown>;
+  try {
+    const raw = await req.text();
+    if (raw.length > 3_000_000) return fail('Arquivo grande demais.', 413);
+    body = JSON.parse(raw);
+  } catch { return fail('Requisição inválida.'); }
+  const db = getAdminClient();
+  const ip = clientIp(req);
+  const ua = req.headers.get('user-agent') ?? '';
+  const action = String(body.action ?? '');
+  try {
+    const site = await loadSite(db, String(body.slug ?? ''));
+    if (!site) return fail('Portal indisponível no momento.', 404);
+    const org = site.s.org_id;
+
+    // ------------------------------------------------------------ login (CPF + senha)
+    if (action === 'login') {
+      const cpf = digits(body.cpf);
+      const password = String(body.password ?? '');
+      const cpfHash = cpfValid(cpf) ? await sha256hex(`cpf:${org}:${cpf}`) : null;
+      if (await countEvents(db, 'ip', ip, ['senha_errada'], 15) >= 20 || await countEvents(db, 'cpf_hash', cpfHash, ['senha_errada'], 15) >= 8) {
+        return fail('Muitas tentativas. Espere 15 minutos e tente de novo.', 429);
+      }
+      const m = cpfHash ? await findMember(db, org, cpf) : null;
+      const { data: accData } = m ? await db.from('portal_accounts').select('*').eq('member_id', m.id).maybeSingle() : { data: null };
+      const acc = accData as { pass_hash: string | null; pass_salt: string | null; pass_iter: number | null; failed_count: number; locked_until: string | null; disabled: boolean } | null;
+      // sempre calcula o hash (mesmo tempo de resposta com ou sem conta)
+      const calc = await pbkdf2(password.slice(0, 72), acc?.pass_salt ?? 'AAAAAAAAAAAAAAAAAAAAAA==', acc?.pass_iter ?? PBKDF2_ITER);
+      if (acc?.locked_until && Date.parse(acc.locked_until) > Date.now()) return fail('Muitas tentativas. Espere 15 minutos e tente de novo.', 429);
+      if (!m || !acc?.pass_hash || !safeEqual(calc, acc.pass_hash)) {
+        await event(db, m?.org_id ?? org, m?.id ?? null, 'senha_errada', false, ip, cpfHash);
+        if (m && acc?.pass_hash) {
+          const n = (acc.failed_count ?? 0) + 1;
+          await db.from('portal_accounts').update({ failed_count: n, locked_until: n >= 5 ? new Date(Date.now() + 15 * 60_000).toISOString() : null }).eq('member_id', m.id);
+        }
+        return fail(GENERIC_LOGIN, 401);
+      }
+      if (acc.disabled) return fail('Acesso bloqueado. Fale com a Central de Atendimento.', 403);
+      await db.from('portal_accounts').update({ failed_count: 0, locked_until: null }).eq('member_id', m.id);
+      const dev = String(body.device ?? '');
+      if (/^[A-Za-z0-9_-]{40,60}$/.test(dev)) {
+        const { data: d } = await db.from('portal_devices').select('member_id, expires_at, revoked_at').eq('device_hash', await sha256hex(dev)).maybeSingle();
+        const dv = d as { member_id: string; expires_at: string; revoked_at: string | null } | null;
+        if (dv && dv.member_id === m.id && !dv.revoked_at && Date.parse(dv.expires_at) > Date.now()) {
+          const s = await newSession(db, org, m.id, ip, ua, false);
+          return jsonResponse({ ok: true, token: s.token });
+        }
+      }
+      if (await countEvents(db, 'ip', ip, ['codigo_enviado'], 60, false) >= 10) return fail('Muitos códigos pedidos. Espere uma hora.', 429);
+      const o = await newOtp(db, site, m, 'login', ip);
+      return jsonResponse({ ok: true, next: 'code', ticket: o.id, channel: o.channel });
+    }
+
+    // ------------------------------------------------------------ confirma o código do login
+    if (action === 'verify') {
+      const o = await checkOtp(db, String(body.ticket ?? ''), digits(body.code), 'login', ip);
+      const s = await newSession(db, o.org_id, o.member_id, ip, ua, body.trust === true);
+      return jsonResponse({ ok: true, token: s.token, device: s.device });
+    }
+
+    // ------------------------------------------------------------ primeiro acesso / esqueci a senha
+    if (action === 'request_code') {
+      const cpf = digits(body.cpf);
+      if (!cpfValid(cpf)) return fail('CPF inválido.');
+      const cpfHash = await sha256hex(`cpf:${org}:${cpf}`);
+      if (await countEvents(db, 'cpf_hash', cpfHash, ['pedido_codigo'], 30, false) >= 3 || await countEvents(db, 'ip', ip, ['pedido_codigo'], 60, false) >= 10) {
+        return fail('Muitos códigos pedidos. Espere 30 minutos.', 429);
+      }
+      const m = await findMember(db, org, cpf);
+      await event(db, org, m?.id ?? null, 'pedido_codigo', true, ip, cpfHash);
+      const fake = { ok: true, ticket: crypto.randomUUID(), message: 'Se o CPF for de um associado, enviamos um código para o WhatsApp cadastrado.' };
+      if (!m) return jsonResponse(fake);
+      const { data: acc } = await db.from('portal_accounts').select('disabled').eq('member_id', m.id).maybeSingle();
+      if ((acc as { disabled?: boolean } | null)?.disabled) return jsonResponse(fake);
+      const o = await newOtp(db, site, m, 'set_password', ip);
+      return jsonResponse({ ...fake, ticket: o.id });
+    }
+
+    if (action === 'set_password') {
+      const password = String(body.password ?? '');
+      const ticket = String(body.ticket ?? '');
+      if (!UUID_RE.test(ticket)) return fail(GENERIC_CODE);
+      const { data: pre } = await db.from('portal_otps').select('member_id').eq('id', ticket).maybeSingle();
+      const { data: memData } = pre ? await db.from('soc_members').select('holder_cpf').eq('id', (pre as { member_id: string }).member_id).maybeSingle() : { data: null };
+      const prob = passwordProblem(password, String((memData as { holder_cpf?: string } | null)?.holder_cpf ?? '00000000000'));
+      if (prob) return fail(prob);
+      const o = await checkOtp(db, ticket, digits(body.code), 'set_password', ip);
+      const salt = b64(randomBytes(16));
+      const hash = await pbkdf2(password, salt, PBKDF2_ITER);
+      const { error } = await db.from('portal_accounts').upsert({
+        member_id: o.member_id, org_id: o.org_id, pass_hash: hash, pass_salt: salt, pass_iter: PBKDF2_ITER, password_set_at: new Date().toISOString(), failed_count: 0, locked_until: null,
+      }, { onConflict: 'member_id' });
+      if (error) throw error;
+      // senha nova derruba as sessões e aparelhos antigos
+      await db.from('portal_sessions').update({ revoked_at: new Date().toISOString() }).eq('member_id', o.member_id).is('revoked_at', null);
+      await db.from('portal_devices').update({ revoked_at: new Date().toISOString() }).eq('member_id', o.member_id).is('revoked_at', null);
+      await event(db, o.org_id, o.member_id, 'senha_criada', true, ip);
+      const s = await newSession(db, o.org_id, o.member_id, ip, ua, body.trust === true);
+      return jsonResponse({ ok: true, token: s.token, device: s.device });
+    }
+
+    // ============================================================ daqui para baixo: com sessão
+    const m = await requireSession(db, site, body.token);
+
+    if (action === 'logout') {
+      await db.from('portal_sessions').update({ revoked_at: new Date().toISOString() }).eq('token_hash', await sha256hex(String(body.token)));
+      await event(db, org, m.id, 'logout', true, ip);
+      return jsonResponse({ ok: true });
+    }
+
+    if (action === 'me') {
+      const { data: plan } = m.plan_id ? await db.from('soc_plans').select('name, term_kind, term_value').eq('id', m.plan_id).maybeSingle() : { data: null };
+      const p = plan as { name: string; term_kind: string; term_value: number | null } | null;
+      let validUntil = m.renewal_date;
+      const start = m.start_date ?? m.contract_date;
+      if (!validUntil && start && p?.term_kind === 'meses' && p.term_value) {
+        const d = new Date(`${start}T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + p.term_value); validUntil = d.toISOString().slice(0, 10);
+      }
+      const today = dayInAcre();
+      const { data: inst } = await db.from('soc_installments').select('due_date, status').eq('member_id', m.id).eq('status', 'aberta');
+      const open = (inst ?? []) as Array<{ due_date: string }>;
+      return jsonResponse({ ok: true,
+        member: { first_name: firstName(m.holder_name), name: m.holder_name, titulo: m.titulo, plan: p?.name ?? null, valid_until: validUntil, people: m.people_count,
+          contract_status: m.contract_status, open_installments: open.length, overdue_installments: open.filter((x) => x.due_date < today).length },
+        features: { visits: site.s.visit_enabled, parking: site.s.parking_enabled }, whatsapp: site.s.sales_whatsapp, org: site.org });
+    }
+
+    if (action === 'payments') {
+      const { data: inst } = await db.from('soc_installments').select('id, number, label, due_date, amount_cents, status, paid_at').eq('member_id', m.id).order('number');
+      const { data: ch } = await db.from('soc_charges').select('installment_id, billing_type, status, invoice_url, bank_slip_url, pix_payload, due_date').eq('member_id', m.id).in('status', ['open', 'pending']);
+      const byInst = new Map(((ch ?? []) as Array<Record<string, unknown>>).map((c) => [c.installment_id as string, c]));
+      return jsonResponse({ ok: true, today: dayInAcre(), installments: ((inst ?? []) as Array<Record<string, unknown>>).map((i) => ({ ...i, charge: byInst.get(i.id as string) ?? null })) });
+    }
+
+    if (action === 'pay') {
+      const id = String(body.installment_id ?? '');
+      const type = body.billing_type === 'BOLETO' ? 'BOLETO' : body.billing_type === 'PIX' ? 'PIX' : null;
+      if (!UUID_RE.test(id) || !type) return fail('Escolha a parcela e a forma de pagamento.');
+      const charge = await payInstallment(db, m, id, type);
+      await event(db, org, m.id, 'cobranca_gerada', true, ip, null, { forma: type });
+      return jsonResponse({ ok: true, charge });
+    }
+
+    if (action === 'docs') {
+      const out: Array<{ kind: string; title: string; description: string }> = [];
+      if (m.plan_id) {
+        const { data: docs } = await db.from('soc_plan_documents').select('kind').eq('plan_id', m.plan_id).is('deleted_at', null);
+        const kinds = new Set(((docs ?? []) as Array<{ kind: string }>).map((d) => d.kind));
+        if (kinds.has('aditivo')) out.push({ kind: 'aditivo', title: 'Termo de Aceite - Aditivo', description: 'Consulte os termos de aceite do seu plano.' });
+        if (kinds.has('contrato')) out.push({ kind: 'contrato', title: 'Contrato', description: 'Visualize as cláusulas, obrigações e condições contratuais.' });
+      }
+      const { data: cms } = await db.from('site_content').select('published').eq('org_id', org).maybeSingle();
+      const pages = ((cms as { published?: { pages?: Record<string, { visible?: boolean }> } } | null)?.published?.pages) ?? {};
+      if (pages.regimento?.visible) out.push({ kind: 'regimento', title: 'Regimento Interno', description: 'Conheça as normas e orientações internas do parque.' });
+      if (pages.privacidade?.visible) out.push({ kind: 'privacidade', title: 'Política de Privacidade', description: 'Conheça como tratamos seus dados (LGPD).' });
+      return jsonResponse({ ok: true, docs: out, site_slug: site.s.public_slug });
+    }
+
+    if (action === 'doc_url') {
+      const kind = String(body.kind ?? '');
+      if (!['contrato', 'aditivo'].includes(kind) || !m.plan_id) return fail('Documento não encontrado.', 404);
+      const { data } = await db.from('soc_plan_documents').select('path, title').eq('plan_id', m.plan_id).eq('kind', kind).is('deleted_at', null).order('uploaded_at', { ascending: false }).limit(1).maybeSingle();
+      const d = data as { path: string; title: string } | null;
+      if (!d) return fail('Documento não encontrado.', 404);
+      const { data: signed } = await db.storage.from(BUCKET).createSignedUrl(d.path, 600);
+      if (!signed?.signedUrl) return fail('Não foi possível abrir o documento agora.', 502);
+      await event(db, org, m.id, 'documento_aberto', true, ip, null, { kind });
+      return jsonResponse({ ok: true, url: signed.signedUrl, title: d.title });
+    }
+
+    if (action === 'people') {
+      const list = await people(db, m);
+      const { data: ph } = await db.from('soc_face_photos').select('id, dependent_id, path, status, reject_reason, created_at').eq('member_id', m.id).neq('status', 'substituida').order('created_at', { ascending: false });
+      const photos = (ph ?? []) as Array<{ id: string; dependent_id: string | null; path: string; status: string; reject_reason: string | null }>;
+      const out = [];
+      for (const p of list) {
+        const mine = photos.filter((f) => (f.dependent_id ?? 'titular') === p.id);
+        const latest = mine[0] ?? null;
+        let url: string | null = null;
+        if (latest) { const { data: s } = await db.storage.from(BUCKET).createSignedUrl(latest.path, 600); url = s?.signedUrl ?? null; }
+        out.push({ ...p, photo: latest ? { status: latest.status, reject_reason: latest.reject_reason, url } : null });
+      }
+      return jsonResponse({ ok: true, people: out, plan_people: m.people_count });
+    }
+
+    if (action === 'upload_photo') {
+      const person = String(body.person ?? '');
+      const list = await people(db, m);
+      if (!list.some((p) => p.id === person)) return fail('Integrante não encontrado.', 404);
+      const raw = String(body.image ?? '').replace(/^data:image\/[a-z]+;base64,/, '');
+      let bytes: Uint8Array;
+      try { bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)); } catch { return fail('Imagem inválida.'); }
+      const mime = sniffImage(bytes);
+      if (!mime) return fail('Envie uma foto (JPG ou PNG).');
+      if (bytes.length > 2_000_000) return fail('Foto grande demais (máximo 2 MB).');
+      if (await countEvents(db, 'ip', ip, ['foto_enviada'], 60, false) >= 20) return fail('Muitas fotos seguidas. Espere um pouco.', 429);
+      const path = `${org}/socios/${m.id}/rosto/${crypto.randomUUID()}.${mime === 'image/png' ? 'png' : 'jpg'}`;
+      const { error: upErr } = await db.storage.from(BUCKET).upload(path, bytes, { contentType: mime, upsert: false });
+      if (upErr) return fail('Não foi possível guardar a foto. Tente de novo.', 502);
+      const dep = person === 'titular' ? null : person;
+      let q = db.from('soc_face_photos').update({ status: 'substituida' }).eq('member_id', m.id).eq('status', 'enviada');
+      q = dep ? q.eq('dependent_id', dep) : q.is('dependent_id', null);
+      await q;
+      await db.from('soc_face_photos').insert({ org_id: org, member_id: m.id, dependent_id: dep, path, status: 'enviada' });
+      await event(db, org, m.id, 'foto_enviada', true, ip);
+      return jsonResponse({ ok: true });
+    }
+
+    if (action === 'visits') {
+      const { data } = await db.from('soc_visits').select('id, visit_date, people, people_count, status, created_at').eq('member_id', m.id).order('visit_date', { ascending: false }).limit(60);
+      return jsonResponse({ ok: true, visits: data ?? [], today: dayInAcre(), rules: { enabled: site.s.visit_enabled, days_ahead: site.s.visit_days_ahead, closed_weekdays: site.s.visit_closed_weekdays }, people: await people(db, m) });
+    }
+
+    if (action === 'book_visit') {
+      if (!site.s.visit_enabled) return fail('O agendamento pelo portal está fechado no momento.');
+      const date = String(body.date ?? '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail('Escolha a data.');
+      const today = dayInAcre();
+      if (date < today) return fail('Escolha hoje ou uma data futura.');
+      if (date > dayInAcre(site.s.visit_days_ahead)) return fail(`Dá para agendar até ${site.s.visit_days_ahead} dias para frente.`);
+      const wd = new Date(`${date}T12:00:00Z`).getUTCDay();
+      if ((site.s.visit_closed_weekdays ?? []).includes(wd)) return fail('O parque não abre nesse dia da semana. Escolha outra data.');
+      const ids = Array.isArray(body.people) ? (body.people as unknown[]).map(String) : [];
+      const list = await people(db, m);
+      const chosen = list.filter((p) => ids.includes(p.id));
+      if (!chosen.length) return fail('Marque quem vai na visita.');
+      const { data: sameDay } = await db.from('soc_visits').select('id').eq('member_id', m.id).eq('visit_date', date).eq('status', 'agendada').limit(1);
+      if (sameDay?.length) return fail('Você já tem visita agendada nesse dia.');
+      const { count: future } = await db.from('soc_visits').select('id', { count: 'exact', head: true }).eq('member_id', m.id).eq('status', 'agendada').gte('visit_date', today);
+      if ((future ?? 0) >= 3) return fail('Você já tem 3 visitas agendadas. Cancele uma para marcar outra.');
+      if (site.s.visit_daily_capacity) {
+        const { data: day } = await db.from('soc_visits').select('people_count').eq('org_id', org).eq('visit_date', date).eq('status', 'agendada');
+        const used = ((day ?? []) as Array<{ people_count: number }>).reduce((a, v) => a + v.people_count, 0);
+        if (used + chosen.length > site.s.visit_daily_capacity) return fail('Não há mais vagas nesse dia. Escolha outra data.');
+      }
+      const { error } = await db.from('soc_visits').insert({ org_id: org, member_id: m.id, visit_date: date, people: chosen.map((p) => ({ id: p.id, name: p.name, kind: p.kind })), people_count: chosen.length });
+      if (error) return fail(/soc_visits_one_per_day/.test(error.message) ? 'Você já tem visita agendada nesse dia.' : 'Não foi possível agendar. Tente de novo.');
+      await event(db, org, m.id, 'visita_agendada', true, ip, null, { date, pessoas: chosen.length });
+      return jsonResponse({ ok: true });
+    }
+
+    if (action === 'cancel_visit') {
+      const id = String(body.id ?? '');
+      if (!UUID_RE.test(id)) return fail('Agendamento não encontrado.', 404);
+      const { data } = await db.from('soc_visits').update({ status: 'cancelada', updated_at: new Date().toISOString() })
+        .eq('id', id).eq('member_id', m.id).eq('status', 'agendada').gte('visit_date', dayInAcre()).select('id');
+      if (!data?.length) return fail('Este agendamento não pode mais ser cancelado.');
+      await event(db, org, m.id, 'visita_cancelada', true, ip);
+      return jsonResponse({ ok: true });
+    }
+
+    if (action === 'parking' || action === 'set_plates') {
+      if (!site.s.parking_enabled) return fail('O estacionamento pelo portal ainda não está liberado.');
+      const { data: cur } = await db.from('soc_parking_passes').select('id, code, plates').eq('member_id', m.id).is('revoked_at', null).maybeSingle();
+      let pass = cur as { id: string; code: string; plates: string[] } | null;
+      if (!pass) {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        for (let i = 0; i < 4 && !pass; i++) {
+          const code = Array.from(randomBytes(12), (b) => chars[b % chars.length]).join('');
+          const { data } = await db.from('soc_parking_passes').insert({ org_id: org, member_id: m.id, code }).select('id, code, plates').single();
+          pass = data as typeof pass;
+        }
+        if (!pass) return fail('Não foi possível gerar o QR agora. Tente de novo.', 500);
+      }
+      if (action === 'set_plates') {
+        const plates = (Array.isArray(body.plates) ? (body.plates as unknown[]) : []).map((p) => String(p).toUpperCase().replace(/[^A-Z0-9]/g, '')).filter(Boolean);
+        if (plates.length > 3) return fail('No máximo 3 placas.');
+        if (plates.some((p) => !PLATE_RE.test(p))) return fail('Placa inválida. Use o formato ABC1D23 ou ABC1234.');
+        await db.from('soc_parking_passes').update({ plates: [...new Set(plates)] }).eq('id', pass.id);
+        pass.plates = [...new Set(plates)];
+        await event(db, org, m.id, 'placas_alteradas', true, ip);
+      }
+      return jsonResponse({ ok: true, qr: `AMAIEST:${pass.code}`, code: pass.code, plates: pass.plates, titulo: m.titulo, name: m.holder_name });
+    }
+
+    return fail('Ação desconhecida.');
+  } catch (err) {
+    if (err instanceof PortalError) return fail(err.message, err.status);
+    if (err instanceof AsaasError) return fail('Não foi possível gerar a cobrança agora. Tente de novo em alguns minutos.', 502);
+    console.error(JSON.stringify({ event: 'portal_error', action, message: err instanceof Error ? err.message.slice(0, 300) : String(err) }));
+    return fail('Algo deu errado do nosso lado. Tente de novo em alguns minutos.', 500);
+  }
+});

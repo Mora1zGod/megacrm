@@ -3,15 +3,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlarmClock, ArrowRight, CalendarDays, Check, Flame, Info, Lock, Star, UserRound } from 'lucide-react';
-import { brl, pixPrice, saveDraft, loadDraft, type SiteData, type SitePlan, type SitePrice } from '../siteApi';
+import { brl, carneSplit, pixPrice, saveDraft, loadDraft, type SiteData, type SitePlan, type SitePrice } from '../siteApi';
 import { fill, planLabel, peopleShort, safeMedia, type SiteContent, type Tokens } from '../siteContent';
 import { WhatsIcon, wa, WA_HELLO } from './SiteChrome';
 
-type Method = 'pix' | 'card';
+type Method = 'pix' | 'card' | 'carne';
 
 export function payInfo(data: SiteData) {
   const p = data.payments ?? { pix: data.can_buy, card: false, card_max_installments: 1, pix_discount_pct: 0 };
-  return { pix: !!p.pix, card: !!p.card, maxInst: Math.max(1, p.card_max_installments || 1), pct: p.pix_discount_pct || 0 };
+  return { pix: !!p.pix, card: !!p.card, maxInst: Math.max(1, p.card_max_installments || 1), pct: p.pix_discount_pct || 0, carne: p.carne ?? null };
 }
 
 // "*PRIME*" vira destaque amarelo
@@ -94,7 +94,7 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
   const byPeople = useMemo(() => new Map((plan?.prices ?? []).map((p) => [p.people, p] as [number, SitePrice])), [plan]);
   const draft = loadDraft();
   const [people, setPeople] = useState<number>(() => (draft && draft.plan_id === plan?.id && byPeople.has(draft.people) ? draft.people : plan?.prices[0]?.people ?? 1));
-  const [method, setMethod] = useState<Method>(() => (draft?.method === 'card' && pay.card ? 'card' : pay.pix ? 'pix' : 'card'));
+  const [method, setMethod] = useState<Method>(() => (draft?.method === 'card' && pay.card ? 'card' : draft?.method === 'carne' && pay.carne ? 'carne' : pay.pix ? 'pix' : 'card'));
   useEffect(() => { if (!pay.pix && pay.card) setMethod('card'); if (!pay.card && pay.pix) setMethod('pix'); }, [pay.pix, pay.card]);
   const price = byPeople.get(people) ?? null;
   const canPay = data.can_buy && (pay.pix || pay.card) && !!price;
@@ -247,6 +247,14 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
                           <PayOption on={method === 'card'} onClick={() => setMethod('card')} title="Cartão de crédito"
                             sub={pay.maxInst > 1 ? `Em até ${pay.maxInst}x de ${brl(Math.ceil(price.price_cents / pay.maxInst))} sem juros` : `À vista: ${brl(price.price_cents)}`} />
                         )}
+                        {pay.carne && price && (() => {
+                          const k = carneSplit(price.price_cents, pay.carne.entry_pct, pay.carne.installments);
+                          return (
+                            <PayOption on={method === 'carne'} onClick={() => setMethod('carne')} title="Boleto (carnê)"
+                              sub={`Entrada de ${brl(k.entry)} no Pix ou cartão + ${k.n}x de ${brl(k.each)} no boleto`}
+                              total={`Total: ${brl(price.price_cents)}`} />
+                          );
+                        })()}
                       </div>
                     )}
                     <p className="mt-3 hidden items-center gap-2 rounded-lg bg-[#1b5fc8]/5 px-3 py-2 text-xs text-[#12243d]/65 sm:flex lg:hidden">

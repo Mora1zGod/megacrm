@@ -7,9 +7,11 @@ export interface SiteSettingsRow {
   org_id: string; enabled: boolean; public_slug: string | null; sales_whatsapp: string | null; sales_email: string | null; address: string | null;
   social: { instagram?: string; facebook?: string; youtube?: string }; pix_enabled: boolean; card_enabled: boolean; card_max_installments: number;
   pix_discount_pct: number; company_doc: string | null; sales_enabled: boolean; featured_plan_id: string | null; ga4_id: string | null; meta_pixel_id: string | null;
+  carne_enabled?: boolean; carne_entry_pct?: number; carne_installments?: number; portal_enabled?: boolean; portal_otp_template?: string;
+  visit_enabled?: boolean; visit_days_ahead?: number; visit_daily_capacity?: number | null; visit_closed_weekdays?: number[]; parking_enabled?: boolean;
   updated_at?: string;
 }
-export const SETTINGS_COLS = 'org_id, enabled, public_slug, sales_whatsapp, sales_email, address, social, pix_enabled, card_enabled, card_max_installments, pix_discount_pct, company_doc, sales_enabled, featured_plan_id, ga4_id, meta_pixel_id, updated_at';
+export const SETTINGS_COLS = 'org_id, enabled, public_slug, sales_whatsapp, sales_email, address, social, pix_enabled, card_enabled, card_max_installments, pix_discount_pct, company_doc, sales_enabled, featured_plan_id, ga4_id, meta_pixel_id, carne_enabled, carne_entry_pct, carne_installments, portal_enabled, portal_otp_template, visit_enabled, visit_days_ahead, visit_daily_capacity, visit_closed_weekdays, parking_enabled, updated_at';
 
 export interface CmsRow { draft: unknown; draft_updated_at: string; published: unknown; published_version: number; published_at: string; published_by: string | null }
 export interface SitePlanRow { id: string; name: string; commercial_status: string; sale_channels: string[] | null; term_kind: string | null; term_value: number | null; contract_version: string | null }

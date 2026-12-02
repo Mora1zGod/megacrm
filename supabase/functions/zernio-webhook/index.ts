@@ -775,6 +775,15 @@ async function handleMessageReceived(
 // send-operator-message. Antes disso era silenciosamente descartado
 // (`if (!msg) return;`), fazendo o operador "sumir" com a mensagem no CRM
 // mesmo ela tendo saído normalmente pelo WhatsApp. Agora criamos a linha.
+// Mensagem do modelo de autenticação ("123456 é seu código de verificação…"): troca o código por um aviso.
+function maskAuthCode<T extends string | null>(content: T): T {
+  if (!content) return content;
+  if (/\b\d{4,8}\b/.test(content) && /(c[óo]digo de (verifica[çc][ãa]o|acesso|seguran[çc]a)|verification code|amai_codigo_portal)/i.test(content)) {
+    return '🔒 Código de acesso ao Portal do Associado enviado (oculto por segurança).' as T;
+  }
+  return content;
+}
+
 async function insertOutboundFromCompanionDevice(
   admin: ReturnType<typeof getAdminClient>,
   orgId: string,
@@ -828,7 +837,10 @@ async function insertOutboundFromCompanionDevice(
   );
   if (!conversationId) return;
 
-  const { contentType, content, mediaUrl } = decodeInbound(message);
+  const decoded = decodeInbound(message);
+  const { contentType, mediaUrl } = decoded;
+  // Código de acesso (modelo de Autenticação do Portal do Associado) NUNCA aparece no Atendimento: a equipe não pode ver o código.
+  const content = maskAuthCode(decoded.content);
 
   // Guarda contra corrida: quando o envio parte do PRÓPRIO CRM (operador, IA
   // ou automação de visita), a linha já foi gravada — mas o webhook

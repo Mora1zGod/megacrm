@@ -11,6 +11,8 @@ import { jsonResponse, preflight } from '../_shared/cors.ts';
 import { getCredential } from '../_shared/credentials.ts';
 import { asaasFetch, asaasToCents, loadAsaas } from '../_shared/asaas.ts';
 import { getnetFetch, intentPaid, loadGetnet } from '../_shared/getnet.ts';
+import { loadOrgZernioContext } from '../_shared/channels.ts';
+import { createTemplate, listTemplates } from '../_shared/zernio.ts';
 
 type OrgCaller = Caller & { orgId: string };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -49,6 +51,31 @@ Deno.serve(async (req) => {
         asaas: { configured: Boolean(ak), env: aenv === 'sandbox' ? 'sandbox' : 'production' },
         getnet: { configured: Boolean(gid), env: genv === 'homolog' ? 'homolog' : 'production', webhook_registered: Boolean(greg) && (!gerr || gerr === '-') },
       });
+    }
+
+    // Modelo de AUTENTICAÇÃO da Meta usado pelo Portal do Associado (código de acesso no WhatsApp oficial).
+    if (action === 'otp_template_status' || action === 'otp_template_create') {
+      const need = action === 'otp_template_create' ? 'site.manage' : 'site.view';
+      if (!(await callerCan(caller, need))) throw new AuthError('Seu perfil não permite isso.', 403);
+      const { data: st } = await db.from('site_settings').select('portal_otp_template').eq('org_id', org).maybeSingle();
+      const name = (st as { portal_otp_template?: string } | null)?.portal_otp_template ?? 'amai_codigo_portal';
+      let zctx;
+      try { zctx = await loadOrgZernioContext(db, org, null); } catch (e) { return fail(e instanceof Error ? e.message : 'WhatsApp oficial não conectado.'); }
+      const list = await listTemplates(zctx.apiKey, zctx.accountId).catch(() => null);
+      const found = list?.find((t) => t.name === name) ?? null;
+      if (action === 'otp_template_status') return jsonResponse({ ok: true, name, status: found?.status ?? (list ? 'nao_criado' : 'desconhecido') });
+      if (found) return jsonResponse({ ok: true, name, status: found.status, already: true });
+      const r = await createTemplate({
+        apiKey: zctx.apiKey, accountId: zctx.accountId, name, category: 'AUTHENTICATION', language: 'pt_BR',
+        // Formato da Meta para autenticação: texto fixo da Meta + aviso de segurança + validade + botão "Copiar código".
+        components: [
+          { type: 'BODY', add_security_recommendation: true },
+          { type: 'FOOTER', code_expiration_minutes: 10 },
+          { type: 'BUTTONS', buttons: [{ type: 'OTP', otp_type: 'COPY_CODE', text: 'Copiar código' }] },
+        ],
+      });
+      await db.from('site_audit').insert({ org_id: org, actor: caller.userId, action: 'modelo_codigo_enviado', detail: { name, status: r.status } }).then(() => null, () => null);
+      return jsonResponse({ ok: true, name, status: r.status ?? 'PENDING' });
     }
 
     if (action === 'reconcile') {
