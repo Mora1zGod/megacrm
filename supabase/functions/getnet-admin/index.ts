@@ -44,13 +44,14 @@ Deno.serve(async (req) => {
       const [id, secret, seller, env, wu, cfgAt, cfgErr] = await Promise.all([
         getCredential(org, 'getnet_client_id'), getCredential(org, 'getnet_client_secret'), getCredential(org, 'getnet_seller_id'),
         getCredential(org, 'getnet_env'), getCredential(org, 'getnet_webhook_user'), getCredential(org, 'getnet_configured_at'),
-        getCredential(org, 'getnet_config_error'),
+        // aviso sem erro era gravado como '' (cifra vazia = ilegível): erro de leitura aqui conta como "sem erro"
+        getCredential(org, 'getnet_config_error').catch(() => null),
       ]);
       const { data: site } = await getAdminClient().from('site_settings').select('card_enabled, public_slug').eq('org_id', org).maybeSingle();
       return jsonResponse({
         ok: true, configured: Boolean(id && secret), client_id_hint: hint(id), secret_hint: hint(secret), seller_id: seller,
         env: env === 'homolog' ? 'homolog' : 'production', webhook_url: webhookUrl, webhook_user: wu,
-        registered_at: cfgAt, register_error: cfgErr || null, site_card_enabled: Boolean((site as { card_enabled?: boolean } | null)?.card_enabled),
+        registered_at: cfgAt, register_error: cfgErr && cfgErr !== '-' ? cfgErr : null, site_card_enabled: Boolean((site as { card_enabled?: boolean } | null)?.card_enabled),
       });
     }
 
@@ -106,7 +107,7 @@ Deno.serve(async (req) => {
           }),
         });
         await setCredential(org, 'getnet_configured_at', new Date().toISOString());
-        await setCredential(org, 'getnet_config_error', '');
+        await setCredential(org, 'getnet_config_error', '-'); // '-' = sem erro (texto vazio não decifra)
       } catch (e) {
         registerError = e instanceof Error ? e.message : String(e);
         await setCredential(org, 'getnet_config_error', registerError.slice(0, 300));

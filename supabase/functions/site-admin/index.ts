@@ -42,12 +42,12 @@ Deno.serve(async (req) => {
       if (!(await callerCan(caller, 'site.view'))) throw new AuthError('Seu perfil não permite ver o site.', 403);
       const [ak, aenv, gid, genv, greg, gerr] = await Promise.all([
         getCredential(org, 'asaas_api_key'), getCredential(org, 'asaas_env'), getCredential(org, 'getnet_client_id'),
-        getCredential(org, 'getnet_env'), getCredential(org, 'getnet_configured_at'), getCredential(org, 'getnet_config_error'),
+        getCredential(org, 'getnet_env'), getCredential(org, 'getnet_configured_at'), getCredential(org, 'getnet_config_error').catch(() => null),
       ]);
       return jsonResponse({
         ok: true,
         asaas: { configured: Boolean(ak), env: aenv === 'sandbox' ? 'sandbox' : 'production' },
-        getnet: { configured: Boolean(gid), env: genv === 'homolog' ? 'homolog' : 'production', webhook_registered: Boolean(greg) && !gerr },
+        getnet: { configured: Boolean(gid), env: genv === 'homolog' ? 'homolog' : 'production', webhook_registered: Boolean(greg) && (!gerr || gerr === '-') },
       });
     }
 
