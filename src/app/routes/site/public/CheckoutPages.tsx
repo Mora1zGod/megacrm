@@ -1,6 +1,6 @@
 // Etapas 2 (Seus dados) e 3 (Confira e assine), pedido (falta só o pagamento / confirmado), minhas compras e volta da Getnet.
 // O preço é refeito e conferido no servidor (site-public checkout); aqui só mostramos. Dados pessoais do rascunho ficam só na memória da página (siteApi saveDraft).
-import { renderDocHtml } from '../../socios/docTemplates';
+import { renderDocHtml, renderPolicyHtml } from '../../socios/docTemplates';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, CircleCheck, Clock, Copy, CreditCard, FileText, Loader2, Lock, Pencil, QrCode, RefreshCw, ShieldCheck, Users, X } from 'lucide-react';
@@ -257,7 +257,7 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
 // em abas Contrato / Regimento / Privacidade. O HTML é gerado aqui e mostrado num quadro sem scripts (sandbox).
 function DocsViewer({ plan, people, total, holder, regimento, privacidade, base }: {
   plan: SitePlan; people: number; total: number; holder: NonNullable<ReturnType<typeof loadDraft>>['holder'];
-  regimento: { title: string; body: string } | null; privacidade: { title: string; body: string } | null; base: string;
+  regimento: { title: string; body: string } | null; privacidade: { title: string; version: string; published: string; body: string; subtitle?: string; header_right?: string; footer?: string } | null; base: string;
 }) {
   const tabs = [
     (plan.contract_template || plan.contract) && { k: 'contrato', l: 'Contrato' },
@@ -295,7 +295,9 @@ function DocsViewer({ plan, people, total, holder, regimento, privacidade, base 
           ? <a href={plan.contract.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-[1rem] border border-[#d3e2f0] px-4 py-3 text-sm font-semibold text-[#1b5fc8]"><FileText className="h-4 w-4" />{plan.contract.title || 'Contrato'}</a>
           : <p className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm text-[#b53a1d]">O contrato deste plano ainda não foi publicado. Fale com a nossa equipe antes de comprar.</p>)}
       {tab === 'regimento' && regimento && <div className="h-[60vh] overflow-auto whitespace-pre-line rounded-[1rem] border border-[#d3e2f0] bg-white p-5 text-sm leading-relaxed text-[#12243d]/85"><p className="mb-3 font-bold text-[#0a2350]">{regimento.title}</p>{regimento.body}</div>}
-      {tab === 'privacidade' && privacidade && <div className="h-[60vh] overflow-auto whitespace-pre-line rounded-[1rem] border border-[#d3e2f0] bg-white p-5 text-sm leading-relaxed text-[#12243d]/85"><p className="mb-3 font-bold text-[#0a2350]">{privacidade.title}</p>{privacidade.body}</div>}
+      {tab === 'privacidade' && privacidade && (/^## /m.test(privacidade.body)
+        ? <iframe title="Política de privacidade" sandbox="" srcDoc={renderPolicyHtml(privacidade)} className="h-[60vh] w-full rounded-[1rem] border border-[#d3e2f0] bg-white" />
+        : <div className="h-[60vh] overflow-auto whitespace-pre-line rounded-[1rem] border border-[#d3e2f0] bg-white p-5 text-sm leading-relaxed text-[#12243d]/85"><p className="mb-3 font-bold text-[#0a2350]">{privacidade.title}</p>{privacidade.body}</div>)}
       <p className="mt-3 text-xs text-[#12243d]/55">Você recebe a via do contrato no Portal do Associado depois da compra. <a className="underline" href={`${base}/termos`} target="_blank" rel="noreferrer">Termos de uso</a></p>
     </div>
   );

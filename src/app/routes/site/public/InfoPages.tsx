@@ -2,7 +2,8 @@
 // Textos e fotos vêm do conteúdo PUBLICADO (Parque → Site e vendas → Páginas e conteúdo).
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ChevronDown, FileText, Leaf, MapPin, Ruler, ShieldCheck, Users } from 'lucide-react';
+import { ArrowRight, ChevronDown, FileText, Leaf, MapPin, Printer, Ruler, ShieldCheck, Users } from 'lucide-react';
+import { policyBlocks, printHtml, renderPolicyHtml } from '../../socios/docTemplates';
 import { PARK_PHOTOS, photo } from '../siteApi';
 import { fill, safeMedia, type SiteContent, type Tokens } from '../siteContent';
 import { Field, inputCls, PageHero, ScriptTitle, WhatsIcon, wa } from './SiteChrome';
@@ -199,7 +200,15 @@ export function ContatoPage({ base, c, whatsapp, address, email }: { base: strin
   );
 }
 
-export function DocPage({ base, doc, label }: { base: string; doc: { title: string; version: string; published: string; body: string }; label: string }) {
+// **x** → negrito (texto do CMS; o React escapa o resto)
+function Rich({ t }: { t: string }) {
+  return <>{t.split(/(\*\*.+?\*\*)/g).map((x, i) => (x.startsWith('**') && x.endsWith('**') ? <b key={i} className="font-bold text-[#0a2350]">{x.slice(2, -2)}</b> : x))}</>;
+}
+type DocContent = { title: string; version: string; published: string; body: string; subtitle?: string; header_right?: string; footer?: string };
+
+export function DocPage({ base, doc, label }: { base: string; doc: DocContent; label: string }) {
+  // Texto com marcação ("## seção", "- item") = layout do documento oficial (mesmo do PDF) + "Imprimir / PDF"
+  const marked = /^## /m.test(doc.body);
   const paras = doc.body.split(/\n+/).filter((x) => x.trim());
   const isHead = (t: string) => /^\d+(\.\d+)*[.)]?\s/.test(t) && t.length < 120 || (t === t.toUpperCase() && t.length < 120 && /[A-Z]/.test(t));
   return (
@@ -207,9 +216,28 @@ export function DocPage({ base, doc, label }: { base: string; doc: { title: stri
       <PageHero base={base} crumbs={[{ label: 'Documentos e políticas', to: `${base}/termos` }, { label }]} title={doc.title} subtitle={doc.version || null} />
       <section className="bg-[#e7f1fa] py-14 sm:py-16">
         <div className="mx-auto w-full max-w-3xl px-5 sm:px-8">
-          <div className="flex flex-col gap-4 text-base text-[#12243d]/75">
-            {paras.map((t, i) => (isHead(t) ? <p key={i} className="pt-2 font-bold text-[#0a2350]">{t}</p> : <p key={i} className="whitespace-pre-line">{t}</p>))}
-          </div>
+          {marked ? (
+            <article className="rounded-[1.5rem] border border-[#d3e2f0] bg-white px-5 py-7 text-[15px] leading-relaxed text-[#1b2433] sm:px-10 sm:py-10">
+              <div className="mb-6 flex flex-wrap items-start justify-between gap-3 border-b border-[#d5dbe6] pb-4">
+                <div>
+                  <h2 className="font-display text-xl font-bold uppercase text-[#13306b]">{doc.title}</h2>
+                  {(doc.subtitle ?? '').split('\n').filter(Boolean).map((x, i) => <p key={i} className={i === 0 ? 'text-sm font-bold text-[#13306b]' : 'mt-0.5 text-xs italic text-[#5b6478]'}>{x}</p>)}
+                </div>
+                <button type="button" onClick={() => printHtml(renderPolicyHtml(doc))} className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#d3e2f0] px-3.5 py-1.5 text-xs font-bold text-[#1b5fc8] hover:bg-[#1b5fc8]/5"><Printer className="h-3.5 w-3.5" />Imprimir / PDF</button>
+              </div>
+              {policyBlocks(doc.body).map((b, i) => {
+                if (b.kind === 'titulo') return <h3 key={i} className="mb-2.5 mt-7 border-b-2 border-[#c9971c] pb-1 text-sm font-bold uppercase tracking-wide text-[#13306b]">{b.text}</h3>;
+                if (b.kind === 'lista') return <ul key={i} className="mb-3 flex list-disc flex-col gap-1.5 pl-5 marker:text-[#c9971c]">{b.text.split('\n').map((l, j) => <li key={j}><Rich t={l} /></li>)}</ul>;
+                if (b.kind === 'meta') return <p key={i} className="mt-6 text-sm italic text-[#5b6478]"><Rich t={b.text} /></p>;
+                if (b.kind === 'anexo') return <p key={i} className="text-center font-bold text-[#13306b]"><Rich t={b.text} /></p>;
+                return <p key={i} className="mb-3 text-justify"><Rich t={b.text} /></p>;
+              })}
+            </article>
+          ) : (
+            <div className="flex flex-col gap-4 text-base text-[#12243d]/75">
+              {paras.map((t, i) => (isHead(t) ? <p key={i} className="pt-2 font-bold text-[#0a2350]">{t}</p> : <p key={i} className="whitespace-pre-line">{t}</p>))}
+            </div>
+          )}
           {doc.published && <p className="mt-10 text-xs text-[#12243d]/50">Publicado em {doc.published}</p>}
         </div>
       </section>

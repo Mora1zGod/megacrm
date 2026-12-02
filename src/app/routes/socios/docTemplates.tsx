@@ -11,7 +11,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Card, Field, Notice } from './formParts';
 import { brl, dbError, fmtDate, fmtDateTime, inputCls, type Addendum, type Dependent, type Member, type Plan } from './sociosShared';
 
-export type BlockKind = 'titulo' | 'clausula' | 'texto' | 'assinaturas' | 'dependentes';
+export type BlockKind = 'titulo' | 'clausula' | 'texto' | 'assinaturas' | 'dependentes' | 'capitulo' | 'rotulo' | 'ficha' | 'meta' | 'lista' | 'direita' | 'anexo' | 'quebra';
 export interface Block { kind: BlockKind; num?: string | null; text: string }
 export interface DocTemplate {
   id: string; plan_id: string; addendum_id: string | null; kind: 'contrato' | 'aditivo'; version: number; version_label: string | null;
@@ -20,11 +20,15 @@ export interface DocTemplate {
 }
 export const TPL_COLS = 'id, plan_id, addendum_id, kind, version, version_label, status, title, subtitle, blocks, notes, published_at, published_by, updated_at, updated_by';
 const STATUS_LABEL = { rascunho: 'Rascunho (editável)', vigente: 'Vigente (publicado)', substituido: 'Versão antiga' } as const;
-const BLOCK_LABEL: Record<BlockKind, string> = { titulo: 'Título de seção', clausula: 'Cláusula', texto: 'Texto livre', assinaturas: 'Assinaturas', dependentes: 'Lista de dependentes' };
+const BLOCK_LABEL: Record<BlockKind, string> = {
+  titulo: 'Título de seção', clausula: 'Cláusula', texto: 'Texto livre', assinaturas: 'Assinaturas', dependentes: 'Lista de dependentes',
+  capitulo: 'Capítulo (faixa azul)', rotulo: 'Rótulo (CEDENTE…)', ficha: 'Ficha de dados (uma linha por linha)', meta: 'Linha centralizada pequena',
+  lista: 'Lista (uma por linha)', direita: 'Texto à direita (local e data)', anexo: 'Título de anexo (centralizado)', quebra: 'Quebra de página',
+};
 
 export const VARS: Array<[string, string]> = [
   ['nome', 'Nome do titular'], ['cpf', 'CPF do titular'], ['nascimento', 'Nascimento'], ['rg', 'RG'], ['rg_orgao', 'Órgão do RG'],
-  ['endereco', 'Rua e número'], ['bairro', 'Bairro'], ['cidade', 'Cidade'], ['uf', 'UF'], ['cep', 'CEP'], ['telefone', 'Telefone'], ['email', 'E-mail'],
+  ['endereco', 'Rua e número'], ['rua', 'Rua'], ['numero', 'Número'], ['bairro', 'Bairro'], ['cidade', 'Cidade'], ['uf', 'UF'], ['cep', 'CEP'], ['telefone', 'Telefone'], ['email', 'E-mail'],
   ['passaporte', 'Nº do passaporte'], ['contrato', 'Nº do contrato'], ['data_contrato', 'Data do contrato'], ['plano', 'Plano'],
   ['pessoas', 'Nº de pessoas'], ['valor', 'Valor de aquisição'], ['vigencia', 'Fim da vigência'], ['cedente', 'Cedente'], ['cedente_cnpj', 'CNPJ do cedente'],
   ['qtd_dependentes', 'Nº de dependentes ativos'], ['valor_titular', 'Manutenção do titular (aditivo)'], ['valor_dependente', 'Manutenção por dependente (aditivo)'],
@@ -42,6 +46,7 @@ export function memberVars(m: Member, plan: Plan | null, deps: Dependent[], cpf:
   const v: Record<string, string | null | undefined> = {
     nome: m.holder_name, cpf: cpf ? cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : null, nascimento: m.holder_birth ? fmtDate(m.holder_birth) : null,
     rg: m.holder_rg, rg_orgao: m.holder_rg_issuer, endereco: [m.address_street, m.address_number].filter(Boolean).join(', ') || m.address,
+    rua: m.address_street || (m.address_number ? null : m.address), numero: m.address_number,
     bairro: m.address_district, cidade: m.address_city, uf: m.address_uf, cep: m.address_cep?.replace(/^(\d{5})(\d{3})$/, '$1-$2'),
     telefone: m.holder_phone?.replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3'), email: m.holder_email,
     passaporte: m.titulo, contrato: m.titulo, data_contrato: m.contract_date ? fmtDate(m.contract_date) : null, plano: plan?.name,
@@ -60,53 +65,158 @@ export function memberVars(m: Member, plan: Plan | null, deps: Dependent[], cpf:
 // dados de exemplo para a pré-visualização no editor
 export const SAMPLE_VARS: Record<string, string> = {
   nome: 'MARIA EXEMPLO DA SILVA', cpf: '000.000.000-00', nascimento: '01/01/1990', rg: '0000000', rg_orgao: 'SSP/AC', endereco: 'Rua Exemplo, 100',
-  bairro: 'Centro', cidade: 'Rio Branco', uf: 'AC', cep: '69900-000', telefone: '(68) 90000-0000', email: 'exemplo@email.com', passaporte: '000',
+  rua: 'Rua Exemplo', numero: '100', bairro: 'Centro', cidade: 'Rio Branco', uf: 'AC', cep: '69900-000', telefone: '(68) 90000-0000', email: 'exemplo@email.com', passaporte: '000',
   contrato: '000', data_contrato: '01/12/2026', plano: 'PLANO EXEMPLO', pessoas: '3', valor: 'R$ 0,00', vigencia: '01/12/2027', cedente: 'CEDENTE EXEMPLO LTDA',
   cedente_cnpj: '00.000.000/0000-00', qtd_dependentes: '2', valor_titular: 'R$ 0,00', valor_dependente: 'R$ 0,00', manutencao_total: 'R$ 0,00',
   data_hoje: '01/12/2026', data_extenso: '1 de dezembro de 2026',
 };
 
 // ------------------------------------------------------------------ HTML para imprimir
+// Layout dos documentos oficiais do AMAI PARK (PDFs do jurídico, dez/2026): cabeçalho "CEDENTE · AMAI PARK | logo | CNPJ" em todas as
+// páginas, título azul-marinho com linha dourada, capítulo em faixa azul, seções com sublinhado dourado, nº da cláusula em azul,
+// logo bem clarinho no fundo e rodapé com "Página X de Y" (margem da página — Chrome/Edge na impressão/PDF).
+// **texto** = negrito. Variável sem dado vira "________" para preencher à mão.
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const bold = (h: string) => h.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 function fill(text: string, vars: Record<string, string>): string {
-  return esc(text).replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (_, k: string) => (vars[k] ? `<b>${esc(vars[k])}</b>` : '<span class="blank">________________</span>')).replace(/\n/g, '<br>');
+  return bold(esc(text)).replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (_, k: string) => (vars[k] ? `<b>${esc(vars[k])}</b>` : '<span class="blank">________________</span>')).replace(/\n/g, '<br>');
 }
-export function renderDocHtml(t: Pick<DocTemplate, 'title' | 'subtitle' | 'blocks' | 'version' | 'version_label' | 'status' | 'kind'>, vars: Record<string, string>, deps: Dependent[], footer: string): string {
-  const active = deps.filter((d) => d.status === 'ativo');
-  const body = t.blocks.map((b) => {
-    if (b.kind === 'titulo') return `<h2>${b.num ? esc(b.num) + ' — ' : ''}${fill(b.text, vars)}</h2>`;
-    if (b.kind === 'clausula') return `<p class="cl">${b.num ? `<b>${esc(b.num)} —</b> ` : ''}${fill(b.text, vars)}</p>`;
-    if (b.kind === 'assinaturas') {
-      return `<div class="sign">${b.text.split('\n').filter((l) => l.trim()).map((l) => `<div class="sig"><div class="line"></div>${fill(l, vars)}</div>`).join('')}</div>`;
+const fillLine = (text: string, vars: Record<string, string>) => fill(text, vars).replace(/<br>/g, ' ');
+
+export const DOC_CSS = `
+  @page { size: A4; margin: 14mm 16mm 18mm; }
+  * { box-sizing: border-box; }
+  body { font-family: Carlito, Lato, Calibri, "Segoe UI", Arial, sans-serif; font-size: 10.5pt; line-height: 1.42; color: #1b2433; margin: 0; }
+  .pg { width: 100%; border-collapse: collapse; } .pg > thead td, .pg > tbody > tr > td { padding: 0; border: 0; }
+  .hd { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 10px; border-bottom: 1px solid #d5dbe6; padding-bottom: 5px; margin-bottom: 14px; font-size: 7.5pt; font-weight: bold; color: #13306b; letter-spacing: .2px; }
+  .hd .r { text-align: right; } .hd img { height: 38px; display: block; } .gold { color: #c9971c; }
+  .hd.pl { grid-template-columns: auto 1fr; } .hd.pl .r { font-weight: normal; color: #8a93a6; }
+  .ttl { text-align: center; margin: 4px 0 10px; } .ttl h1 { font-size: 14pt; color: #13306b; margin: 0; text-transform: uppercase; letter-spacing: .3px; }
+  .ttl .s1 { font-size: 8.5pt; font-weight: bold; color: #13306b; text-transform: uppercase; margin-top: 3px; }
+  .ttl .s2 { font-size: 10.5pt; font-weight: bold; color: #c9971c; text-transform: uppercase; margin-top: 3px; }
+  .ttl .s3 { font-size: 8.5pt; font-style: italic; color: #5b6478; margin-top: 3px; }
+  .meta { text-align: center; font-size: 8pt; letter-spacing: .2px; margin: 0 0 12px; }
+  .rot { font-size: 9.5pt; font-weight: bold; color: #13306b; text-transform: uppercase; margin: 12px 0 4px; }
+  .ficha { font-size: 9pt; margin: 0 0 10px; } .ficha div { padding: 1.5px 0; } .ficha b { font-weight: bold; }
+  .cap { background: #13306b; color: #fff; text-align: center; font-weight: bold; text-transform: uppercase; font-size: 9pt; letter-spacing: .4px; padding: 3px 8px; margin: 16px 0 10px; break-after: avoid; }
+  h2 { font-size: 9.5pt; color: #13306b; margin: 14px 0 7px; padding-bottom: 3px; border-bottom: 1.2px solid #c9971c; text-transform: uppercase; break-after: avoid; }
+  p { margin: 0 0 7px; text-align: justify; } .cl { break-inside: avoid-page; } .cl .n { color: #1d4ed8; font-weight: bold; }
+  .dir { text-align: right; margin: 18px 0 4px; }
+  .anx { text-align: center; margin: 4px 0 12px; } .anx div { font-weight: bold; color: #13306b; font-size: 11pt; text-transform: uppercase; }
+  .anx .a1 { color: #c9971c; font-size: 9pt; } .anx .a3 { font-weight: normal; font-style: italic; text-transform: none; color: #5b6478; font-size: 9pt; }
+  ul.ls, ol.ls { margin: 2px 0 10px; padding-left: 22px; } ul.ls li, ol.ls li { margin: 0 0 4px; text-align: justify; }
+  ol.ls li::marker { color: #c9971c; font-weight: bold; } ul.ck { list-style: none; padding-left: 26px; margin: 2px 0 10px; } ul.ck li { margin: 0 0 3px; }
+  .blank { color: #555; } table.dp { border-collapse: collapse; width: 100%; margin: 4px 0 10px; font-size: 9.5pt; }
+  table.dp th, table.dp td { border: 1px solid #b9c2d3; padding: 3px 6px; text-align: left; } table.dp th { background: #eef2f9; color: #13306b; }
+  .sign { margin: 26px auto 8px; max-width: 115mm; break-inside: avoid; } .sig { text-align: center; font-size: 9.5pt; font-weight: bold; color: #13306b; margin-top: 30px; }
+  .sig .line { border-top: 1px solid #1b2433; margin-bottom: 3px; }
+  .brk { break-after: page; height: 0; }
+  .wm { position: fixed; top: 34%; left: 0; right: 0; text-align: center; pointer-events: none; opacity: .06; } .wm img { width: 62%; }
+  .draft { position: fixed; top: 46%; left: 0; right: 0; text-align: center; font-size: 60pt; color: rgba(200,0,0,.13); transform: rotate(-24deg); font-weight: bold; pointer-events: none; }
+  .ft2 { display: none; }
+  @media screen { body { padding: 18px 22px; } .ft2 { display: block; border-top: 1px solid #d5dbe6; margin-top: 18px; padding-top: 6px; font-size: 7.5pt; color: #6b7487; text-align: center; } }
+`;
+
+function blockHtml(b: Block, vars: Record<string, string>, deps: Dependent[]): string {
+  const lines = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean);
+  switch (b.kind) {
+    case 'capitulo': return `<div class="cap">${fillLine(b.text, vars)}</div>`;
+    case 'titulo': return `<h2>${b.num ? esc(b.num) + ' — ' : ''}${fill(b.text, vars)}</h2>`;
+    case 'rotulo': return `<div class="rot">${fill(b.text, vars)}</div>`;
+    case 'meta': return `<div class="meta">${fill(b.text, vars)}</div>`;
+    case 'ficha': return `<div class="ficha">${lines(b.text).map((l) => `<div>${fill(l, vars)}</div>`).join('')}</div>`;
+    case 'clausula': return `<p class="cl">${b.num ? `<span class="n">${esc(b.num)} —</span> ` : ''}${fill(b.text, vars)}</p>`;
+    case 'direita': return `<p class="dir">${fill(b.text, vars)}</p>`;
+    case 'quebra': return '<div class="brk"></div>';
+    case 'anexo': {
+      const ls = lines(b.text);
+      return `<div class="anx">${ls.map((l, i) => `<div class="${ls.length > 1 && i === 0 ? 'a1' : ls.length > 2 && i === ls.length - 1 ? 'a3' : ''}">${fill(l, vars)}</div>`).join('')}</div>`;
     }
-    if (b.kind === 'dependentes') {
+    case 'lista': {
+      const ls = lines(b.text);
+      if (ls.every((l) => /^\(\s?\)/.test(l))) return `<ul class="ck">${ls.map((l) => `<li>${fill(l, vars)}</li>`).join('')}</ul>`;
+      if (ls.every((l) => /^\d+[.)]\s/.test(l))) return `<ol class="ls">${ls.map((l) => `<li>${fill(l.replace(/^\d+[.)]\s+/, ''), vars)}</li>`).join('')}</ol>`;
+      return `<ul class="ls">${ls.map((l) => `<li>${fill(l.replace(/^[-•]\s*/, ''), vars)}</li>`).join('')}</ul>`;
+    }
+    case 'assinaturas':
+      return `<div class="sign">${lines(b.text).map((l) => `<div class="sig"><div class="line"></div>${fill(l, vars)}</div>`).join('')}</div>`;
+    case 'dependentes': {
+      const active = deps.filter((d) => d.status === 'ativo');
       const rows = active.length ? active.map((d) => `<tr><td>${esc(d.name)}</td><td>${esc(REL[d.relationship] ?? d.relationship)}</td><td>${d.birth_date ? fmtDate(d.birth_date) : '—'}</td></tr>`).join('')
         : '<tr><td colspan="3">Nenhum dependente cadastrado.</td></tr>';
-      return `${b.text ? `<p>${fill(b.text, vars)}</p>` : ''}<table><thead><tr><th>Dependente</th><th>Parentesco</th><th>Nascimento</th></tr></thead><tbody>${rows}</tbody></table>`;
+      return `${b.text ? `<p>${fill(b.text, vars)}</p>` : ''}<table class="dp"><thead><tr><th>Dependente</th><th>Parentesco</th><th>Nascimento</th></tr></thead><tbody>${rows}</tbody></table>`;
     }
-    return `<p>${fill(b.text, vars)}</p>`;
-  }).join('\n');
-  const draft = t.status === 'rascunho';
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(t.title)}</title><style>
-  @page { size: A4; margin: 18mm 16mm 20mm; }
-  body { font-family: "Times New Roman", Georgia, serif; font-size: 11.5pt; line-height: 1.45; color: #111; margin: 0; }
-  header { display: flex; align-items: center; gap: 14px; border-bottom: 2px solid #0057D6; padding-bottom: 8px; margin-bottom: 14px; }
-  header img { height: 46px; } header .t { flex: 1; text-align: center; }
-  h1 { font-size: 13.5pt; margin: 0; letter-spacing: .3px; } .sub { font-size: 11pt; font-weight: bold; margin-top: 2px; }
-  h2 { font-size: 11.5pt; margin: 16px 0 6px; text-transform: uppercase; break-after: avoid; }
-  p { margin: 0 0 7px; text-align: justify; } .cl { break-inside: avoid-page; }
-  .blank { color: #555; } table { border-collapse: collapse; width: 100%; margin: 4px 0 10px; font-size: 10.5pt; }
-  th, td { border: 1px solid #999; padding: 4px 6px; text-align: left; }
-  .sign { display: grid; grid-template-columns: 1fr 1fr; gap: 28px 36px; margin: 30px 0 10px; break-inside: avoid; }
-  .sig { font-size: 10.5pt; text-align: center; } .sig .line { border-top: 1px solid #111; margin-bottom: 4px; height: 26px; }
-  footer { position: fixed; bottom: -12mm; left: 0; right: 0; font-size: 8.5pt; color: #555; text-align: center; }
-  .wm { position: fixed; top: 40%; left: 0; right: 0; text-align: center; font-size: 64pt; color: rgba(200,0,0,.12); transform: rotate(-24deg); font-weight: bold; pointer-events: none; }
+    default: return `<p>${fill(b.text, vars)}</p>`;
+  }
+}
+
+// casca comum (contrato, aditivo e política): cabeçalho repetido em toda página (thead), marca-d'água e rodapé com páginas
+function docShell(o: { title: string; header: string; titleBlock: string; body: string; footerTop: string; footerBottom: string; draft: boolean }): string {
+  // rodapé na margem da página: "linha de cima \A texto Página X de Y …" ({p} e {n} viram os contadores do navegador)
+  const q = (t: string) => `"${t.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  const [a, rest = ''] = o.footerBottom.split('{p}');
+  const [b, c = ''] = rest.split('{n}');
+  const content = `${o.footerTop ? `${q(o.footerTop)} "\\A " ` : ''}${q(a)} counter(page) ${q(b)} counter(pages) ${q(c)}`;
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(o.title)}</title><style>${DOC_CSS}
+  @page { @bottom-center { content: ${content}; white-space: pre; font-family: Carlito, Lato, Calibri, Arial, sans-serif; font-size: 7.5pt; color: #2b4a8b; border-top: 0.6pt solid #b9c2d3; vertical-align: top; padding-top: 3mm; } }
   </style></head><body>
-  ${draft ? '<div class="wm">MINUTA — NÃO ASSINAR</div>' : ''}
-  <header><img src="${location.origin}/site/logo.png" alt=""><div class="t"><h1>${esc(t.title)}</h1>${t.subtitle ? `<div class="sub">${esc(t.subtitle)}</div>` : ''}</div></header>
-  ${body}
-  <footer>${esc(footer)} · ${t.kind === 'aditivo' ? 'Aditivo' : 'Contrato'} versão ${t.version}${t.version_label ? ` (${esc(t.version_label)})` : ''}${draft ? ' · MINUTA' : ''}</footer>
+  <div class="wm"><img src="${location.origin}/site/logo.png" alt=""></div>
+  ${o.draft ? '<div class="draft">MINUTA — NÃO ASSINAR</div>' : ''}
+  <table class="pg"><thead><tr><td>${o.header}</td></tr></thead><tbody><tr><td>
+  ${o.titleBlock}
+  ${o.body}
+  <div class="ft2">${esc(o.footerTop)}${o.footerTop ? '<br>' : ''}${esc(o.footerBottom.replace('{p}', '1').replace('{n}', '…'))}</div>
+  </td></tr></tbody></table>
   </body></html>`;
+}
+
+export function renderDocHtml(t: Pick<DocTemplate, 'title' | 'subtitle' | 'blocks' | 'version' | 'version_label' | 'status' | 'kind'>, vars: Record<string, string>, deps: Dependent[], footer: string): string {
+  const draft = t.status === 'rascunho';
+  const subs = (t.subtitle ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
+  const subHtml = subs.map((x, i) => `<div class="${subs.length > 1 && i === subs.length - 1 ? 's2' : 's1'}">${esc(x)}</div>`).join('');
+  const left = vars.cedente ? `${esc(vars.cedente)} · <span class="gold">AMAI PARK</span>` : '<span class="gold">AMAI PARK</span>';
+  const header = `<div class="hd"><div>${left}</div><img src="${location.origin}/site/logo.png" alt="AMAI Park"><div class="r">${vars.cedente_cnpj ? `CNPJ ${esc(vars.cedente_cnpj)}` : ''}</div></div>`;
+  const docName = `${t.kind === 'aditivo' ? 'Aditamento' : 'Contrato'}${t.version_label ? ` — ${t.version_label}` : ` — versão ${t.version}`}${draft ? ' — MINUTA' : ''}`;
+  return docShell({
+    title: t.title, header, draft,
+    titleBlock: `<div class="ttl"><h1>${esc(t.title)}</h1>${subHtml}</div>`,
+    body: t.blocks.map((b) => blockHtml(b, vars, deps)).join('\n'),
+    footerTop: footer, footerBottom: `${docName} · Página {p} de {n} · Rubricas: ________ ________`,
+  });
+}
+
+// Política de privacidade / regimento (texto do CMS do site) no mesmo layout. Marcação simples, uma por parágrafo:
+//   "## TÍTULO" seção · "- item" lista · "> texto" linha centralizada em itálico · "= TEXTO" linha centralizada em negrito
+//   "**negrito**" · linhas comuns = parágrafo (linha em branco separa parágrafos).
+export function policyBlocks(body: string): Block[] {
+  const out: Block[] = [];
+  let list: string[] = []; let para: string[] = [];
+  const flush = () => {
+    if (list.length) { out.push({ kind: 'lista', text: list.join('\n') }); list = []; }
+    if (para.length) { out.push({ kind: 'texto', text: para.join(' ') }); para = []; }
+  };
+  for (const raw of body.split('\n')) {
+    const l = raw.trim();
+    if (!l) { flush(); continue; }
+    if (l.startsWith('## ')) { flush(); out.push({ kind: 'titulo', text: l.slice(3) }); continue; }
+    if (/^[-•]\s/.test(l)) { if (para.length) { out.push({ kind: 'texto', text: para.join(' ') }); para = []; } list.push(l.replace(/^[-•]\s*/, '')); continue; }
+    if (l.startsWith('> ')) { flush(); out.push({ kind: 'meta', text: l.slice(2) }); continue; }
+    if (l.startsWith('= ')) { flush(); out.push({ kind: 'anexo', text: l.slice(2) }); continue; }
+    if (list.length) { list[list.length - 1] += ' ' + l; continue; }
+    para.push(l);
+  }
+  flush();
+  return out;
+}
+
+export function renderPolicyHtml(doc: { title: string; subtitle?: string; version?: string; body: string; header_right?: string; footer?: string }, origin = location.origin): string {
+  const subs = (doc.subtitle ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
+  const header = `<div class="hd pl"><img src="${origin}/site/logo.png" alt="AMAI Park"><div class="r">${esc(doc.header_right ?? '')}</div></div>`;
+  const titleBlock = `<div class="ttl"><h1>${esc(doc.title)}</h1>${subs.map((x, i) => `<div class="${i === subs.length - 1 && /^vers/i.test(x) ? 's3' : 's1'}" style="${i === 0 && subs.length > 1 ? 'font-size:11pt' : ''}">${esc(x)}</div>`).join('')}</div>`;
+  const body = policyBlocks(doc.body).map((b) => blockHtml(b, {}, [])).join('\n');
+  const ft = (doc.footer ?? '').split('\n');
+  return docShell({ title: doc.title, header, titleBlock, body, draft: false,
+    footerTop: ft.length > 1 ? ft[0] : '', footerBottom: `${ft.length > 1 ? ft[1] : ft[0] || doc.title} — pág. {p} de {n}` });
 }
 
 export function printHtml(html: string) {
