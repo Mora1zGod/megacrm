@@ -1198,7 +1198,29 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - `fin-asaas-webhook`: externalReference `site:` → `site_order_paid` (idempotente; pagamento SEMPRE registrado; sócio novo origem 'site',
   "aguardando documentos"/"pendente de análise", dependentes que não passam nas regras vão para o histórico; erro vira `error_message`).
   Estorno/contestação só marcam o pedido. Permissões `site.view` / `site.manage` (dadas a quem tem `socios.manage`).
-- Cartão (Getnet) ainda não. Domínio amaipark.com ainda não aponta para o site.
+- Domínio amaipark.com ainda não aponta para o site.
+
+## Site: cartão Getnet + desconto no Pix (03/12/2026) — `20261203090000_site_cartao_getnet.sql`
+- Layout do site no modelo de amaipark.com/amai-prime: barra (Central de Atendimento / Entrar = Minhas compras / Comprar agora), capa com
+  camada turquesa + nome do 1º plano + chips + cartão do passaporte (`public/site/cartao/frente.jpg`), aviso laranja (`notice`), simulador
+  "Quantas pessoas" (`Simulator`: Só você / Você + N, lote, preço) + forma de pagamento → `comprar/:planId?p=<pessoas>&m=pix|card`.
+  Compra em 3 passos: Escolha o plano → Seus dados (endereço com rua/número; obrigatórios no cartão) → Confira e pague. `retorno` = volta da
+  Getnet → último pedido da aba (`lastOrder()` em sessionStorage).
+- `site_settings`: `card_enabled`, `card_max_installments` (só o que o site MOSTRA; parcelas reais = configuração da Getnet), `pix_discount_pct`
+  (0–30; servidor calcula `pixPrice`, o site mostra igual), `company_doc` (rodapé). `site_orders`: `payment_method` pix|card, `list_cents` (tabela),
+  `amount_cents` = cobrado, `getnet_intents[]`, `getnet_redirect_url`, `getnet_intent_at`, `getnet_payment_id`, `card_installments`, holder_street/
+  number/district/complement (vão para o sócio em `site_order_paid`).
+- Getnet Web Checkout (`_shared/getnet.ts`): token `POST {api}/authentication/oauth2/access_token` (client_credentials) → `POST
+  /dpy/web-checkout/v1/payment-intent` (centavos; product_type 'service'; billing_address exige rua+número; order_id `<code>-<tentativa>`;
+  expira 1 h) → o cliente vai para `redirect_url` (tela da Getnet; cartão não passa pelo CRM). Hosts: homolog `api.pre.globalgetnet.com`,
+  produção `api.globalgetnet.com`. `site-public` `card_pay` reabre/gera o link (reaproveita < 50 min sem erro).
+- `getnet-webhook` (sem JWT, `?org=`): Basic auth (getnet_webhook_user/pass, comparação em tempo constante) → acha o pedido por
+  `getnet_intents` → CONFERE `GET /payment-intent/{id}` (status paid + registro Authorized; valor ≥ pedido) → `site_order_paid`. Corpo dizendo
+  "Authorized" sozinho não baixa. Negado = `error_message` (pedido segue aguardando; cliente tenta outro cartão). Falha na Getnet = 500 (reenvia).
+- `getnet-admin` (financial.setup) + tela Configurações → Integrações → Getnet (`GetnetSettings.tsx`): testa o token antes de salvar, gera
+  usuário/senha do aviso e faz `PUT /technical-configurations` (success/error → `/site/<slug>/retorno`, domains, cores, notification). Se a
+  Getnet recusar, mostra URL/usuário/senha para cadastrar no portal. `business` = lê bandeiras/parcelas (só leitura).
+- Instalação na VPS: `getnet-vps.txt` (simula; `--aplicar`), confere hash da site-public de produção antes de trocar.
 
 ## Sócios ↔ Pocket na transição (30/11/2026)
 - Importação do Pocket (script `pocketimp.py` na VPS, fora do repo): planilha "Exportar" de Associados + situação (bolinha) lida da tela.

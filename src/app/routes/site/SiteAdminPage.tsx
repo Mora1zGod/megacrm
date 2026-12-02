@@ -15,13 +15,15 @@ interface Settings {
   org_id: string; enabled: boolean; public_slug: string | null; sales_whatsapp: string | null; sales_email: string | null; address: string | null;
   hero_title: string | null; hero_subtitle: string | null; about: string | null; notice: string | null; attractions: Attraction[]; faq: Faq[];
   hero_images: string[]; social: { instagram?: string; facebook?: string; youtube?: string }; pix_enabled: boolean; updated_at?: string;
+  card_enabled: boolean; card_max_installments: number; pix_discount_pct: number; company_doc: string | null;
 }
 type Order = SiteOrder & { id: string; holder_cpf: string; holder_email: string; holder_phone: string; member_id: string | null; error_message: string | null; dependents: unknown[] };
-const ORDER_COLS = 'id, code, status, plan_name, people, amount_cents, holder_name, holder_cpf, holder_email, holder_phone, created_at, due_date, paid_at, member_id, error_message, dependents';
-const SETTINGS_COLS = 'org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, social, pix_enabled, updated_at';
+const ORDER_COLS = 'id, code, status, plan_name, people, amount_cents, list_cents, payment_method, holder_name, holder_cpf, holder_email, holder_phone, created_at, due_date, paid_at, member_id, error_message, dependents';
+const SETTINGS_COLS = 'org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, social, pix_enabled, card_enabled, card_max_installments, pix_discount_pct, company_doc, updated_at';
 const EMPTY: Omit<Settings, 'org_id'> = {
   enabled: false, public_slug: 'amai', sales_whatsapp: null, sales_email: null, address: null, hero_title: null, hero_subtitle: null, about: null,
   notice: null, attractions: [], faq: [], hero_images: [], social: {}, pix_enabled: true,
+  card_enabled: false, card_max_installments: 12, pix_discount_pct: 0, company_doc: null,
 };
 const btn = 'inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--color-border-card)] px-3 text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)] disabled:opacity-50';
 const maskCpf = (c: string) => `***.***.${c.slice(6, 9)}-${c.slice(9)}`;
@@ -95,7 +97,7 @@ function Orders({ canManage }: { canManage: boolean }) {
               <div className="min-w-0 flex-1">
                 <p className="font-semibold text-[var(--color-text-primary)]">{o.holder_name} <span className="font-normal text-[var(--color-text-muted)]">· CPF {maskCpf(o.holder_cpf)}</span></p>
                 <p className="text-xs text-[var(--color-text-secondary)]">
-                  {o.code} · {fmtDT(o.created_at)} · {o.plan_name} · {o.people} pessoa(s){o.dependents?.length ? ` · ${o.dependents.length} dependente(s) informados` : ''}
+                  {o.code} · {o.payment_method === 'card' ? 'Cartão' : 'Pix'} · {fmtDT(o.created_at)} · {o.plan_name} · {o.people} pessoa(s){o.dependents?.length ? ` · ${o.dependents.length} dependente(s) informados` : ''}
                 </p>
                 {o.error_message && <p className="mt-1 text-xs font-medium text-[var(--color-error)]">{o.error_message}</p>}
               </div>
@@ -209,6 +211,17 @@ function SettingsEditor({ tab, canManage }: { tab: 'conteudo' | 'config'; canMan
             <div className="grid gap-3 md:grid-cols-2">
               <label className="flex items-center gap-2 text-sm text-[var(--color-text-primary)]"><input type="checkbox" disabled={ro} checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} /> Site no ar</label>
               <label className="flex items-center gap-2 text-sm text-[var(--color-text-primary)]"><input type="checkbox" disabled={ro} checked={form.pix_enabled} onChange={(e) => set('pix_enabled', e.target.checked)} /> Vender pelo site (Pix)</label>
+              <label className="flex items-center gap-2 text-sm text-[var(--color-text-primary)]"><input type="checkbox" disabled={ro} checked={form.card_enabled} onChange={(e) => set('card_enabled', e.target.checked)} /> Vender pelo site (cartão — Getnet)</label>
+              <Field label="Desconto no Pix (%)" help="0 = sem desconto. O site mostra o preço da tabela e o valor com desconto no Pix.">
+                <input className={inputCls} disabled={ro} type="number" min={0} max={30} step={0.5} value={form.pix_discount_pct ?? 0}
+                  onChange={(e) => set('pix_discount_pct', Math.min(30, Math.max(0, Number(e.target.value) || 0)))} />
+              </Field>
+              <Field label="Cartão: mostrar “em até”" help="Só o que o site MOSTRA. Quem define as parcelas de verdade é a configuração da Getnet.">
+                <select className={inputCls} disabled={ro} value={form.card_max_installments ?? 12} onChange={(e) => set('card_max_installments', Number(e.target.value))}>
+                  {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n === 1 ? 'À vista' : `${n}x sem juros`}</option>)}
+                </select>
+              </Field>
+              <Field label="CNPJ / razão social no rodapé" className="md:col-span-2"><input className={inputCls} disabled={ro} maxLength={200} value={txt('company_doc')} onChange={(e) => set('company_doc', e.target.value || null)} placeholder="AMAI Park · CNPJ 00.000.000/0000-00" /></Field>
               <Field label="Apelido do site (endereço)" help="Fica no endereço: /site/apelido"><input className={inputCls} disabled={ro} value={txt('public_slug')} onChange={(e) => set('public_slug', e.target.value.toLowerCase())} /></Field>
               <Field label="Endereço do site">
                 <a href={siteUrl} target="_blank" rel="noreferrer" className="flex h-10 items-center gap-1 truncate text-sm font-medium text-[var(--accent-primary)]">{siteUrl} <ExternalLink className="h-3.5 w-3.5 shrink-0" /></a>
@@ -227,7 +240,8 @@ function SettingsEditor({ tab, canManage }: { tab: 'conteudo' | 'config'; canMan
           <Notice>
             O pagamento usa a mesma conta ASAAS do Financeiro (Financeiro → Configurações → Cobrança ASAAS). O aviso de pagamento chega pelo mesmo
             webhook do ASAAS que o Financeiro já usa. Quando o Pix é pago, o sócio é criado sozinho em Sócios como “aguardando documentos” para a
-            equipe conferir. Cartão de crédito entra depois (Getnet).
+            equipe conferir. Cartão de crédito: Getnet (Configurações → Integrações → Getnet). O cliente paga na tela da própria Getnet; o aviso
+            volta sozinho e o sócio é criado do mesmo jeito.
           </Notice>
           <Notice>Só aparecem no site os planos <b>ativos</b> com o canal <b>Site</b> marcado em Planos e passaportes e com preço vigente.</Notice>
         </>

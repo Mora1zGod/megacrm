@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Activity, BellRing, Bot, CheckCircle2, ChevronRight, CircleDashed, Copy, Instagram, KeyRound, Loader2, Mail, MessageCircle, RefreshCw, Webhook, Wallet, XCircle, type LucideIcon } from 'lucide-react';
+import { Activity, BellRing, Bot, CheckCircle2, ChevronRight, CircleDashed, Copy, CreditCard, Instagram, KeyRound, Loader2, Mail, MessageCircle, RefreshCw, Webhook, Wallet, XCircle, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
@@ -120,6 +120,8 @@ export function IntegrationsHub() {
     { id: 'asaas', title: 'ASAAS (boleto e PIX)', icon: Wallet, tone: 'bg-[rgba(14,116,144,0.12)] text-[#0e7490]', show: perms.can('financial.setup'),
       on: live?.asaas ? live.asaas.configured : null, status: !live ? 'Verificando…' : live.asaas ? (live.asaas.configured ? `Configurado (${live.asaas.env === 'sandbox' ? 'testes' : 'produção'})` : 'Não configurado') : 'Função não publicada',
       to: '/configuracoes/integracoes/asaas', cta: 'Configurar' },
+    { id: 'getnet', title: 'Getnet (cartão no site)', icon: CreditCard, tone: 'bg-[rgba(220,38,38,0.10)] text-[#dc2626]', show: perms.can('financial.setup'),
+      on: null, status: 'Cartão de crédito das vendas do site', to: '/configuracoes/integracoes/getnet', cta: 'Configurar' },
     { id: 'status', title: 'Status dos canais', icon: Activity, tone: 'bg-[var(--color-surface-hover)] text-[var(--color-text-secondary)]', show: perms.can('settings.channels'),
       on: !live ? null : st.length ? st.every((x) => x.s.connected) : null, status: !live ? 'Verificando…' : `${st.filter((x) => x.s.connected).length} de ${st.length} conectado(s)`,
       meta: live ? `Conferido ${fmtWhen(live.checkedAt)}` : undefined, to: '/configuracoes/integracoes/status', cta: 'Ver detalhes' },

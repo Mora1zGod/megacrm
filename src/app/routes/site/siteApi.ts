@@ -16,15 +16,21 @@ export interface SiteData {
     hero_subtitle: string | null; about: string | null; notice: string | null; attractions: Attraction[]; faq: Faq[];
     hero_images?: string[];
     social?: { instagram?: string; facebook?: string; youtube?: string; tiktok?: string };
+    company_doc?: string | null;
   };
   can_buy: boolean;
+  payments?: { pix: boolean; card: boolean; card_max_installments: number; pix_discount_pct: number };
   plans: SitePlan[];
 }
 export interface SiteOrder {
   code: string; status: 'aguardando_pagamento' | 'pago' | 'cancelado' | 'expirado' | 'falhou'; plan_name: string; people: number;
   amount_cents: number; holder_name: string; created_at: string; due_date: string | null; paid_at: string | null;
   pix_payload?: string | null; pix_image?: string | null; invoice_url?: string | null;
+  payment_method?: 'pix' | 'card'; list_cents?: number | null; card_error?: string | null;
 }
+
+// Valor no Pix com desconto (mesma conta do servidor: arredonda para o centavo).
+export const pixPrice = (cents: number, pct: number) => Math.round(cents * (100 - Math.min(30, Math.max(0, pct || 0))) / 100);
 
 type Resp<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -59,7 +65,11 @@ export const ORDER_STATUS: Record<SiteOrder['status'], { label: string; cls: str
 
 // Pedido recém-criado: guarda CPF para a página do pedido acompanhar o pagamento (só nesta aba).
 export function rememberOrder(code: string, cpf: string) {
-  try { sessionStorage.setItem(`amai_site_order:${code}`, cpf); } catch { /* sem storage */ }
+  try { sessionStorage.setItem(`amai_site_order:${code}`, cpf); sessionStorage.setItem('amai_site_last_order', code); } catch { /* sem storage */ }
+}
+// Último pedido desta aba (volta da página de cartão da Getnet).
+export function lastOrder(): string | null {
+  try { const c = sessionStorage.getItem('amai_site_last_order'); return c && /^[A-Z0-9]{8}$/.test(c) ? c : null; } catch { return null; }
 }
 export function rememberedCpf(code: string): string | null {
   try { return sessionStorage.getItem(`amai_site_order:${code}`); } catch { return null; }

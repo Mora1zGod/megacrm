@@ -2,7 +2,7 @@ import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { lazyRetry } from '@/lib/lazyRetry';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  Activity, BellRing, ArrowLeft, Bot, Building2, Cake, ChevronRight, Clock, GitBranchPlus, KeyRound, ListOrdered, Lock, Mail, MessagesSquare, Moon,
+  Activity, BellRing, CreditCard, ArrowLeft, Bot, Building2, Cake, ChevronRight, Clock, GitBranchPlus, KeyRound, ListOrdered, Lock, Mail, MessagesSquare, Moon,
   Package, Palette, Plug, ScrollText, Server, Settings as SettingsIcon, ShieldCheck, Sun, Timer, UserCircle2, Users, UsersRound, Wallet,
   Webhook, Workflow, Zap, type LucideIcon,
 } from 'lucide-react';
@@ -27,6 +27,7 @@ import { ChannelsStatus, ExternalServices, IntegrationsHub, WebhooksPanel } from
 import { WaNotifySettings } from './integrations/WaNotifySettings';
 import { MailAccountsSettings } from '../email/MailAccountsSettings';
 import { SettingsTab as AsaasSettings } from '../finance/SettingsTab';
+import { GetnetSettings } from '../finance/GetnetSettings';
 
 const AuditLogPage = lazyRetry(() => import('../admin/AuditLogPage'));
 const AdminPage = lazyRetry(() => import('../admin/AdminPage'));
@@ -73,6 +74,7 @@ const SECTIONS: SectionDef[] = [
       { id: 'webhooks', title: 'Webhooks', desc: 'Endereços e últimos avisos', icon: Webhook, anyPerm: ['settings.integrations', 'settings.channels'], render: () => <WebhooksPanel /> },
       { id: 'externas', title: 'IA, e-mail e serviços externos', desc: 'OpenAI, LLM do agente, SMTP', icon: Server, render: () => <ExternalServices /> },
       { id: 'asaas', title: 'ASAAS (boleto e PIX)', desc: 'Cobrança e aviso de pagamento', icon: Wallet, perm: 'financial.setup', render: () => <AsaasSettings /> },
+      { id: 'getnet', title: 'Getnet (cartão no site)', desc: 'Cartão de crédito das vendas do site', icon: CreditCard, perm: 'financial.setup', render: () => <GetnetSettings /> },
     ],
   },
   {

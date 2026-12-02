@@ -5,14 +5,16 @@
 // ligado); nada de org/preço vem do navegador.
 //
 //   { action: 'site',      site }                                   → textos do site + vitrine (soc_public_plans) + contrato
-//   { action: 'checkout',  site, plan_id, price_id, holder, dependents?, accept_terms: true }
-//                                                                   → pedido + cobrança Pix no ASAAS → { code }
+//   { action: 'checkout',  site, plan_id, price_id, method: 'pix'|'card', holder, dependents?, accept_terms: true }
+//                                                                   → pedido + Pix no ASAAS (ou intent de cartão na Getnet) → { code, pay_url? }
+//   { action: 'card_pay',  site, code, cpf }                        → link da tela de cartão da Getnet (reaproveita até 50 min; depois gera outro)
 //   { action: 'status',    site, code, cpf }                        → situação do pedido (+ Pix enquanto aguarda)
 //   { action: 'my_orders', site, cpf, email }                       → "Minhas compras" (CPF + e-mail do pedido)
 //
 // Pagamento: Pix no ASAAS da org (mesma conta do Financeiro), vence amanhã, externalReference = 'site:<pedido>'.
 // O aviso de pago chega no fin-asaas-webhook → site_order_paid() (cria o sócio "aguardando documentos").
-// Cartão (Getnet) ainda não: precisa das credenciais e da documentação.
+// Cartão (03/12/2026): Getnet Web Checkout. O cliente paga NA TELA DA GETNET (redirect_url); o aviso chega no getnet-webhook,
+// que confere o intent na Getnet antes de baixar. Pix pode ter desconto (site_settings.pix_discount_pct).
 // Limites: 5 pedidos por IP a cada 30 min; 3 pedidos por CPF em 24 h; 300 pedidos por site por hora; "Minhas
 // compras" 20 consultas por IP a cada 10 min (contadas em memória por instância — trava leve contra robô).
 // ============================================================================
@@ -21,6 +23,7 @@ import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
 import { AsaasError, asaasFetch, centsToAsaas, loadAsaas } from '../_shared/asaas.ts';
 import { getCredential } from '../_shared/credentials.ts';
+import { GetnetError, getnetFetch, loadGetnet } from '../_shared/getnet.ts';
 
 const SLUG_RE = /^[a-z0-9-]{2,40}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -113,10 +116,11 @@ function tooManyLookups(ip: string | null): boolean {
 async function loadSite(db: Db, slug: string) {
   const { data } = await db
     .from('site_settings')
-    .select('org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, social, pix_enabled')
+    .select('org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, social, pix_enabled, card_enabled, card_max_installments, pix_discount_pct, company_doc')
     .eq('public_slug', slug)
     .maybeSingle();
-  const s = data as (Record<string, unknown> & { org_id: string; enabled: boolean; pix_enabled: boolean }) | null;
+  const s = data as (Record<string, unknown> & { org_id: string; enabled: boolean; pix_enabled: boolean; card_enabled: boolean;
+    card_max_installments: number; pix_discount_pct: number | string }) | null;
   if (!s || !s.enabled) return null;
   const { data: org } = await db.from('organizations').select('name, status, logo_url').eq('id', s.org_id).maybeSingle();
   const o = org as { name: string; status: string; logo_url: string | null } | null;
@@ -151,11 +155,67 @@ function orderView(o: Record<string, unknown>, withPix: boolean) {
     created_at: o.created_at,
     due_date: o.due_date,
     paid_at: o.paid_at,
+    payment_method: o.payment_method ?? 'pix',
+    list_cents: o.list_cents ?? null,
+    card_error: o.payment_method === 'card' && o.status === 'aguardando_pagamento' && typeof o.error_message === 'string' ? o.error_message : null,
     ...(withPix && o.status === 'aguardando_pagamento' ? { pix_payload: o.pix_payload, pix_image: o.pix_image, invoice_url: o.invoice_url } : {}),
   };
 }
 
-const ORDER_COLS = 'id, code, status, plan_name, people, amount_cents, holder_name, holder_cpf, holder_email, created_at, due_date, paid_at, pix_payload, pix_image, invoice_url, asaas_payment_id, org_id';
+const ORDER_COLS = 'id, code, status, plan_name, people, amount_cents, list_cents, holder_name, holder_cpf, holder_email, created_at, due_date, paid_at, pix_payload, pix_image, invoice_url, asaas_payment_id, org_id, payment_method, error_message, getnet_intents, getnet_redirect_url, getnet_intent_at';
+
+// Desconto do Pix (0–30%) sobre o preço da tabela, arredondado para o centavo.
+function pixPrice(cents: number, pct: number): number {
+  const p = Number.isFinite(pct) ? Math.min(30, Math.max(0, pct)) : 0;
+  return Math.round(cents * (100 - p) / 100);
+}
+
+// Origem do site (para a Getnet voltar para a página certa): só https de *.amaipark.com (ou localhost em teste).
+function siteOrigin(req: Request): string {
+  const o = (req.headers.get('origin') ?? '').trim();
+  if (/^https:\/\/([a-z0-9-]+\.)*amaipark\.com$/i.test(o) || /^http:\/\/localhost(:\d+)?$/.test(o)) return o;
+  return 'https://crm.amaipark.com';
+}
+
+// Cria um payment intent na Getnet para o pedido e guarda o link. Valores em centavos.
+async function createCardIntent(db: Db, orgId: string, o: Record<string, unknown>, planName: string): Promise<string> {
+  const ctx = await loadGetnet(orgId);
+  if (!ctx) throw new GetnetError('Cartão não configurado (credenciais da Getnet).', 400);
+  const tries = Array.isArray(o.getnet_intents) ? o.getnet_intents.length : 0;
+  if (tries >= 20) throw new GetnetError('Muitas tentativas neste pedido. Faça um novo pedido.', 400);
+  const name = String(o.holder_name ?? '').trim();
+  const sp = name.indexOf(' ');
+  const amount = Number(o.amount_cents);
+  const body = {
+    order_id: `${o.code}-${tries + 1}`,
+    expires_at: '1h',
+    payment: { currency: 'BRL', amount },
+    product: [{ product_type: 'service', title: planName.slice(0, 100), description: `${planName} — ${o.people} pessoa(s) — pedido ${o.code}`.slice(0, 250), value: amount, quantity: 1 }],
+    customer: {
+      customer_id: String(o.holder_cpf),
+      name, first_name: sp > 0 ? name.slice(0, sp) : name, last_name: sp > 0 ? name.slice(sp + 1) : name,
+      email: o.holder_email, document_type: 'CPF', document_number: String(o.holder_cpf),
+      phone_number: `55${o.holder_phone}`, type: 'INDIVIDUAL',
+      billing_address: {
+        street: String(o.holder_street ?? '').slice(0, 60), number: String(o.holder_number ?? '').slice(0, 10),
+        ...(o.holder_complement ? { complement: String(o.holder_complement).slice(0, 60) } : {}),
+        ...(o.holder_district ? { district: String(o.holder_district).slice(0, 40) } : {}),
+        city: String(o.holder_city ?? '').slice(0, 40), state: String(o.holder_uf ?? ''), country: 'BR', postal_code: String(o.holder_cep ?? ''),
+      },
+    },
+    soft_descriptor: 'AMAIPARK',
+  };
+  const r = await getnetFetch(ctx, '/dpy/web-checkout/v1/payment-intent', { method: 'POST', body: JSON.stringify(body) });
+  const id = typeof r.payment_intent_id === 'string' ? r.payment_intent_id : '';
+  const url = typeof r.redirect_url === 'string' && /^https:\/\//.test(r.redirect_url) ? r.redirect_url : '';
+  if (!id || !url) throw new GetnetError('A Getnet não devolveu o link de pagamento.');
+  const { error } = await db.from('site_orders').update({
+    getnet_intents: [...((o.getnet_intents as string[] | undefined) ?? []), id], getnet_redirect_url: url,
+    getnet_intent_at: new Date().toISOString(), error_message: null,
+  }).eq('id', o.id as string);
+  if (error) throw error;
+  return url;
+}
 
 // Pedido aguardando com vencimento passado → expirado (e a cobrança é apagada no ASAAS, para não ser paga depois).
 async function expireIfLate(db: Db, o: Record<string, unknown>) {
@@ -212,22 +272,28 @@ Deno.serve(async (req) => {
         }
       }
       const asaasReady = !!(await getCredential(orgId, 'asaas_api_key').catch(() => null));
+      const getnetReady = !!(await getCredential(orgId, 'getnet_client_id').catch(() => null));
       const s = site.settings;
+      const pix = !!s.pix_enabled && asaasReady;
+      const card = !!s.card_enabled && getnetReady;
       return jsonResponse({
         ok: true,
         org: { name: site.org.name, logo_url: site.org.logo_url },
         site: {
           sales_whatsapp: s.sales_whatsapp, sales_email: s.sales_email, address: s.address, hero_title: s.hero_title,
-          hero_subtitle: s.hero_subtitle, about: s.about, notice: s.notice, attractions: s.attractions, faq: s.faq, hero_images: s.hero_images, social: s.social,
+          hero_subtitle: s.hero_subtitle, about: s.about, notice: s.notice, attractions: s.attractions, faq: s.faq, hero_images: s.hero_images, social: s.social, company_doc: s.company_doc ?? null,
         },
-        can_buy: !!s.pix_enabled && asaasReady,
+        can_buy: pix || card,
+        payments: { pix, card, card_max_installments: Number(s.card_max_installments) || 1, pix_discount_pct: pix ? Number(s.pix_discount_pct) || 0 : 0 },
         plans: plans.map((p) => ({ ...p, prices: currentPrices(p), contract: contracts[p.id] ?? null })),
       });
     }
 
     // ------------------------------------------------------------------ checkout
     if (action === 'checkout') {
-      if (!site.settings.pix_enabled) return fail('As vendas pelo site estão pausadas no momento. Fale com a gente pelo WhatsApp.');
+      const method = body.method === 'card' ? 'card' : 'pix';
+      if (method === 'pix' && !site.settings.pix_enabled) return fail('O Pix pelo site está pausado no momento. Fale com a gente pelo WhatsApp.');
+      if (method === 'card' && !site.settings.card_enabled) return fail('O cartão pelo site está pausado no momento. Escolha Pix ou fale com a gente pelo WhatsApp.');
       if (body.accept_terms !== true) return fail('Para comprar, leia e aceite o contrato e as regras do passaporte.');
       const planId = String(body.plan_id ?? '');
       const priceId = String(body.price_id ?? '');
@@ -254,6 +320,12 @@ Deno.serve(async (req) => {
       if (cep.length !== 8) return fail('CEP inválido.');
       if (!city || city.length < 2) return fail('Informe a cidade.');
       if (!UFS.has(uf)) return fail('Escolha o estado.');
+      const street = clean(h.street, 60);
+      const number = clean(h.number, 10);
+      const district = clean(h.district, 40);
+      const complement = clean(h.complement, 60);
+      if (method === 'card' && (!street || street.length < 3)) return fail('Informe a rua (o cartão pede o endereço de cobrança).');
+      if (method === 'card' && !number) return fail('Informe o número da casa (ou "S/N").');
 
       const depsIn = Array.isArray(body.dependents) ? body.dependents : [];
       if (depsIn.length > MAX_DEPENDENTS) return fail('Muitos dependentes neste pedido.');
@@ -285,10 +357,10 @@ Deno.serve(async (req) => {
 
       // Mesmo CPF + mesmo valor ainda aguardando: devolve o mesmo pedido (clicou duas vezes / voltou na página).
       const { data: same } = await db.from('site_orders').select(ORDER_COLS)
-        .eq('org_id', orgId).eq('holder_cpf', cpf).eq('price_id', priceId).eq('status', 'aguardando_pagamento')
+        .eq('org_id', orgId).eq('holder_cpf', cpf).eq('price_id', priceId).eq('status', 'aguardando_pagamento').eq('payment_method', 'pix')
         .gte('created_at', since24).not('pix_payload', 'is', null).order('created_at', { ascending: false }).limit(1);
       const reuse = (same ?? [])[0] as Record<string, unknown> | undefined;
-      if (reuse && String(reuse.due_date ?? '') >= dayInAcre()) return jsonResponse({ ok: true, code: reuse.code, reused: true });
+      if (method === 'pix' && reuse && String(reuse.due_date ?? '') >= dayInAcre()) return jsonResponse({ ok: true, code: reuse.code, reused: true });
 
       if (ip) {
         const { count } = await db.from('site_orders').select('id', { count: 'exact', head: true }).eq('ip', ip).gte('created_at', since30);
@@ -307,19 +379,34 @@ Deno.serve(async (req) => {
       const { data: planRow } = await db.from('soc_plans').select('contract_version').eq('id', planId).maybeSingle();
       const termsVersion = (planRow as { contract_version: string | null } | null)?.contract_version ?? null;
       const due = dayInAcre(1);
+      const amount = method === 'pix' ? pixPrice(price.price_cents, Number(site.settings.pix_discount_pct)) : price.price_cents;
 
       let order: { id: string; code: string } | null = null;
       for (let i = 0; i < 4 && !order; i++) {
         const { data, error } = await db.from('site_orders').insert({
           org_id: orgId, code: newCode(), plan_id: planId, price_id: priceId, plan_name: plan.name, people: price.people,
-          amount_cents: price.price_cents, holder_name: name, holder_cpf: cpf, holder_email: email, holder_phone: phone,
-          holder_birth: birth, holder_cep: cep, holder_city: city, holder_uf: uf, dependents: deps, terms_version: termsVersion, terms_accepted_at: new Date().toISOString(),
+          amount_cents: amount, list_cents: price.price_cents, payment_method: method, holder_name: name, holder_cpf: cpf, holder_email: email, holder_phone: phone,
+          holder_birth: birth, holder_cep: cep, holder_city: city, holder_uf: uf,
+          holder_street: street, holder_number: number, holder_district: district, holder_complement: complement, dependents: deps, terms_version: termsVersion, terms_accepted_at: new Date().toISOString(),
           due_date: due, ip, user_agent: (req.headers.get('user-agent') ?? '').slice(0, 300),
         }).select('id, code').single();
         if (data) order = data as { id: string; code: string };
         else if (error && !/duplicate key|unique/i.test(error.message)) throw error;
       }
       if (!order) return fail('Não foi possível registrar o pedido. Tente de novo.', 500);
+
+      if (method === 'card') {
+        try {
+          const { data: full } = await db.from('site_orders').select('*').eq('id', order.id).single();
+          const url = await createCardIntent(db, orgId, full as Record<string, unknown>, plan.name);
+          return jsonResponse({ ok: true, code: order.code, pay_url: url });
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : 'Falha na Getnet.';
+          await db.from('site_orders').update({ status: 'falhou', error_message: msg.slice(0, 500) }).eq('id', order.id);
+          console.error(JSON.stringify({ event: 'site_checkout_getnet_error', order: order.code, message: msg }));
+          return fail('Não conseguimos abrir o pagamento com cartão agora. Tente de novo em alguns minutos, pague com Pix ou fale com a gente pelo WhatsApp.', 502);
+        }
+      }
 
       try {
         const ctx = await loadAsaas(orgId);
@@ -340,7 +427,7 @@ Deno.serve(async (req) => {
           body: JSON.stringify({
             customer: customerId,
             billingType: 'PIX',
-            value: centsToAsaas(price.price_cents),
+            value: centsToAsaas(amount),
             dueDate: due,
             description: `${plan.name} — ${price.people} pessoa(s) — pedido ${order.code}`.slice(0, 500),
             externalReference: `site:${order.id}`,
@@ -374,6 +461,29 @@ Deno.serve(async (req) => {
       if (!o || o.holder_cpf !== cpf) return fail('Pedido não encontrado.', 404);
       o = await expireIfLate(db, o);
       return jsonResponse({ ok: true, order: orderView(o, true) });
+    }
+
+    // ------------------------------------------------------------------ card_pay
+    if (action === 'card_pay') {
+      const code = String(body.code ?? '').trim().toUpperCase();
+      const cpf = digits(body.cpf);
+      if (!CODE_RE.test(code) || cpf.length !== 11) return fail('Pedido não encontrado.', 404);
+      if (tooManyLookups(clientIp(req))) return fail('Muitas consultas seguidas. Espere alguns minutos.', 429);
+      const { data } = await db.from('site_orders').select('*').eq('org_id', orgId).eq('code', code).maybeSingle();
+      let o = data as Record<string, unknown> | null;
+      if (!o || o.holder_cpf !== cpf) return fail('Pedido não encontrado.', 404);
+      o = await expireIfLate(db, o);
+      if (o.payment_method !== 'card' || o.status !== 'aguardando_pagamento') return fail('Este pedido não está aguardando pagamento com cartão.', 409);
+      if (!site.settings.card_enabled) return fail('O cartão pelo site está pausado no momento. Fale com a gente pelo WhatsApp.');
+      const at = o.getnet_intent_at ? Date.parse(String(o.getnet_intent_at)) : 0;
+      if (o.getnet_redirect_url && !o.error_message && Date.now() - at < 50 * 60_000) return jsonResponse({ ok: true, pay_url: o.getnet_redirect_url });
+      try {
+        const url = await createCardIntent(db, orgId, o, String(o.plan_name));
+        return jsonResponse({ ok: true, pay_url: url });
+      } catch (e) {
+        console.error(JSON.stringify({ event: 'site_card_pay_error', order: code, message: e instanceof Error ? e.message : String(e) }));
+        return fail('Não conseguimos abrir o pagamento com cartão agora. Tente de novo em alguns minutos ou fale com a gente pelo WhatsApp.', 502);
+      }
     }
 
     // ------------------------------------------------------------------ my_orders
