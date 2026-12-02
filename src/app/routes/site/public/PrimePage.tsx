@@ -250,9 +250,9 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
                         {pay.carne && price && (() => {
                           const k = carneSplit(price.price_cents, pay.carne.entry_pct, pay.carne.installments);
                           return (
-                            <PayOption on={method === 'carne'} onClick={() => setMethod('carne')} title="Boleto (carnê)"
-                              sub={`Entrada de ${brl(k.entry)} no Pix ou cartão + ${k.n}x de ${brl(k.each)} no boleto`}
-                              total={`Total: ${brl(price.price_cents)}`} />
+                            <PayOption on={method === 'carne'} onClick={() => setMethod('carne')} title="Carnê de boleto"
+                              sub={`Entrada de ${String(k.pct).replace('.', ',')}% à vista + saldo em até ${k.n}x no boleto`}
+                              detail={method === 'carne' ? `Entrada de ${String(k.pct).replace('.', ',')}%: ${brl(k.entry)} + ${k.n}x de ${brl(k.each)}` : undefined} />
                           );
                         })()}
                       </div>
@@ -274,7 +274,7 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
 
 const first = (name: string) => name.split(' ').slice(0, 2).join(' ').replace(/^AMAI /, '') || name;
 
-function PayOption({ on, onClick, title, sub, total }: { on: boolean; onClick: () => void; title: string; sub: string; total?: string }) {
+function PayOption({ on, onClick, title, sub, total, detail }: { on: boolean; onClick: () => void; title: string; sub: string; total?: string; detail?: string }) {
   return (
     <button type="button" role="radio" aria-checked={on} onClick={onClick}
       className={`flex w-full cursor-pointer items-center gap-3 rounded-[1.5rem] border-2 px-4 py-2.5 text-left transition-colors sm:py-3 lg:[@media(max-height:740px)]:py-2 ${on ? 'border-[#f6c60e] bg-[#f6c60e]/10' : 'border-[#d3e2f0] bg-white hover:border-[#0f6d7c]/40'}`}>
@@ -282,6 +282,7 @@ function PayOption({ on, onClick, title, sub, total }: { on: boolean; onClick: (
         <span className="block font-display text-[15px] font-bold leading-tight text-[#0a2350]">{title}</span>
         <span className="mt-0.5 block text-xs leading-snug text-[#12243d]/60 tabular-nums">{sub}</span>
         {total && <span className="mt-1 block font-display text-lg font-extrabold leading-tight text-[#43a83c] tabular-nums">{total}</span>}
+        {detail && <span className="mt-1.5 block rounded-lg bg-white/80 px-2.5 py-1.5 text-xs font-semibold leading-snug text-[#0a2350] tabular-nums">{detail}</span>}
       </span>
       <span aria-hidden="true" className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 ${on ? 'border-[#f6c60e] bg-[#f6c60e] text-[#0a2350]' : 'border-[#b3c9de] bg-white'}`}>
         {on && <Check className="h-3.5 w-3.5" strokeWidth={3} />}

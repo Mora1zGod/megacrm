@@ -200,12 +200,12 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
             <div className="mt-3 border-t border-[#d3e2f0] pt-3">
               <p className="text-sm font-semibold text-[#0a2350] tabular-nums">
                 {carne
-                  ? `Boleto (carnê): entrada de ${brl(carne.entry)} no ${method === 'pix' ? 'PIX' : 'cartão'} + ${carne.n}x de ${brl(carne.each)}${carne.last !== carne.each ? ` (última ${brl(carne.last)})` : ''} no boleto`
+                  ? `Carnê: entrada de ${brl(carne.entry)} no ${method === 'pix' ? 'PIX' : 'cartão'} + ${carne.n}x de ${brl(carne.each)}${carne.last !== carne.each ? ` (última ${brl(carne.last)})` : ''} por mês`
                   : method === 'pix'
                   ? `PIX à vista: ${brl(total)}${pay.pct > 0 ? ` (${String(pay.pct).replace('.', ',')}% de desconto)` : ''}`
                   : `Cartão de crédito: ${brl(total)}${pay.maxInst > 1 ? ` — em até ${pay.maxInst}x sem juros` : ''}`}
               </p>
-              {carne && <p className="mt-1.5 text-xs text-[#12243d]/60">Total do contrato: {brl(carne.total)}, sem juros. Os boletos das parcelas ficam no Portal do Associado, com vencimento todo mês no mesmo dia do pagamento da entrada.</p>}
+              {carne && <p className="mt-1.5 text-xs text-[#12243d]/60">Total do contrato: {brl(carne.total)}, sem juros. As parcelas ficam no Portal do Associado, com vencimento todo mês no mesmo dia do pagamento da entrada, e são pagas por Pix, sem taxa.</p>}
               {carne && pay.pix && pay.card && (
                 <div className="mt-3">
                   <p className="mb-2 text-xs text-[#12243d]/60">Pagar a entrada no</p>
@@ -425,8 +425,8 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
             </div>
             {order.carne && (
               <div className="rounded-[1.5rem] border border-[#f6c60e] bg-[#f6c60e]/10 px-4 py-3.5 text-sm text-[#0a2350]">
-                <p className="font-bold">Carnê: {order.carne.n} parcelas de {brl(order.carne.each)} no boleto</p>
-                <p className="mt-1 text-xs text-[#12243d]/70">As parcelas já estão no Portal do Associado. Entre com seu CPF (no primeiro acesso, clique em "Primeiro acesso" e crie sua senha) para gerar cada boleto ou Pix.</p>
+                <p className="font-bold">Carnê: {order.carne.n} parcelas de {brl(order.carne.each)}</p>
+                <p className="mt-1 text-xs text-[#12243d]/70">As parcelas já estão no Portal do Associado. Entre com seu CPF (no primeiro acesso, clique em "Primeiro acesso" e crie sua senha) e pague cada parcela por Pix.</p>
                 {data.portal && <Link to={`${base}/portal`} className="mt-3 inline-flex items-center gap-2 rounded-full bg-[#1b5fc8] px-4 py-2 text-xs font-bold text-white">Acessar o Portal do Associado<ArrowRight className="h-3.5 w-3.5" /></Link>}
               </div>
             )}
@@ -449,7 +449,7 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
         <Card className="text-center">
           <span className={`inline-block rounded-full px-4 py-1.5 text-sm font-bold ${st.cls}`}>{st.label}</span>
           <h1 className="mt-4 font-display text-2xl font-bold text-[#0a2350]">Pedido {order.code}</h1>
-          <p className="mt-2 text-sm text-[#12243d]/65">{label} · {brl(order.amount_cents)}{order.carne ? ` (entrada do carnê; depois ${order.carne.n}x de ${brl(order.carne.each)} no boleto)` : ''}</p>
+          <p className="mt-2 text-sm text-[#12243d]/65">{label} · {brl(order.amount_cents)}{order.carne ? ` (entrada do carnê; depois ${order.carne.n}x de ${brl(order.carne.each)} pelo Portal)` : ''}</p>
           <p className="mt-4 text-sm text-[#12243d]/70">Este pedido não está mais aguardando pagamento.</p>
           <Link to={`${base}#simular`} className={`mt-6 ${btnYellow}`}>Fazer um novo pedido<ArrowRight className="h-4 w-4" /></Link>
         </Card>

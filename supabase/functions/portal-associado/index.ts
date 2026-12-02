@@ -440,8 +440,9 @@ Deno.serve(async (req) => {
 
     if (action === 'pay') {
       const id = String(body.installment_id ?? '');
-      const type = body.billing_type === 'BOLETO' ? 'BOLETO' : body.billing_type === 'PIX' ? 'PIX' : null;
-      if (!UUID_RE.test(id) || !type) return fail('Escolha a parcela e a forma de pagamento.');
+      // Só Pix pelo portal (boleto tem taxa). Boleto já emitido antes continua aparecendo para abrir.
+      const type = body.billing_type === undefined || body.billing_type === 'PIX' ? 'PIX' : null;
+      if (!UUID_RE.test(id) || !type) return fail('Pelo portal o pagamento é só por Pix.');
       const charge = await payInstallment(db, m, id, type);
       await event(db, org, m.id, 'cobranca_gerada', true, ip, null, { forma: type });
       return jsonResponse({ ok: true, charge });

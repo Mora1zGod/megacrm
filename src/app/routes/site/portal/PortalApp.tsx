@@ -518,8 +518,7 @@ function Pagamentos({ api }: { api: Api }) {
                     {c?.billing_type === 'PIX' && c.invoice_url && <a href={c.invoice_url} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#d3e2f0] px-4 text-xs font-bold text-[#0a2350]"><Eye className="h-4 w-4" />Ver QR Code</a>}
                     {!c && (
                       <>
-                        <button type="button" disabled={!!busy} onClick={() => void pay(i, 'BOLETO')} className={`${btnBlue} h-9 px-4 text-xs`}>{busy === `${i.id}:BOLETO` ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}Gerar boleto</button>
-                        <button type="button" disabled={!!busy} onClick={() => void pay(i, 'PIX')} className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-[#1b5fc8]/40 px-4 text-xs font-bold text-[#1b5fc8] disabled:opacity-50">{busy === `${i.id}:PIX` ? <Loader2 className="h-4 w-4 animate-spin" /> : null}Pagar com Pix</button>
+                        <button type="button" disabled={!!busy} onClick={() => void pay(i, 'PIX')} className={`${btnBlue} h-9 px-4 text-xs`}>{busy === `${i.id}:PIX` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Copy className="h-4 w-4" />}Pagar com Pix</button>
                       </>
                     )}
                   </div>
@@ -529,7 +528,7 @@ function Pagamentos({ api }: { api: Api }) {
           })}
         </ul>
       )}
-      <p className="mt-3 text-xs text-[#12243d]/55">O pagamento é confirmado sozinho em alguns minutos (boleto: até 3 dias úteis).</p>
+      <p className="mt-3 text-xs text-[#12243d]/55">O pagamento por Pix é confirmado sozinho em alguns minutos.</p>
     </Panel>
   );
 }
