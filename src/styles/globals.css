@@ -451,3 +451,8 @@ select option {
 }
 @keyframes page-loading-slide { 0% { left: -40%; } 60% { left: 70%; } 100% { left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .page-loading-bar::after { animation-duration: 3s; } }
+
+/* Navegação por cursor do Chrome (tecla F7) mostra um cursor piscando em qualquer texto da tela. Em todo o sistema (CRM, site e portal)
+   o cursor só aparece onde dá para escrever (03/12/2026). */
+:where(:not(input, textarea, select, [contenteditable], [contenteditable] *)) { caret-color: transparent; }
+:where(input, textarea, [contenteditable], [contenteditable] *) { caret-color: auto; }
