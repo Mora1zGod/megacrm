@@ -1436,3 +1436,14 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   sino e menu do usuário (`DesktopTop`: trocar passaporte, integrantes, documentos, sair); Início = `DesktopHome` (cartão do plano com a arte do
   cartão — arara Teco —, atalhos com "Agendar Visita" verde, Próximas Visitas pela ação `visits`, Últimos Pagamentos pela `payments`) + faixa do plano.
   Celular continua no modelo de app. Teste: `pw_portal8.js` (390/768/1366/1920).
+
+## Taxa de manutenção dos sócios (03/12/2026) — `20261203680000_manutencao_socios.sql`, Parque → Portal do associado → Manutenção
+- `soc_maint_config` (1 por org; leitura socios.view, gravação só `soc_maint_config_save(p)` com socios.finance): ligada/desligada (nasce
+  DESLIGADA), início (padrão 02/2027 — janeiro isento), dia do aviso (1) e do vencimento (5), tabela do Infinity `[{from, cents, phase2?}]`
+  (159,90 → 229,90 em 02/2028 → 299,90 em 02/2029 só com `phase2_opened_on`, vale do mês seguinte à abertura; 2030+ = equipe inclui a linha),
+  `amai10_person_cents` (× `people_count`; vazio = não cobra). Prime/outros: nada.
+- `soc_maint_generate(org, mês, dry)` → parcelas `kind='manutencao'`, `ref_month`, label "Manutenção MM/AAAA", só contrato vigente; índice único
+  (member_id, ref_month) — nunca duplica e parcela cancelada não volta. Cron `soc-maint-daily` 05:05 Acre (`soc_maint_run`) gera o mês corrente.
+  Equipe gera/simula o mês atual ou o próximo na tela. "Refazer parcelas em aberto" ignora as de manutenção.
+- Aviso: `portal-lembretes` manda `aviso` (soc_reminders) para manutenção que vence em (vencimento − aviso) dias e `d0` no dia; sem o `d3`.
+  Parcela de manutenção vencida conta como inadimplência (catraca) igual às outras.

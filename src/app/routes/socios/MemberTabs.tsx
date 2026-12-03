@@ -355,7 +355,7 @@ export function InstallmentsTab({ ctx, addendum, onChanged }: { ctx: Ctx; addend
   const [cancel, setCancel] = useState<Installment | null>(null);
   // parcela com cobrança Pix/Boleto em aberto não se mexe (cancele a cobrança antes)
   const hasOpenCharge = (i: Installment) => charges.some((c) => c.installment_id === i.id && (c.status === 'open' || c.status === 'pending'));
-  const redoable = inst.filter((i) => i.status === 'aberta' && !hasOpenCharge(i));
+  const redoable = inst.filter((i) => i.status === 'aberta' && i.kind !== 'manutencao' && !hasOpenCharge(i)); // manutenção não entra no refazer
   const paidSum = inst.filter((i) => i.status === 'paga').reduce((s, i) => s + i.amount_cents, 0);
   const open = inst.filter((i) => ['aberta', 'vencida'].includes(instState(i)));
   const late = inst.filter((i) => instState(i) === 'vencida');

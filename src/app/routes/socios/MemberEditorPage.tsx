@@ -297,7 +297,7 @@ function ExistingMember({ id }: { id: string }) {
       sb.from('soc_members').select(MEMBER_SELECT).eq('id', id).maybeSingle(),
       sb.from('soc_plans').select(PLAN_COLS).order('family').order('name'),
       sb.from('soc_dependents').select(DEP_COLS).eq('member_id', id).order('created_at'),
-      sb.from('soc_installments').select('id, member_id, number, due_date, amount_cents, status, paid_at, source, label').eq('member_id', id).order('number'),
+      sb.from('soc_installments').select('id, member_id, number, due_date, amount_cents, status, paid_at, source, label, kind, ref_month').eq('member_id', id).order('number'),
       sb.from('soc_events').select('id, kind, meta, actor, at').eq('member_id', id).order('at', { ascending: false }).limit(80),
     ]);
     if (m.error) { setError(dbError(m.error.message)); return; }

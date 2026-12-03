@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { BellRing, CalendarDays, Camera, Car, Check, KeyRound, Loader2, ScanLine, Settings2, ShieldCheck, UserRound, X } from 'lucide-react';
+import { BellRing, CalendarDays, Camera, Car, Check, KeyRound, Loader2, ScanLine, Settings2, ShieldCheck, UserRound, Wrench, X } from 'lucide-react';
+import { MaintenancePanel } from './MaintenancePanel';
 import { getSupabase } from '@/lib/supabase';
 import { usePermission } from '@/app/providers/PermissionsProvider';
 import { saveSettings, siteUrl, SETTINGS_COLS, type SiteSettingsRow } from './cms';
@@ -18,13 +19,13 @@ const WD = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const VISIT: Record<string, [string, 'info' | 'ok' | 'off' | 'bad']> = { agendada: ['Agendada', 'info'], compareceu: ['Compareceu', 'ok'], faltou: ['Faltou', 'bad'], cancelada: ['Cancelada', 'off'] };
 const errMsg = (m: string) => (/function .* does not exist|schema cache|relation .* does not exist/i.test(m) ? 'O banco ainda não tem o Portal do Associado (rode o script da VPS).' : m);
 
-type Tab = 'agenda' | 'estacionamento' | 'fotos' | 'config';
+type Tab = 'agenda' | 'estacionamento' | 'fotos' | 'manutencao' | 'config';
 export default function PortalPage() {
   const perms = usePermission();
   const canManage = perms.can('socios.manage');
   const [sp, setSp] = useSearchParams();
-  const tab = (['agenda', 'estacionamento', 'fotos', 'config'].includes(sp.get('aba') ?? '') ? sp.get('aba') : 'agenda') as Tab;
-  const TABS: Array<[Tab, string, typeof CalendarDays]> = [['agenda', 'Agendamentos', CalendarDays], ['estacionamento', 'Estacionamento', Car], ['fotos', 'Fotos para conferir', Camera], ['config', 'Configurações', Settings2]];
+  const tab = (['agenda', 'estacionamento', 'fotos', 'manutencao', 'config'].includes(sp.get('aba') ?? '') ? sp.get('aba') : 'agenda') as Tab;
+  const TABS: Array<[Tab, string, typeof CalendarDays]> = [['agenda', 'Agendamentos', CalendarDays], ['estacionamento', 'Estacionamento', Car], ['fotos', 'Fotos para conferir', Camera], ['manutencao', 'Manutenção', Wrench], ['config', 'Configurações', Settings2]];
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -45,6 +46,7 @@ export default function PortalPage() {
       {tab === 'agenda' && <Agenda canManage={canManage} />}
       {tab === 'estacionamento' && <Parking />}
       {tab === 'fotos' && <Photos canManage={canManage} />}
+      {tab === 'manutencao' && <MaintenancePanel />}
       {tab === 'config' && <Config canManage={perms.can('site.manage')} />}
     </div>
   );
