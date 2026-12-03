@@ -669,7 +669,9 @@ Deno.serve(async (req) => {
             await db.from('site_orders').update({ getnet_payment_id: r.paymentId, card_installments: n, error_message: null }).eq('id', o.id as string);
             return jsonResponse({ ok: true, paid: false, pending: true });
           }
-          const msg = `Cartão não aprovado${r.reason ? `: ${r.reason}` : '.'} Confira os dados ou use outro cartão.`;
+          // motivo técnico da Getnet só no log (ex.: "Transacao negada.getnet://deny"); o cliente vê uma mensagem clara
+          console.log(JSON.stringify({ event: 'site_card_getnet_denied', order: code, status: r.status, reason: r.reason }));
+          const msg = 'Pagamento não aprovado pelo banco do cartão. Confira número, validade e CVV, veja se o cartão tem limite e está liberado para compras pela internet, ou use outro cartão.';
           await db.from('site_orders').update({ error_message: msg.slice(0, 500) }).eq('id', o.id as string).eq('status', 'aguardando_pagamento');
           return fail(msg, 402);
         } catch (e) {
@@ -677,7 +679,7 @@ Deno.serve(async (req) => {
           const timeout = e instanceof DOMException && e.name === 'TimeoutError';
           const denied = e instanceof GetnetError && e.status === 400 && !/configurada|401|403/.test(raw);
           const msg = timeout ? 'A Getnet demorou para responder. Não tente de novo agora: aguarde alguns minutos e atualize a página (se o pagamento passou, ele aparece aqui).'
-            : denied ? `Cartão não aprovado: ${raw.replace(/^Getnet respondeu \d+:?\s*/, '') || 'confira os dados.'}`
+            : denied ? 'Pagamento não aprovado pelo banco do cartão. Confira número, validade e CVV, veja se o cartão tem limite e está liberado para compras pela internet, ou use outro cartão.'
               : 'Não conseguimos processar o cartão agora. Tente de novo em alguns minutos ou pague com Pix.';
           await db.from('site_orders').update({ error_message: msg.slice(0, 500) }).eq('id', o.id as string).eq('status', 'aguardando_pagamento');
           console.error(JSON.stringify({ event: 'site_card_getnet_error', order: code, timeout, message: raw.slice(0, 300) }));
