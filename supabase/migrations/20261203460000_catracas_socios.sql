@@ -10,7 +10,9 @@
 --   compara quem deve estar no aparelho com soc_gate_state e põe na fila: cadastro (users) + grupo de acesso (user_groups) + foto,
 --   ou retirada (destroy users). Ficou inadimplente/rescindido/foto recusada → sai do aparelho na próxima conciliação.
 -- * Passagens (access_logs com pessoa) → soc_gate_passages. A foto cadastrada no aparelho põe o sócio em facial_status 'cadastrado'.
--- * Número da pessoa no aparelho: soc_gate_ids (a partir de 5.000.000 — funcionários do ponto ficam em 1.000+).
+-- * Número da pessoa no aparelho: soc_gate_ids, a partir de 100, O MESMO em todas as catracas (quem numera é o CRM, nunca o aparelho).
+--   Funcionários do ponto (1.000+) nunca vão para catraca e sócio nunca vai para aparelho de ponto: as numerações não se encontram.
+--   Catraca que vier do Pocket: tirar os usuários antigos antes (o nº 100 do Pocket seria sobrescrito pelo sócio 100).
 -- ASSUMIDO (confirmar no 1º teste): o grupo 1 ("Padrão") do aparelho tem a regra de acesso que libera; dá para trocar em gate_group_id.
 -- Idempotente. Troca trechos do texto ATUAL das funções do ponto (pg_temp._patch): se produção divergir, para com "trecho não encontrado".
 -- ============================================================================
@@ -72,7 +74,7 @@ SELECT pg_temp._patch('whatsapp_hub.ponto_device_resync(uuid)',
   -- tira da fila o que ainda não foi (vai tudo de novo, na ordem)$n$);
 
 -- ---------------------------------------------------------------- tabelas
-CREATE SEQUENCE IF NOT EXISTS whatsapp_hub.soc_gate_user_seq START 5000000;
+CREATE SEQUENCE IF NOT EXISTS whatsapp_hub.soc_gate_user_seq MINVALUE 100 START 100;
 
 -- número de cada pessoa (titular ou dependente) nos aparelhos — o mesmo em todas as catracas
 CREATE TABLE IF NOT EXISTS whatsapp_hub.soc_gate_ids (
@@ -84,6 +86,12 @@ CREATE TABLE IF NOT EXISTS whatsapp_hub.soc_gate_ids (
   created_at     timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS soc_gate_ids_member_idx ON whatsapp_hub.soc_gate_ids (member_id);
+-- 1ª versão começava em 5.000.000: se nenhum sócio recebeu número ainda, volta para 100 (pedido do Gabriel, 03/12/2026)
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM whatsapp_hub.soc_gate_ids) THEN
+    ALTER SEQUENCE whatsapp_hub.soc_gate_user_seq MINVALUE 100 RESTART WITH 100;
+  END IF;
+END $$;
 
 -- o que o CRM já mandou para cada catraca
 CREATE TABLE IF NOT EXISTS whatsapp_hub.soc_gate_state (

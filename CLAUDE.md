@@ -1354,3 +1354,14 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   lista, direita, anexo, quebra + `**negrito**`; rodapé "Página X de Y" por margem de página. Aditamento Infinity v21 = rascunho do aditivo
   (`20261203200000`); Política de Privacidade v4.1 no rascunho do site (marcação "## seção", "- item", "> linha", "= centralizado").
 - Portal: tela de entrada com a arte oficial (`public/portal/arte.jpg`).
+
+## Catracas de sócios (03/12/2026) — `20261203460000_catracas_socios.sql`, edge `controlid-push`
+- Mesmo iDFace/Push do Ponto: `ponto_devices.purpose` 'ponto' | 'catraca' (não muda depois de usado) + chave `gate_sync` por catraca (desligada =
+  o CRM não mexe no aparelho). Funcionário só vai para aparelho de ponto; passagem de catraca nunca vira batida (`soc_gate_passages`).
+- Número da pessoa no aparelho = `soc_gate_ids` (titular e cada dependente), sequência a partir de **100**, O MESMO em todas as catracas — quem numera
+  é o CRM, nunca o aparelho (no Pocket cada catraca numerava sozinha e a mesma pessoa ficava com IDs diferentes). Catraca vinda do Pocket: limpar
+  os usuários antigos antes.
+- Quem entra (`_soc_gate_desired`): contrato vigente + sem parcela vencida aberta (ou acordo) + foto do rosto aprovada. `soc_gate_reconcile`
+  (edge, fila vazia, máx. 1x/2 min) compara com `soc_gate_state` e enfileira gate_users + gate_groups (grupo `gate_group_id`, padrão 1 — ASSUMIDO)
+  + gate_photo (bucket dos sócios, reduzida a 720 px) ou gate_delete. Foto aceita no titular → `facial_status = 'cadastrado'`.
+- Tela: Ponto → Aparelhos (cartão da catraca: Enviar sócios, Reenviar sócios, Tirar todos, contadores e últimas passagens — `soc_gate_status`).
