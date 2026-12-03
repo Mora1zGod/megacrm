@@ -272,7 +272,7 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
                       <div ref={payRef} role="radiogroup" aria-label="Forma de pagamento" className="mt-3 flex scroll-mt-40 flex-col gap-2.5 lg:grid lg:grid-cols-2">
                         {pay.pix && price && (
                           <PayOption icon={<PixIcon className="h-6 w-6 text-[#32bcad]" />} badge={pay.pct > 0 ? `${String(pay.pct).replace('.', ',')}% de desconto` : undefined} on={method === 'pix'} onClick={() => pickMethod('pix')} title="PIX à vista"
-                            sub={pay.pct > 0 ? `${String(pay.pct).replace('.', ',')}% de desconto` : 'Pagamento à vista'}
+                            sub="Pagamento à vista"
                             total={`Total: ${brl(pixPrice(price.price_cents, pay.pct))}`} />
                         )}
                         {pay.card && price && (
