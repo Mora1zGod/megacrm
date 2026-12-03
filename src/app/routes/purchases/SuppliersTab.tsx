@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useScreenState } from '@/lib/screenCache';
 import { toast } from 'sonner';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Building2, Mail, Pencil, Phone, Plus } from 'lucide-react';
@@ -36,13 +37,13 @@ export function canEditSuppliers(can: (k: string) => boolean) {
 
 export function SuppliersTab({ lookups, openId, onOpen, onCloseDoc }: TabProps) {
   const perms = usePermission();
-  const [rows, setRows] = useState<Supplier[] | null>(null);
-  const [text, setText] = useState('');
+  const [rows, setRows] = useScreenState<Supplier[] | null>('pur.sup.rows', null);
+  const [text, setText] = useScreenState('pur.sup.text', '');
   const q = useDebounced(text);
-  const [category, setCategory] = useState('');
-  const [onlyActive, setOnlyActive] = useState(true);
+  const [category, setCategory] = useScreenState('pur.sup.category', '');
+  const [onlyActive, setOnlyActive] = useScreenState('pur.sup.active', true);
   const [creating, setCreating] = useState(false);
-  const [order, setOrder] = useState<'name' | 'total' | 'last'>('name');
+  const [order, setOrder] = useScreenState<'name' | 'total' | 'last'>('pur.sup.order', 'name');
 
   const load = useCallback(async () => {
     let query = getSupabase().from('pur_suppliers_v').select('*').in('kind', ['supplier', 'both']).limit(2000);

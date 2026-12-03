@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useScreenState } from '@/lib/screenCache';
 import { toast } from 'sonner';
 import { PackageCheck, Pencil, Plus, Printer, Send, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -18,9 +19,9 @@ import { DataGrid, GridReset, useGrid } from '@/components/ui/GridTable';
 
 export function OrdersTab({ lookups, openId, onOpen, onCloseDoc }: TabProps) {
   const perms = usePermission();
-  const [rows, setRows] = useState<Order[] | null>(null);
-  const [status, setStatus] = useState<'' | OrderStatus | 'open'>('');
-  const [q, setQ] = useState('');
+  const [rows, setRows] = useScreenState<Order[] | null>('pur.ord.rows', null);
+  const [status, setStatus] = useScreenState<'' | OrderStatus | 'open'>('pur.ord.status', '');
+  const [q, setQ] = useScreenState('pur.ord.q', '');
   const [creating, setCreating] = useState(false);
   const load = useCallback(async () => {
     let query = getSupabase().from('pur_orders_v').select('*').order('created_at', { ascending: false }).limit(500);

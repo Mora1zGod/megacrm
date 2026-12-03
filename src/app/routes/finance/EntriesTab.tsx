@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useScreenState } from '@/lib/screenCache';
 import { toast } from 'sonner';
 import { Ban, CheckCircle2, MessageCircle, Printer, ChevronDown, Download, Eye, FileSpreadsheet, FileText, ListChecks, Pencil, Plus, Search, Trash2, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -29,18 +30,18 @@ const ALL_STATUSES: InstStatus[] = ['open', 'overdue', 'partial', 'paid', 'cance
 export function EntriesTab({ kind, lookups }: { kind: EntryKind; lookups: Lookups }) {
   const perms = usePermission();
   const today = todaySP();
-  const [company, setCompany] = useState('');
-  const [statuses, setStatuses] = useState<InstStatus[]>(DEFAULT_STATUSES);
+  const [company, setCompany] = useScreenState(`fin.entries.${kind}.company`, '');
+  const [statuses, setStatuses] = useScreenState<InstStatus[]>(`fin.entries.${kind}.statuses`, DEFAULT_STATUSES);
   // Compatível com o resto da tela: "status" único quando só um está marcado.
   const status: '' | InstStatus = statuses.length === 1 ? statuses[0] : '';
-  const [from, setFrom] = useState(monthStart(today));
-  const [to, setTo] = useState(monthEnd(today));
-  const [party, setParty] = useState('');
-  const [chart, setChart] = useState('');
-  const [q, setQ] = useState('');
-  const [rows, setRows] = useState<InstallmentRow[] | null>(null);
+  const [from, setFrom] = useScreenState(`fin.entries.${kind}.from`, monthStart(today));
+  const [to, setTo] = useScreenState(`fin.entries.${kind}.to`, monthEnd(today));
+  const [party, setParty] = useScreenState(`fin.entries.${kind}.party`, '');
+  const [chart, setChart] = useScreenState(`fin.entries.${kind}.chart`, '');
+  const [q, setQ] = useScreenState(`fin.entries.${kind}.q`, '');
+  const [rows, setRows] = useScreenState<InstallmentRow[] | null>(`fin.entries.${kind}.rows`, null);
   const [error, setError] = useState<string | null>(null);
-  const [summary, setSummary] = useState<{ open_cents: number; overdue_cents: number; paid_cents: number; open_count: number; overdue_count: number } | null>(null);
+  const [summary, setSummary] = useScreenState<{ open_cents: number; overdue_cents: number; paid_cents: number; open_count: number; overdue_count: number } | null>(`fin.entries.${kind}.summary`, null);
   const [creating, setCreating] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
   const [settling, setSettling] = useState<InstallmentRow | null>(null);

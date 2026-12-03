@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useScreenState } from '@/lib/screenCache';
 import { usePermission } from '@/app/providers/PermissionsProvider';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -93,13 +94,13 @@ function downloadCsv(csv: string, filename: string) {
 export default function ContactsPage() {
   const perms = usePermission();
   const sourceOptions = useSourceOptions();
-  const [search, setSearch] = useState('');
-  const [tagFilter, setTagFilter] = useState<string | null>(null);
-  const [sourceFilter, setSourceFilter] = useState<string | null>(null);
-  const [leadTypeFilter, setLeadTypeFilter] = useState<LeadTypeFilter | null>(null);
-  const [sort, setSort] = useState<ContactSort>('recent');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(25);
+  const [search, setSearch] = useScreenState('contacts.search', '');
+  const [tagFilter, setTagFilter] = useScreenState<string | null>('contacts.tag', null);
+  const [sourceFilter, setSourceFilter] = useScreenState<string | null>('contacts.source', null);
+  const [leadTypeFilter, setLeadTypeFilter] = useScreenState<LeadTypeFilter | null>('contacts.leadType', null);
+  const [sort, setSort] = useScreenState<ContactSort>('contacts.sort', 'recent');
+  const [page, setPage] = useScreenState('contacts.page', 1);
+  const [pageSize, setPageSize] = useScreenState<number>('contacts.pageSize', 25);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [showTagManager, setShowTagManager] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -346,7 +347,7 @@ export default function ContactsPage() {
 
         {/* Mobile (<md): lista de cartões em vez da tabela larga. */}
         <div className="md:hidden space-y-2">
-          {loading ? (
+          {loading && contacts.length === 0 ? (
             <>
               {Array.from({ length: 5 }).map((_, i) => (
                 <div key={i} className="rounded-lg border border-[var(--color-border-card)] bg-[var(--color-fill-subtle)] p-3 space-y-2">
@@ -417,7 +418,7 @@ export default function ContactsPage() {
 
         {/* Desktop (md+): tabela. */}
         <div className="hidden md:block">
-          {loading ? (
+          {loading && contacts.length === 0 ? (
             <div className="space-y-2 rounded-lg border border-[var(--color-border-card)] p-3">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-8" />)}</div>
           ) : (
             <DataGrid grid={grid} rowKey={(c) => c.id} selection={{ selected, onChange: setSelected }} actionsWidth={90} actionsLabel=""

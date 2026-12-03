@@ -1395,7 +1395,8 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - Navegação sem esqueleto cinza: `BrowserRouter future.v7_startTransition` + `<Suspense>` FORA do `AppErrorBoundary key={pathname}` (a tela
   anterior fica até a nova chegar) + `preloadScreens()` (baixa os arquivos de todas as telas `lazyRetry` com o navegador parado, 2,5 s depois de abrir).
 - `useScreenState(chave, inicial)` (`lib/screenCache.ts`): estado que sobrevive a sair e voltar da tela (filtros, página e linhas) — a lista aparece
-  na hora e atualiza por trás. Usado em Sócios, Planos e Recadastramentos; lista nova deve usar no lugar de `useState` para linhas/filtros.
+  na hora e atualiza por trás. Usado em Sócios, Planos, Recadastramentos, Contas a pagar/receber (chave por tipo), Compras (notas, requisições,
+  cotações, pedidos, recebimentos, fornecedores) e Contatos (`useContacts`); lista nova deve usar no lugar de `useState` para linhas/filtros.
 - Boas-vindas: o resultado diz por que o WhatsApp não foi (sem celular / modelo não aprovado com o status / erro do envio) — aviso amarelo na tela.
 - QR do sócio de USO ÚNICO (`20261203600000_catracas_qr_uso_unico.sql`): não existe QR "parado". Portal → "Gerar QR" (`entry_qr_issue` →
   `soc_gate_qr_issue`): só no DIA da visita em que a pessoa está (ou qualquer dia com agendamento desligado), vale até 23:59 (`qr_expires_at`);

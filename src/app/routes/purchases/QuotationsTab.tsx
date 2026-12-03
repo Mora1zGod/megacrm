@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useScreenState } from '@/lib/screenCache';
 import { toast } from 'sonner';
 import { Award, Check, Lock, Plus, ShoppingBag, Trash2, Wand2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -20,8 +21,8 @@ import { DataGrid, GridReset, useGrid } from '@/components/ui/GridTable';
 type QuoteRow = Quotation & { pur_requisitions: { number: string | null; justification: string | null } | null };
 
 export function QuotationsTab({ lookups, openId, onOpen, onCloseDoc }: TabProps) {
-  const [rows, setRows] = useState<QuoteRow[] | null>(null);
-  const [status, setStatus] = useState<'' | QuoteStatus>('');
+  const [rows, setRows] = useScreenState<QuoteRow[] | null>('pur.quo.rows', null);
+  const [status, setStatus] = useScreenState<'' | QuoteStatus>('pur.quo.status', '');
   const load = useCallback(async () => {
     let q = getSupabase().from('pur_quotations').select('*, pur_requisitions(number, justification)').order('created_at', { ascending: false }).limit(500);
     if (status) q = q.eq('status', status);

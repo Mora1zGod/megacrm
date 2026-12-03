@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useScreenState } from '@/lib/screenCache';
 import { toast } from 'sonner';
 import { Check, FileSearch, Pencil, Plus, Send, Trash2, Undo2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -18,10 +19,10 @@ import { DataGrid, GridReset, useGrid } from '@/components/ui/GridTable';
 export function RequisitionsTab({ lookups, openId, onOpen, onCloseDoc }: TabProps) {
   const perms = usePermission();
   const { user } = useAuth();
-  const [rows, setRows] = useState<Requisition[] | null>(null);
-  const [status, setStatus] = useState<'' | ReqStatus | 'pending'>('');
-  const [mine, setMine] = useState(false);
-  const [q, setQ] = useState('');
+  const [rows, setRows] = useScreenState<Requisition[] | null>('pur.req.rows', null);
+  const [status, setStatus] = useScreenState<'' | ReqStatus | 'pending'>('pur.req.status', '');
+  const [mine, setMine] = useScreenState('pur.req.mine', false);
+  const [q, setQ] = useScreenState('pur.req.q', '');
   const [editing, setEditing] = useState<Requisition | 'new' | null>(null);
 
   const load = useCallback(async () => {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { hasScreenState, useScreenState } from '@/lib/screenCache';
 import { getSupabase } from '@/lib/supabase';
 import { useAppUser } from '@/app/providers/AppUserProvider';
 import type { Contact, ContactWithTags, Tag } from '@/types/db';
@@ -66,9 +67,10 @@ export function useContacts({
   pageSize = PAGE_SIZE_DEFAULT,
 }: UseContactsInput = {}): UseContactsResult {
   const { userId } = useAppUser();
-  const [contacts, setContacts] = useState<ContactWithTags[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  // lista guardada entre idas e vindas da tela (aparece na hora e atualiza por trás)
+  const [contacts, setContacts] = useScreenState<ContactWithTags[]>('contacts.rows', []);
+  const [total, setTotal] = useScreenState('contacts.total', 0);
+  const [loading, setLoading] = useState(() => !hasScreenState('contacts.rows'));
   const [error, setError] = useState<string | null>(null);
 
   // Resolve os filtros que dependem de outras tabelas (tag via contact_tags,

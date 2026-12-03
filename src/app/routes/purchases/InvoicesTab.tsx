@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useScreenState } from '@/lib/screenCache';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import { useMyDefaultCompany } from '@/hooks/useMyDefaultCompany';
@@ -41,18 +42,18 @@ function displayStatus(n: Invoice): [string, 'warn' | 'accent' | 'success' | 'mu
 
 export function InvoicesTab({ lookups, openId, onOpen, onCloseDoc }: TabProps) {
   const perms = usePermission();
-  const [from, setFrom] = useState(monthStart(addDays(todaySP(), -95))); // a SEFAZ guarda ~3 meses
-  const [to, setTo] = useState(todaySP());
-  const [by, setBy] = useState<'entry' | 'issue' | 'created'>('entry');
-  const [companyId, setCompanyId] = useState('');
-  const [partyId, setPartyId] = useState('');
-  const [status, setStatus] = useState<'' | InvoiceStatus>('');
-  const [source, setSource] = useState('');
-  const [finRec, setFinRec] = useState<YesNo>('');
-  const [stockRec, setStockRec] = useState<YesNo>('');
-  const [text, setText] = useState('');
+  const [from, setFrom] = useScreenState('pur.inv.from', monthStart(addDays(todaySP(), -95))); // a SEFAZ guarda ~3 meses
+  const [to, setTo] = useScreenState('pur.inv.to', todaySP());
+  const [by, setBy] = useScreenState<'entry' | 'issue' | 'created'>('pur.inv.by', 'entry');
+  const [companyId, setCompanyId] = useScreenState('pur.inv.company', '');
+  const [partyId, setPartyId] = useScreenState('pur.inv.party', '');
+  const [status, setStatus] = useScreenState<'' | InvoiceStatus>('pur.inv.status', '');
+  const [source, setSource] = useScreenState('pur.inv.source', '');
+  const [finRec, setFinRec] = useScreenState<YesNo>('pur.inv.fin', '');
+  const [stockRec, setStockRec] = useScreenState<YesNo>('pur.inv.stock', '');
+  const [text, setText] = useScreenState('pur.inv.text', '');
   const q = useDebounced(text);
-  const [rows, setRows] = useState<Invoice[] | null>(null);
+  const [rows, setRows] = useScreenState<Invoice[] | null>('pur.inv.rows', null);
   const [manual, setManual] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncCompany, setSyncCompany] = useState('');

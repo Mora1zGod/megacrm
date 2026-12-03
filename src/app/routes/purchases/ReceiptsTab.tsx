@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useScreenState } from '@/lib/screenCache';
 import { toast } from 'sonner';
 import { CheckCircle2, Trash2, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -18,8 +19,8 @@ import { DataGrid, GridReset, useGrid } from '@/components/ui/GridTable';
 type ReceiptRow = Receipt & { created_by: string | null; done_by: string | null; pur_orders: { number: string | null; party_id: string | null } | null };
 
 export function ReceiptsTab({ lookups, openId, onOpen, onCloseDoc }: TabProps) {
-  const [rows, setRows] = useState<ReceiptRow[] | null>(null);
-  const [status, setStatus] = useState<'' | ReceiptStatus>('');
+  const [rows, setRows] = useScreenState<ReceiptRow[] | null>('pur.rec.rows', null);
+  const [status, setStatus] = useScreenState<'' | ReceiptStatus>('pur.rec.status', '');
   const load = useCallback(async () => {
     let q = getSupabase().from('pur_receipts').select('*, pur_orders(number, party_id)').order('created_at', { ascending: false }).limit(500);
     if (status) q = q.eq('status', status);
