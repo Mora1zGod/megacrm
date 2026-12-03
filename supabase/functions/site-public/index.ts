@@ -185,7 +185,7 @@ function tooManyCardTries(ip: string | null): boolean {
 async function loadSite(db: Db, slug: string) {
   const { data } = await db
     .from('site_settings')
-    .select('org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, social, pix_enabled, card_enabled, card_provider, card_max_installments, pix_discount_pct, company_doc, sales_enabled, featured_plan_id, ga4_id, meta_pixel_id, carne_enabled, carne_entry_pct, carne_installments, portal_enabled')
+    .select('org_id, enabled, public_slug, sales_whatsapp, sales_email, address, hero_title, hero_subtitle, about, notice, attractions, faq, hero_images, social, pix_enabled, card_enabled, card_provider, card_max_installments, pix_discount_pct, company_doc, sales_enabled, featured_plan_id, ga4_id, meta_pixel_id, carne_enabled, carne_entry_pct, carne_installments, portal_enabled, portal_domain')
     .eq('public_slug', slug)
     .maybeSingle();
   const s = data as (Record<string, unknown> & { org_id: string; enabled: boolean; pix_enabled: boolean; card_enabled: boolean;
@@ -391,6 +391,7 @@ Deno.serve(async (req) => {
         payments: { pix, card, card_provider: cardAsaas ? 'asaas' : 'getnet', card_max_installments: cardMax, pix_discount_pct: pix ? Number(s.pix_discount_pct) || 0 : 0,
           carne: carne ? { entry_pct: Number(s.carne_entry_pct), installments: Number(s.carne_installments) } : null },
         portal: !!s.portal_enabled,
+        portal_domain: s.portal_enabled && typeof s.portal_domain === 'string' && /^[a-z0-9-]+\.amaipark\.com$/.test(s.portal_domain) ? s.portal_domain : null,
         captcha: await turnstileSiteKey(orgId),   // chave pública do Turnstile (null = captcha desligado)
         plans: plans.map((p) => ({ ...p, prices: currentPrices(p), contract: contracts[p.id] ?? null, contract_template: templates[p.id] ?? null })),
       });

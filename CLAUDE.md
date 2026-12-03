@@ -1428,3 +1428,6 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   Política abre o PDF oficial no `DocViewer` (pdf.js, sem baixar/imprimir). Infinity: `me.addendum_pending` → `AddendumGate` (pop-up que não fecha,
   "Li e aceito" + Aceitar ou Sair) → `addendum_accept` grava `soc_addendum_acceptances` (aceite_eletronico, IP/navegador, v21, sha256) e
   `addendum_status='aceito'`; depois o termo some do portal (a data fica no CRM). Logo nova dos documentos: `public/docs/logo.png` (+ `marca-dagua.png`).
+- Domínio do portal (03/12/2026): escolhido em Parque → Portal do associado → Acesso ao portal (`site_settings.portal_domain`); Site e vendas →
+  Domínio e status só tem o domínio do site. `site-public` devolve `portal_domain`; com ele preenchido, `/portal` em outro host *.amaipark.com
+  (crm, loja) redireciona para `https://<portal_domain>/portal…` mantendo o `#equipe=` do "entrar como associado".

@@ -366,11 +366,20 @@ function Config({ canManage }: { canManage: boolean }) {
   const rst = (rtpl?.status ?? '').toUpperCase();
   const pill = (x: string) => <Pill tone={x === 'APPROVED' ? 'ok' : x === 'REJECTED' ? 'bad' : x === 'NAO_CRIADO' ? 'off' : 'warn'}>{x === 'APPROVED' ? 'Aprovado' : x === 'REJECTED' ? 'Recusado pela Meta' : x === 'NAO_CRIADO' ? 'Ainda não criado' : x === 'DESCONHECIDO' ? 'Não consegui consultar' : 'Em análise na Meta'}</Pill>;
   const closed = s.visit_closed_weekdays ?? [];
+  const portalAddr = s.portal_domain ? `https://${s.portal_domain}` : `${siteUrl(s.public_slug)}/portal`;
   return (
     <div className="grid gap-4 xl:grid-cols-2">
       <Panel icon={<ShieldCheck className="h-5 w-5" />} title="Acesso ao portal" subtitle="CPF + senha + código de 6 números no WhatsApp oficial em aparelho novo.">
         <div className="flex items-center gap-3 rounded-[var(--radius-control)] bg-[var(--color-surface-hover)] px-3 py-2 text-sm"><span className="flex-1 font-medium">Portal do associado ligado</span><Toggle label="Portal ligado" on={!!s.portal_enabled} disabled={ro} onChange={(v) => void patch({ portal_enabled: v }, v ? 'Portal ligado.' : 'Portal desligado.')} /></div>
-        <p className="mt-2 text-sm">Endereço: <a className="font-medium text-[var(--accent-primary)]" href={`${siteUrl(s.public_slug)}/portal`} target="_blank" rel="noreferrer">{siteUrl(s.public_slug)}/portal</a></p>
+        <p className="mt-2 text-sm">Endereço: <a className="font-medium text-[var(--accent-primary)]" href={portalAddr} target="_blank" rel="noreferrer">{portalAddr}</a></p>
+        <label className="mt-3 block text-sm">
+          <span className="font-medium">Domínio do portal</span>
+          <select className="mt-1 h-10 w-full rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] px-3 text-sm" disabled={ro} value={s.portal_domain ?? ''} onChange={(e) => void patch({ portal_domain: e.target.value || null }, 'Domínio do portal salvo.')}>
+            <option value="">Não usar (fica em crm.amaipark.com/site/…/portal)</option>
+            <option value="associado.amaipark.com">associado.amaipark.com</option>
+          </select>
+          <span className="mt-1 block text-xs text-[var(--color-text-muted)]">Com o domínio escolhido, o portal só abre nele (o endereço antigo leva para lá) e é ele que vai nos links de boas-vindas e avisos. Escolha só depois do DNS e da Vercel prontos.</span>
+        </label>
         <div className="mt-4 rounded-lg border border-[var(--color-border-card)] p-3 text-sm">
           <p className="flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4" />Modelo do código no WhatsApp oficial</p>
           <p className="mt-1 text-[var(--color-text-secondary)]">A Meta exige um modelo de <b>Autenticação</b> aprovado (<span className="font-mono">{tpl?.name ?? s.portal_otp_template ?? 'amai_codigo_portal'}</span>). Enquanto não for aprovado, o código vai pelo e-mail do associado.</p>

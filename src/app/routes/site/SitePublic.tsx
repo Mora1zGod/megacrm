@@ -90,8 +90,16 @@ export default function SitePublic({ hostSlug }: { hostSlug?: string } = {}) {
   const page = (key: keyof SiteContent['pages'], el: ReactElement) => (vis[key]?.visible ? el : <Navigate to={home} replace />);
   const prime = <PrimePage base={base} data={data} content={content} plan={plan} tokens={tokens} />;
 
-  // Portal do Associado: tela própria (sem o cabeçalho/rodapé do site)
+  // Portal do Associado: tela própria (sem o cabeçalho/rodapé do site). Com domínio próprio configurado (Parque → Portal do
+  // associado), o portal só abre nele: crm.amaipark.com/site/amai/portal e loja.amaipark.com/portal levam para lá.
   if (/\/portal(\/|$)/.test(pathname)) {
+    const pd = data.portal_domain;
+    const host = window.location.hostname.toLowerCase();
+    if (pd && host !== pd && host.endsWith('amaipark.com')) {
+      const rest = pathname.replace(/^.*?\/portal/, '');
+      window.location.replace(`https://${pd}/portal${rest}${window.location.search}${hash}`);
+      return <PublicLoading />;
+    }
     return <Routes><Route path="portal/*" element={<PortalApp base={base} slug={slug} data={data} />} /></Routes>;
   }
 

@@ -27,6 +27,7 @@ export interface SiteData {
   can_buy: boolean;
   payments?: { pix: boolean; card: boolean; card_provider?: 'asaas' | 'getnet'; card_max_installments: number; pix_discount_pct: number; carne?: { entry_pct: number; installments: number } | null };
   portal?: boolean;
+  portal_domain?: string | null; // domínio próprio do portal (associado.amaipark.com)
   plans: SitePlan[];
 }
 export interface SiteOrder {
