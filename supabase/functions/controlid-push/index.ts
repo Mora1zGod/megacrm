@@ -232,7 +232,7 @@ async function nextCommand(db: any, d: Device, uuid: string, touch: Record<strin
     out = { verb: 'POST', endpoint: 'create_objects', contentType: 'application/json',
             body: { object: 'users', values: [...byUser.values()] } };
   } else if (first.kind === 'user_photo') {
-    const images: { user_id: number; image: string }[] = [];
+    const images: { user_id: number; timestamp: number; image: string }[] = [];
     for (const c of batch) {
       const userId = Number(String(c.query_string ?? '').replace('user_id=', ''));
       const { data: emp } = await db.from('ponto_employees').select('photo_path').eq('id', c.employee_id).maybeSingle();
@@ -242,14 +242,14 @@ async function nextCommand(db: any, d: Device, uuid: string, touch: Record<strin
       if (error || !file) { failed.push({ id: c.id, error: 'foto não encontrada no armazenamento' }); continue; }
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (bytes.length > 1_000_000) { failed.push({ id: c.id, error: 'foto maior que 1 MB' }); continue; }
-      images.push({ user_id: userId, image: bytesToBase64(bytes) });
+      images.push({ user_id: userId, timestamp: Math.floor(Date.now() / 1000), image: bytesToBase64(bytes) }); // timestamp é obrigatório no iDFace
     }
     if (images.length) {
       out = { verb: 'POST', endpoint: 'user_set_image_list', contentType: 'application/json', body: { user_images: images } };
     }
   } else if (first.kind === 'gate_photo') {
     // foto do sócio: bucket dos sócios (já refeita do zero no portal); reduz para 720 px — o aparelho não precisa de mais
-    const images: { user_id: number; image: string }[] = [];
+    const images: { user_id: number; timestamp: number; image: string }[] = [];
     for (const c of batch) {
       const userId = Number(c.body?.user_id ?? 0);
       const path = String(c.body?.path ?? '');
@@ -263,7 +263,7 @@ async function nextCommand(db: any, d: Device, uuid: string, touch: Record<strin
       let bytes = new Uint8Array(await file.arrayBuffer());
       try { bytes = reencodeImage(bytes, 'image/jpeg', 720, 85); } catch { await fail('não foi possível preparar a foto'); continue; }
       if (bytes.length > 1_000_000) { await fail('foto maior que 1 MB'); continue; }
-      images.push({ user_id: userId, image: bytesToBase64(bytes) });
+      images.push({ user_id: userId, timestamp: Math.floor(Date.now() / 1000), image: bytesToBase64(bytes) }); // timestamp é obrigatório no iDFace
     }
     if (images.length) {
       out = { verb: 'POST', endpoint: 'user_set_image_list', contentType: 'application/json', body: { user_images: images } };
