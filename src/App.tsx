@@ -14,7 +14,7 @@ export default function App() {
       <AuthProvider>
         <AppUserProvider>
           <PermissionsProvider>
-            <BrowserRouter>
+            <BrowserRouter future={{ v7_startTransition: true }}>
               <AppRouter />
               <Toaster />
             </BrowserRouter>

@@ -575,7 +575,7 @@ export function DocumentsTab({ ctx, addendum }: { ctx: Ctx; addendum?: Addendum 
   }
   async function open(d: SocDoc) {
     void getSupabase().rpc('soc_doc_opened', { p_doc: d.id });
-    await openSocFile(d.path);
+    await openSocFile(d.path, d.title);
   }
   async function remove() {
     if (!del) return;

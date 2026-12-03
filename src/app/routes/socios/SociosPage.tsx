@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useScreenState } from '@/lib/screenCache';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -97,21 +98,21 @@ export default function SociosPage() {
   const [params] = useSearchParams();
   const legacyId = params.get('id');
 
-  const [quick, setQuick] = useState<Quick>('todos');
-  const [qRaw, setQRaw] = useState('');
+  const [quick, setQuick] = useScreenState<Quick>('socios.quick', 'todos');
+  const [qRaw, setQRaw] = useScreenState('socios.q', '');
   const q = useDebounced(qRaw.trim(), 300);
-  const [filters, setFilters] = useState<Filters>({});
-  const [sort, setSort] = useState<Sort>('numero_desc');
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(25);
+  const [filters, setFilters] = useScreenState<Filters>('socios.filters', {});
+  const [sort, setSort] = useScreenState<Sort>('socios.sort', 'numero_desc');
+  const [page, setPage] = useScreenState('socios.page', 0);
+  const [pageSize, setPageSize] = useScreenState('socios.pageSize', 25);
 
-  const [rows, setRows] = useState<MemberRow[] | null>(null);
-  const [total, setTotal] = useState(0);
+  const [rows, setRows] = useScreenState<MemberRow[] | null>('socios.rows', null);
+  const [total, setTotal] = useScreenState('socios.total', 0);
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [plans, setPlans] = useState<Plan[]>([]);
+  const [summary, setSummary] = useScreenState<Summary | null>('socios.summary', null);
+  const [plans, setPlans] = useScreenState<Plan[]>('socios.plans', []);
   const [tick, setTick] = useState(0);
 
   const [selId, setSelId] = useState<string | null>(null);
@@ -314,10 +315,12 @@ export default function SociosPage() {
     let msg = data?.error as string | undefined;
     if (!data?.ok && e && 'context' in e) { try { msg = (await (e as { context: Response }).context.json())?.error; } catch { /* */ } }
     if (!data?.ok) { toast.error('Não foi possível enviar', { description: msg }); return; }
-    const res = (data.results ?? []) as Array<{ ok: boolean; to?: string; error?: string }>;
+    const res = (data.results ?? []) as Array<{ ok: boolean; to?: string; error?: string; warn?: string }>;
     const ok = res.filter((r) => r.ok);
     const bad = res.filter((r) => !r.ok);
-    if (ok.length) toast.success(ok.length === 1 ? `Boas-vindas enviadas para ${ok[0].to}` : `${ok.length} e-mail(s) de boas-vindas enviados`);
+    if (ok.length) toast.success(ok.length === 1 ? `Boas-vindas enviadas (${ok[0].to})` : `${ok.length} boas-vindas enviadas`);
+    const warns = ok.filter((r) => r.warn);
+    if (warns.length) toast.warning('Parte não foi', { description: warns.slice(0, 3).map((r) => r.warn).join(' · '), duration: 12000 });
     if (bad.length) toast.error(`${bad.length} não enviado(s)`, { description: bad.slice(0, 3).map((r) => r.error).join(' · ') });
   }
   const barActions: BarAction[] = [

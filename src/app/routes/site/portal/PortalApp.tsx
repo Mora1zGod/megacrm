@@ -67,30 +67,11 @@ export function PortalApp({ base, slug, data }: { base: string; slug: string; da
   const portalBase = `${base}/portal`;
   const logo = data.org.logo_url || '/site/logo.png';
   const signIn = (t: string, device?: string | null) => { store.set(sessionStorage, TOKEN_KEY, t); if (device) store.set(localStorage, DEVICE_KEY, device); setToken(t); };
-  // "Sair" de verdade esquece o aparelho; sessão que só expirou (30 min parado / 12 h) volta sozinha pelo aparelho confiável
-  const [resuming, setResuming] = useState(() => !store.get(sessionStorage, TOKEN_KEY) && !!store.get(localStorage, DEVICE_KEY));
-  const signOut = useCallback((forget = true) => {
-    store.set(sessionStorage, TOKEN_KEY, null);
-    if (forget) store.set(localStorage, DEVICE_KEY, null);
-    else if (store.get(localStorage, DEVICE_KEY)) setResuming(true);
-    setToken(null);
-  }, []);
-  useEffect(() => {
-    if (token || !resuming) return;
-    let alive = true;
-    void callPortal<{ token: string }>(slug, { action: 'resume', device: store.get(localStorage, DEVICE_KEY) }).then((r) => {
-      if (!alive) return;
-      if (r.ok && r.token) { store.set(sessionStorage, TOKEN_KEY, r.token); setToken(r.token); }
-      else if (!r.ok && (r.status === 401 || r.status === 403)) store.set(localStorage, DEVICE_KEY, null);
-      setResuming(false);
-    });
-    return () => { alive = false; };
-  }, [token, resuming, slug]);
+  const signOut = useCallback(() => { store.set(sessionStorage, TOKEN_KEY, null); setToken(null); }, []);
   useEffect(() => { document.title = `Portal do Associado — ${data.org.name}`; }, [data.org.name]);
   if (!data.portal) {
     return <Shell logo={logo} base={base}><Panel><p className="text-sm text-[#12243d]/70">O Portal do Associado ainda não está disponível. Fale com a Central de Atendimento.</p></Panel></Shell>;
   }
-  if (!token && resuming) return <Shell logo={logo} base={base}><Panel><Loading /></Panel></Shell>;
   if (!token) {
     // Tela de entrada no modelo da arte oficial (mascotes no parque à esquerda, cartão de login à direita)
     return (
@@ -254,7 +235,7 @@ function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: 
         {(mode === 'code' || mode === 'first_code') && (
           <label className="flex cursor-pointer items-start gap-2.5 text-sm text-[#12243d]/80">
             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#1b5fc8]" checked={trust} onChange={(e) => setTrust(e.target.checked)} />
-            Este aparelho é meu — manter conectado por 30 dias (sem senha e sem código)
+            Este aparelho é meu — não pedir código aqui por 30 dias
           </label>
         )}
         <Err m={err} />
@@ -287,7 +268,7 @@ const MENU = [
   { to: 'documentos', icon: FileCheck2, t: 'Documentos', s: 'Termos e regulamentos' },
 ] as const;
 
-function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { slug: string; token: string; logo: string; base: string; portalBase: string; onSignOut: (forget?: boolean) => void; onToken: (t: string) => void }) {
+function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { slug: string; token: string; logo: string; base: string; portalBase: string; onSignOut: () => void; onToken: (t: string) => void }) {
   const loc = useLocation();
   const [me, setMe] = useState<Me | null>(null);
   const [passports, setPassports] = useState<Array<{ id: string; titulo: string | null; plan: string | null }>>([]);
@@ -295,7 +276,7 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
   const [switching, setSwitching] = useState(false);
   const api = useCallback(async <T,>(body: Record<string, unknown>) => {
     const r = await callPortal<T>(slug, { ...body, token });
-    if (!r.ok && r.status === 401) onSignOut(false); // sessão expirou: o aparelho confiável entra de novo sozinho
+    if (!r.ok && r.status === 401) onSignOut();
     return r;
   }, [slug, token, onSignOut]);
   useEffect(() => { void api<Me>({ action: 'me' }).then((r) => { if (r.ok) setMe(r); }); }, [api]);

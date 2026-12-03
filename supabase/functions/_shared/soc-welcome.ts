@@ -5,7 +5,7 @@
 // Best-effort: nunca derruba quem chama. Não manda senha nem código: o associado cria a senha no "Primeiro acesso".
 import { getCredential } from './credentials.ts';
 import { brandMail, sendSystemMail } from './system-mail.ts';
-import { sendWaTemplate, templateApproved } from './wa-template.ts';
+import { sendWaTemplate, templateStatus } from './wa-template.ts';
 import type { getAdminClient } from './supabase-admin.ts';
 
 type Db = ReturnType<typeof getAdminClient>;
@@ -17,7 +17,7 @@ export async function siteBase(org: string): Promise<string> {
   return /^https:\/\/([a-z0-9-]+\.)*amaipark\.com$/i.test(v) ? v : 'https://crm.amaipark.com';
 }
 
-export type WelcomeResult = { ok: boolean; to?: string; error?: string };
+export type WelcomeResult = { ok: boolean; to?: string; error?: string; warn?: string };
 
 export async function sendMemberWelcome(db: Db, memberId: string, why: string): Promise<WelcomeResult> {
   try {
@@ -58,7 +58,10 @@ export async function sendMemberWelcome(db: Db, memberId: string, why: string): 
     }
     // WhatsApp: só com o modelo aprovado na Meta (Portal do associado → Configurações → Criar modelo)
     const tpl = s?.portal_welcome_template || 'amai_boas_vindas';
-    if (phone.length >= 10 && await templateApproved(db, m.org_id, tpl)) {
+    const tst = phone.length >= 10 ? await templateStatus(db, m.org_id, tpl) : null;
+    if (phone.length < 10) fails.push('WhatsApp: sócio sem celular válido no cadastro');
+    else if (!tst?.ok) fails.push(`WhatsApp: modelo ${tpl} não está aprovado (${tst?.status ?? '?'})`);
+    else {
       try {
         // _v3 em diante: 3 variáveis (o link do portal vai no botão fixo do modelo); antes: 4 (link no texto)
         const ver = Number(/_v(\d+)$/.exec(tpl)?.[1] ?? 1);
@@ -71,7 +74,7 @@ export async function sendMemberWelcome(db: Db, memberId: string, why: string): 
     await db.from('soc_events').insert({ org_id: m.org_id, member_id: m.id, kind: 'observacao',
       meta: { texto: `${txt}${fails.length ? ` — ${fails.join('; ')}` : ''} (${why}).` } })
       .then(() => null, () => null);
-    return sent.length ? { ok: true, to: sent.join(' e ') } : { ok: false, to, error: fails.join('; ') || 'Sem e-mail e sem modelo de WhatsApp aprovado.' };
+    return sent.length ? { ok: true, to: sent.join(' e '), warn: fails.length ? fails.join('; ') : undefined } : { ok: false, to, error: fails.join('; ') || 'Sem e-mail e sem modelo de WhatsApp aprovado.' };
   } catch (e) {
     console.error(JSON.stringify({ event: 'soc_welcome_failed', member: memberId, message: e instanceof Error ? e.message.slice(0, 200) : String(e) }));
     return { ok: false, error: 'Falha no envio do e-mail.' };

@@ -3,6 +3,7 @@
 // Situações SEPARADAS (PROMPT MESTRE): contrato, cadastro, financeiro (calculado das parcelas), acesso (calculado),
 // cadastro facial (informado pela equipe até a integração), aditivo e o espelho do Pocket. Nunca juntar num enum só.
 import { toast } from 'sonner';
+import { guessMime, viewDocs } from '@/components/doc-viewer/DocViewerHost';
 import { getSupabase } from '@/lib/supabase';
 import { maskMoney } from '@/lib/money';
 
@@ -266,11 +267,11 @@ export async function uploadSocFile(orgId: string, area: 'planos' | 'socios', ow
   if (error) throw new Error(dbError(error.message));
   return { path, sha256, size_bytes: file.size, mime: file.type };
 }
-export async function openSocFile(path: string) {
-  const w = window.open('', '_blank');
+// Documento do sócio/plano abre no visualizador do CRM (zoom, seleção de texto) — sem nova aba e sem baixar.
+export async function openSocFile(path: string, name?: string | null) {
   const { data, error } = await getSupabase().storage.from(SOC_BUCKET).createSignedUrl(path, 600);
-  if (error || !data) { w?.close(); toast.error('Não foi possível abrir o arquivo.'); return; }
-  if (w) w.location.href = data.signedUrl; else window.location.href = data.signedUrl;
+  if (error || !data) { toast.error('Não foi possível abrir o arquivo.'); return; }
+  viewDocs([{ url: data.signedUrl, mime: guessMime(path), name: name ?? path.split('/').pop() ?? null }]);
 }
 // org em uso (claim do token)
 export async function currentOrgId(): Promise<string | null> {

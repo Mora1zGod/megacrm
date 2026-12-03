@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { DocViewer } from '@/components/doc-viewer/DocViewer';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { zip } from 'fflate';
 import {
-  AlertTriangle, ArrowLeft, BadgeCheck, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, ExternalLink, FileText, History,
-  Download, Layers, LayoutGrid, Loader2, Lock, MessageCircle, Paperclip, Pencil, Plus, UserRound, Zap, RotateCcw, Trash2, Users, X,
+  AlertTriangle, ArrowLeft, BadgeCheck, Check, CheckCircle2, Clock, Copy, ExternalLink, FileText, History,
+  Layers, LayoutGrid, Loader2, Lock, MessageCircle, Paperclip, Pencil, Plus, UserRound, Zap, RotateCcw, Trash2, Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -195,28 +195,6 @@ export default function RecadDetail({ sub, canManage, centralReady, tick, nameOf
     const who = f.person_id ? (people ?? []).find((p) => p.id === f.person_id)?.name.split(' ')[0] ?? 'dependente' : 'Titular';
     return f.kind === 'passaporte' ? 'Passaporte/contrato' : f.kind === 'certidao_casamento' ? 'Certidão de casamento' : `RG/CNH (${who})`;
   };
-  async function downloadAll() {
-    if (!files.length) return;
-    const t = toast.loading('Preparando os arquivos…');
-    try {
-      const entries: Record<string, Uint8Array> = {};
-      for (const [k, f] of files.entries()) {
-        if (!f.url) continue;
-        const buf = new Uint8Array(await (await fetch(f.url)).arrayBuffer());
-        const ext = f.mime === 'application/pdf' ? 'pdf' : f.mime === 'image/png' ? 'png' : f.mime === 'image/webp' ? 'webp' : 'jpg';
-        entries[`${String(k + 1).padStart(2, '0')}-${fileLabel(f).replace(/[^\w\-() ]+/g, '').replace(/\s+/g, '_')}.${ext}`] = buf;
-      }
-      const data = await new Promise<Uint8Array>((res, rej) => zip(entries, { level: 0 }, (err, out) => (err ? rej(err) : res(out))));
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([data], { type: 'application/zip' }));
-      a.download = `recadastro-${sub.protocol}.zip`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      toast.success('Arquivos baixados', { id: t });
-    } catch {
-      toast.error('Não foi possível baixar os arquivos', { id: t });
-    }
-  }
   const TABS = [
     ['resumo', 'Resumo', LayoutGrid, null],
     ['titular', 'Titular', UserRound, null],
@@ -307,7 +285,6 @@ export default function RecadDetail({ sub, canManage, centralReady, tick, nameOf
                 <h3 className={cn(sectionTitle, 'inline-flex items-center gap-1.5')}><FileText className="h-4 w-4 text-[var(--accent-primary)]" /> Documentos enviados ({files.length})</h3>
                 <div className="flex gap-2">
                   {checkpoints.some((c) => !c.files.length) && <Button size="sm" variant="ghost" onClick={() => setTab('documentos')}>Ver faltantes</Button>}
-                  {files.length > 0 && <Button size="sm" variant="outline" onClick={() => void downloadAll()}><Download className="h-3.5 w-3.5" /> Baixar todos</Button>}
                 </div>
               </div>
               {people === null ? <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-primary)]" />
@@ -551,7 +528,7 @@ export default function RecadDetail({ sub, canManage, centralReady, tick, nameOf
 
       {/* ============ MODAIS ============ */}
       {viewer !== null && files[viewer] && (
-        <FileViewer files={files} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />
+        <DocViewer files={files.map((x) => ({ url: x.url, mime: x.mime, name: fileLabel(x) }))} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />
       )}
       <WhatsDialog open={whatsOpen} onClose={() => setWhatsOpen(false)} sub={sub} openIssues={openIssues} centralReady={centralReady} />
       <Dialog open={notesOpen} onClose={() => setNotesOpen(false)} title="Observações da equipe" description={`Protocolo #${sub.protocol} — ${sub.holder_name}`} opaque>
@@ -593,37 +570,6 @@ function Thumbs({ list, onOpen, onDelete }: { list: FileRow[]; onOpen: (f: FileR
           )}
         </div>
       ))}
-    </div>
-  );
-}
-
-function FileViewer({ files, index, onIndex, onClose }: { files: FileRow[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
-  const f = files[index];
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      if (e.key === 'ArrowRight' && index < files.length - 1) onIndex(index + 1);
-      if (e.key === 'ArrowLeft' && index > 0) onIndex(index - 1);
-    };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [index, files.length, onIndex, onClose]);
-  return (
-    <div className="fixed inset-0 z-[var(--z-modal)] flex flex-col bg-black/85" role="dialog" aria-modal="true" aria-label="Documento">
-      <div className="flex items-center gap-2 p-2 text-white">
-        <span className="min-w-0 flex-1 truncate text-sm">Documento {index + 1} de {files.length}</span>
-        {f.url && <a href={f.url} target="_blank" rel="noreferrer" className="rounded px-2 py-1 text-sm hover:bg-white/10"><ExternalLink className="inline h-4 w-4" /> Abrir em outra aba</a>}
-        <button type="button" aria-label="Fechar" onClick={onClose} className="rounded p-1.5 hover:bg-white/10"><X className="h-5 w-5" /></button>
-      </div>
-      <div className="relative flex min-h-0 flex-1 items-center justify-center p-2" onClick={onClose}>
-        <div className="flex h-full w-full items-center justify-center" onClick={(e) => e.stopPropagation()}>
-          {!f.url ? <p className="text-sm text-white">Não foi possível abrir este arquivo.</p>
-            : f.mime.startsWith('image/') ? <img src={f.url} alt="Documento" className="max-h-full max-w-full object-contain" />
-              : <iframe src={f.url} title="Documento" className="h-full w-full max-w-4xl rounded bg-white" />}
-        </div>
-        {index > 0 && <button type="button" aria-label="Anterior" onClick={(e) => { e.stopPropagation(); onIndex(index - 1); }} className="absolute left-2 rounded-full bg-black/50 p-2 text-white hover:bg-black/70"><ChevronLeft className="h-6 w-6" /></button>}
-        {index < files.length - 1 && <button type="button" aria-label="Próximo" onClick={(e) => { e.stopPropagation(); onIndex(index + 1); }} className="absolute right-2 rounded-full bg-black/50 p-2 text-white hover:bg-black/70"><ChevronRight className="h-6 w-6" /></button>}
-      </div>
     </div>
   );
 }

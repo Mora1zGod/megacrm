@@ -19,7 +19,27 @@ export function reloadForNewVersion(): boolean {
   return true;
 }
 
+// Todas as telas registradas: depois que o CRM abre, baixamos os arquivos delas aos poucos (com o navegador parado),
+// para que abrir uma tela não precise esperar download — some o esqueleto cinza ao navegar.
+const factories: Array<() => Promise<unknown>> = [];
+let preloading = false;
+export function preloadScreens() {
+  if (preloading) return;
+  preloading = true;
+  const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  if (conn?.saveData) return;
+  const idle = (cb: () => void) => ('requestIdleCallback' in window ? (window as Window & { requestIdleCallback: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback(cb, { timeout: 3000 }) : setTimeout(cb, 300));
+  let i = 0;
+  const next = () => {
+    if (i >= factories.length) return;
+    const f = factories[i++];
+    void f().catch(() => undefined).finally(() => idle(next));
+  };
+  setTimeout(() => idle(next), 2500);
+}
+
 export function lazyRetry<T extends ComponentType<any>>(factory: () => Promise<{ default: T }>) { // eslint-disable-line @typescript-eslint/no-explicit-any
+  factories.push(factory);
   return lazy(async () => {
     try {
       return await factory();

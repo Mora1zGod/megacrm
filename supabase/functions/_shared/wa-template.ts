@@ -8,11 +8,16 @@ type Db = ReturnType<typeof getAdminClient>;
 
 /** true se o modelo está APROVADO na Meta (consulta a lista do Zernio). */
 export async function templateApproved(db: Db, org: string, name: string): Promise<boolean> {
+  return (await templateStatus(db, org, name)).ok;
+}
+/** Situação do modelo na Meta (via Zernio): ok = aprovado; status = o que a Meta diz (ou 'nao_criado' / erro). */
+export async function templateStatus(db: Db, org: string, name: string): Promise<{ ok: boolean; status: string }> {
   try {
     const z = await loadOrgZernioContext(db, org, null);
     const list = await listTemplates(z.apiKey, z.accountId);
-    return (list.find((t) => t.name === name)?.status ?? '').toUpperCase() === 'APPROVED';
-  } catch { return false; }
+    const st = (list.find((t) => (t.name ?? '').trim().toLowerCase() === name.trim().toLowerCase())?.status ?? '').toUpperCase();
+    return { ok: st === 'APPROVED' || st === 'ACTIVE', status: st || 'nao_criado' };
+  } catch (e) { return { ok: false, status: `erro: ${e instanceof Error ? e.message.slice(0, 80) : 'sem conexão'}` }; }
 }
 
 /** Manda o modelo `name` (pt_BR) com os textos do corpo, na ordem {{1}}, {{2}}… `phone` = só dígitos (com ou sem 55). */

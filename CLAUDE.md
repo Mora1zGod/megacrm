@@ -1383,3 +1383,16 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - Portal no celular: menu 3×2 com ícone em cima (nome inteiro); `html { text-size-adjust: 100% }` — navegador do Outlook/WhatsApp não aumenta o texto.
 - Parcelas do sócio (aba Parcelas): lápis = alterar valor/vencimento/nome no portal (`label`) de parcela em aberto; "Refazer parcelas em aberto" =
   cancela as abertas sem cobrança Pix/boleto em aberto (ficam no histórico) e lança as novas ("Parcela k/N") no lugar, com entrada % opcional.
+- Tela da catraca (`20261203560000_catracas_nome_curto.sql`): o iDFace desenha nome e mensagem no mesmo quadro — vai só o PRIMEIRO NOME
+  (até 12 letras) e mensagens curtas ("Autorizado" / "Não autorizado" / "Não identificado"; tela limita a 20 letras).
+
+## Visualizador de documentos e carregamento das telas (03/12/2026)
+- `components/doc-viewer/DocViewer.tsx`: imagem (zoom roda/pinça/botões, arrastar, girar) e PDF (pdf.js 4.10.38, `isEvalSupported:false`,
+  canvas + camada de texto selecionável, Ctrl+roda = zoom). Sem baixar, sem outra aba, sem clique direito. `viewDocs(files)` abre o visualizador
+  global (`DocViewerHost` no AppLayout); `openSocFile` (sócios/planos) e a Central de Recadastramento usam ele. "Baixar todos" (zip) do
+  recadastramento saiu a pedido (documento só se vê dentro do CRM).
+- Navegação sem esqueleto cinza: `BrowserRouter future.v7_startTransition` + `<Suspense>` FORA do `AppErrorBoundary key={pathname}` (a tela
+  anterior fica até a nova chegar) + `preloadScreens()` (baixa os arquivos de todas as telas `lazyRetry` com o navegador parado, 2,5 s depois de abrir).
+- `useScreenState(chave, inicial)` (`lib/screenCache.ts`): estado que sobrevive a sair e voltar da tela (filtros, página e linhas) — a lista aparece
+  na hora e atualiza por trás. Usado em Sócios, Planos e Recadastramentos; lista nova deve usar no lugar de `useState` para linhas/filtros.
+- Boas-vindas: o resultado diz por que o WhatsApp não foi (sem celular / modelo não aprovado com o status / erro do envio) — aviso amarelo na tela.

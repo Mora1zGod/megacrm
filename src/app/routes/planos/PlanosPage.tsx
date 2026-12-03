@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useScreenState } from '@/lib/screenCache';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -70,7 +71,7 @@ export default function PlanosPage() {
   const canPlans = perms.can('socios.plans');
   const canExport = perms.can('socios.export');
   const navigate = useNavigate();
-  const [rows, setRows] = useState<PlanRow[] | null>(null);
+  const [rows, setRows] = useScreenState<PlanRow[] | null>('planos.rows', null);
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [quick, setQuick] = useState<Quick>('todos');

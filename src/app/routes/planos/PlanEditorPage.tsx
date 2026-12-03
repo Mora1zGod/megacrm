@@ -586,7 +586,7 @@ function PlanDocsCard({ plan, docs, canPlans, nameOf, onChanged }: { plan: Plan;
                 <div className="truncate font-medium text-[var(--color-text-primary)]">{d.title}{d.version_label ? ` · ${d.version_label}` : ''}</div>
                 <div className="truncate text-xs text-[var(--color-text-muted)]">{PLAN_DOC_KIND[d.kind] ?? d.kind} · {fmtDateTime(d.uploaded_at)} · {nameOf(d.uploaded_by)} · SHA-256 {d.sha256.slice(0, 16)}…</div>
               </div>
-              <Button size="sm" variant="outline" onClick={() => void openSocFile(d.path)}>Abrir</Button>
+              <Button size="sm" variant="outline" onClick={() => void openSocFile(d.path, d.title)}>Abrir</Button>
               {canPlans && <Button size="sm" variant="ghost" onClick={() => setDel(d)}>Excluir</Button>}
             </li>
           ))}

@@ -669,7 +669,7 @@ export function DevicesSettings() {
 }
 
 // Mensagens que aparecem na tela da catraca (iDFace: set_configuration → identifier.custom_*_message)
-const MSG_DEFAULT = { auth: 'Bem-vindo ao AMAI Park!', deny: 'Acesso nao liberado. Procure a recepcao.', unknown: 'Rosto nao reconhecido. Procure a recepcao.' };
+const MSG_DEFAULT = { auth: 'Autorizado', deny: 'Não autorizado', unknown: 'Não identificado' };
 function GateMessages({ device: d, onChanged }: { device: Device; onChanged: () => void }) {
   const cur = d.gate_messages ?? null;
   const [open, setOpen] = useState(false);
@@ -694,14 +694,14 @@ function GateMessages({ device: d, onChanged }: { device: Device; onChanged: () 
   }
   const field = (id: string, label: string, v: string, set: (x: string) => void) => (
     <Field label={label} htmlFor={id}>
-      <input id={id} value={v} maxLength={60} onChange={(e) => set(e.target.value)} className={inputCls} placeholder="Vazio = mensagem de fábrica" />
+      <input id={id} value={v} maxLength={20} onChange={(e) => set(e.target.value)} className={inputCls} placeholder="Vazio = mensagem de fábrica" />
     </Field>
   );
   return (
     <div className="space-y-2 rounded-[var(--radius-control)] bg-[var(--color-bg-primary)] p-3">
       <p className="text-xs text-[var(--color-text-secondary)]">
-        A catraca mostra a mesma mensagem para qualquer bloqueio (sem agendamento, parcela em atraso…) — ela não sabe o motivo. Até 60 letras; telas pequenas
-        podem cortar. Evite acentos se a catraca mostrar caracteres estranhos.
+        A catraca mostra a mesma mensagem para qualquer bloqueio (sem agendamento, parcela em atraso…) — ela não sabe o motivo. Use mensagem CURTA (até 20 letras): o aparelho desenha o
+        primeiro nome da pessoa e a mensagem no mesmo quadro, e texto longo fica um por cima do outro.
       </p>
       {field(`gm-a-${d.id}`, 'Liberado', auth, setAuth)}
       {field(`gm-d-${d.id}`, 'Não autorizado', deny, setDeny)}

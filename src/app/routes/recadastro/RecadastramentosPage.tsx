@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useScreenState } from '@/lib/screenCache';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AlertTriangle, CheckCircle2, ClipboardList, Clock, Copy, ExternalLink, IdCard, Link2, Loader2, RefreshCw, Search, Send, UserPlus, UserRound } from 'lucide-react';
@@ -71,7 +72,7 @@ export default function RecadastramentosPage() {
   const perms = usePermission();
   const canManage = perms.can('recad.manage');
   const { allOperators } = useOperators();
-  const [rows, setRows] = useState<Submission[] | null>(null);
+  const [rows, setRows] = useScreenState<Submission[] | null>('recad.rows', null);
   const [openCount, setOpenCount] = useState<Record<string, number>>({});
   const [centralReady, setCentralReady] = useState(true);
   const [error, setError] = useState<string | null>(null);
