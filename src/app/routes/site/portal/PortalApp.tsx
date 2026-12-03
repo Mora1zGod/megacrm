@@ -653,7 +653,7 @@ function Inicio({ me, api, logo, actions }: { me: Me | null; api: Api; logo: str
     <DesktopHome me={me} api={api} photo={photo} valid={valid} tiles={tiles} />
     <EntryQr api={api} />
     <div className="relative mt-4 overflow-hidden rounded-3xl bg-[#0a3a8c] p-5 text-white shadow-lg sm:mt-6 sm:p-7">
-      <img src="/site/img/piscina-rampa-p.jpg" srcSet="/site/img/piscina-rampa-p.jpg 640w, /site/img/piscina-rampa.jpg 1400w" sizes="(min-width: 640px) 60vw, 100vw" alt="" className="absolute inset-y-0 right-0 h-full w-3/5 object-cover" />
+      <img src="/portal/faixa-p.jpg" srcSet="/portal/faixa-p.jpg 640w, /portal/faixa.jpg 1086w" sizes="(min-width: 640px) 60vw, 100vw" alt="" className="absolute inset-y-0 right-0 h-full w-3/5 object-cover object-[30%_45%]" />
       <div className="absolute inset-0 bg-gradient-to-r from-[#0a3a8c] via-[#0a3a8c]/90 to-transparent" />
       <div className="relative max-w-[70%] sm:max-w-[55%]">
         <p className="font-display text-xl font-bold leading-tight sm:text-2xl">Aproveite ao máximo o seu <span className="text-[#f6c60e]">{m.plan ?? 'AMAI'}</span>!</p>
