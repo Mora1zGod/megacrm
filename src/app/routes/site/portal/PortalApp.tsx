@@ -7,11 +7,13 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-r
 import qrcode from 'qrcode-generator';
 import {
   ArrowRight, CalendarDays, Camera, Car, ChevronRight, CircleAlert, Copy, Eye, EyeOff, FileCheck2, FileText, FolderOpen, Home, Loader2, Lock, LogOut,
-  IdCard, ShieldCheck, Star, UserRound, Users,
+  IdCard, Printer, RefreshCw, ShieldCheck, Star, UserPlus, UserRound, Users, X,
 } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
 import { brl, maskCpf, type SiteData } from '../siteApi';
 import { LogoBox } from '../public/SiteChrome';
+import { printHtml, renderDocHtml, renderPolicyHtml, type DocTemplate } from '../../socios/docTemplates';
+import type { Dependent } from '../../socios/sociosShared';
 
 const TOKEN_KEY = 'amai_portal_token';
 const DEVICE_KEY = 'amai_portal_device';
@@ -44,6 +46,7 @@ interface Me {
 }
 const fmtD = (d: string | null | undefined) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
 const inputCls = 'h-11 w-full rounded-lg border border-[#d3e2f0] bg-white px-3 text-sm text-[#12243d] outline-none focus:border-[#1b5fc8] focus:ring-2 focus:ring-[#1b5fc8]/20';
+const RESEND_MS = 5 * 60_000;
 const loginInput = 'h-[52px] [@media(max-height:820px)]:h-11 w-full rounded-xl border border-[#cfdbea] bg-white/95 px-4 text-[16px] text-[#12243d] shadow-[inset_0_1px_2px_rgba(10,35,80,0.06)] outline-none placeholder:text-[#5b6478] focus:border-[#1b5fc8] focus:ring-2 focus:ring-[#1b5fc8]/20';
 const btnBlue = 'inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#1b5fc8] px-6 text-sm font-bold text-white transition-colors hover:bg-[#10366f] disabled:cursor-not-allowed disabled:opacity-50';
 
@@ -110,7 +113,29 @@ function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
-  const go = (m: typeof mode) => { setMode(m); setErr(null); setInfo(null); setCode(''); };
+  // "Reenviar código": liberado 5 min depois do último envio (o servidor devolve o mesmo código antes disso)
+  const [sentAt, setSentAt] = useState<number | null>(null);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { if (!sentAt) return; const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, [sentAt]);
+  const waitS = sentAt ? Math.max(0, Math.ceil((sentAt + RESEND_MS - now) / 1000)) : 0;
+  const go = (m: typeof mode) => { setMode(m); setErr(null); setInfo(null); setCode(''); setSentAt(null); };
+  const channelMsg = (c?: string) => (c === 'email' ? 'Enviamos um código de 6 números para o seu e-mail cadastrado.' : 'Enviamos um código de 6 números para o seu WhatsApp cadastrado.');
+  const resend = async () => {
+    setErr(null); setBusy(true);
+    try {
+      if (mode === 'code') {
+        const r = await callPortal<{ token?: string; ticket?: string; channel?: string; reused?: boolean }>(slug, { action: 'login', cpf, password: pass, device: store.get(localStorage, DEVICE_KEY) });
+        if (!r.ok) return setErr(r.error);
+        if (r.token) return onDone(r.token);
+        setTicket(r.ticket ?? ''); setInfo(r.reused ? 'O último código ainda vale (10 minutos). Confira de novo o WhatsApp.' : `Código novo enviado. ${channelMsg(r.channel)}`);
+      } else {
+        const r = await callPortal<{ ticket: string; message: string }>(slug, { action: 'request_code', cpf });
+        if (!r.ok) return setErr(r.error);
+        setTicket(r.ticket); setInfo(r.message);
+      }
+      setCode(''); setSentAt(Date.now());
+    } finally { setBusy(false); }
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setErr(null); setBusy(true);
@@ -119,8 +144,8 @@ function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: 
         const r = await callPortal<{ token?: string; next?: string; ticket?: string; channel?: string }>(slug, { action: 'login', cpf, password: pass, device: store.get(localStorage, DEVICE_KEY) });
         if (!r.ok) return setErr(r.error);
         if (r.token) return onDone(r.token);
-        setTicket(r.ticket ?? ''); setMode('code');
-        setInfo(r.channel === 'email' ? 'Enviamos um código de 6 números para o seu e-mail cadastrado.' : 'Enviamos um código de 6 números para o seu WhatsApp cadastrado.');
+        setTicket(r.ticket ?? ''); setMode('code'); setSentAt(Date.now());
+        setInfo(channelMsg(r.channel));
       } else if (mode === 'code') {
         const r = await callPortal<{ token: string; device?: string }>(slug, { action: 'verify', ticket, code, trust });
         if (!r.ok) return setErr(r.error);
@@ -128,7 +153,7 @@ function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: 
       } else if (mode === 'first') {
         const r = await callPortal<{ ticket: string; message: string }>(slug, { action: 'request_code', cpf });
         if (!r.ok) return setErr(r.error);
-        setTicket(r.ticket); setInfo(r.message); setMode('first_code');
+        setTicket(r.ticket); setInfo(r.message); setMode('first_code'); setSentAt(Date.now());
       } else {
         if (pass !== pass2) return setErr('As duas senhas não são iguais.');
         const r = await callPortal<{ token: string; device?: string }>(slug, { action: 'set_password', ticket, code, password: pass, trust });
@@ -170,6 +195,12 @@ function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: 
           <label className="text-sm font-semibold text-[#0a2350]">Código de 6 números
             <input className={`${inputCls} [@media(max-height:820px)]:h-10 mt-1 text-center font-mono text-xl tracking-[0.5em]`} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
           </label>
+        )}
+        {(mode === 'code' || mode === 'first_code') && (
+          <p className="-mt-1 text-xs text-[#12243d]/60">
+            {waitS > 0 ? <>Não chegou? Você pode pedir outro em <b className="tabular-nums">{Math.floor(waitS / 60)}:{String(waitS % 60).padStart(2, '0')}</b>.</>
+              : <button type="button" disabled={busy} onClick={() => void resend()} className="font-semibold text-[#1b5fc8] hover:underline disabled:opacity-50">Reenviar código</button>}
+          </p>
         )}
         {mode === 'first_code' && (
           <>
@@ -395,42 +426,121 @@ function Agendamento({ api, me }: { api: Api; me: Me | null }) {
 
 // ---------------------------------------------------------------- integrantes (foto do rosto)
 interface PersonPhoto extends Person { photo: { status: string; reject_reason: string | null; url: string | null } | null }
-async function toJpeg(file: File): Promise<string> {
-  const img = await createImageBitmap(file);
-  const scale = Math.min(1, 1000 / Math.max(img.width, img.height));
-  const c = document.createElement('canvas');
-  c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.85);
+// Foto SÓ pela câmera (pedido do Gabriel, 03/12/2026): não abre a galeria/arquivos, então não dá para mandar arquivo
+// pronto. O servidor ainda refaz a imagem do zero (safe-image) — dupla proteção.
+function CameraShot({ name, onShot, onClose }: { name: string; onShot: (dataUrl: string) => void; onClose: () => void }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [facing, setFacing] = useState<'user' | 'environment'>('user');
+  const [err, setErr] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let stream: MediaStream | null = null; let dead = false;
+    setReady(false); setErr(null);
+    if (!navigator.mediaDevices?.getUserMedia) { setErr('Este navegador não abre a câmera. Abra o portal pelo celular.'); return; }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false })
+      .then((s) => { if (dead) { s.getTracks().forEach((t) => t.stop()); return; } stream = s; if (video.current) { video.current.srcObject = s; void video.current.play(); } })
+      .catch((e: { name?: string }) => setErr(e?.name === 'NotAllowedError' ? 'Você não liberou a câmera. Toque no cadeado ao lado do endereço e permita a câmera.' : 'Não encontramos uma câmera. Abra o portal pelo celular.'));
+    return () => { dead = true; stream?.getTracks().forEach((t) => t.stop()); };
+  }, [facing]);
+  const shoot = () => {
+    const v = video.current; if (!v || !v.videoWidth) return;
+    const scale = Math.min(1, 1000 / Math.max(v.videoWidth, v.videoHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
+    const g = c.getContext('2d')!;
+    if (facing === 'user') { g.translate(c.width, 0); g.scale(-1, 1); }   // a pré-visualização é espelhada; a foto sai igual ao que a pessoa viu
+    g.drawImage(v, 0, 0, c.width, c.height);
+    onShot(c.toDataURL('image/jpeg', 0.85));
+  };
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0a2350]/70 p-3" role="dialog" aria-modal="true" aria-label={`Foto de ${name}`}>
+      <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
+        <div className="flex items-center gap-2 border-b border-[#e1e8f1] px-4 py-3">
+          <p className="min-w-0 flex-1 truncate font-display font-bold text-[#0a2350]">Foto de {name}</p>
+          <button type="button" onClick={onClose} aria-label="Fechar" className="grid h-8 w-8 cursor-pointer place-items-center rounded-full text-[#12243d]/60 hover:bg-[#f2f6fb]"><X className="h-4 w-4" /></button>
+        </div>
+        {err ? <div className="p-4"><Err m={err} /></div> : (
+          <div className="relative bg-black">
+            <video ref={video} playsInline muted onLoadedData={() => setReady(true)} className={`aspect-[3/4] w-full object-cover ${facing === 'user' ? '-scale-x-100' : ''}`} />
+            <div className="pointer-events-none absolute inset-0 grid place-items-center"><div className="h-[62%] w-[58%] rounded-[50%] border-4 border-white/70" /></div>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2 p-4">
+          {!err && <button type="button" className={btnBlue} disabled={!ready} onClick={shoot}><Camera className="h-4 w-4" />Tirar foto</button>}
+          <button type="button" className="inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-full border border-[#d3e2f0] px-4 text-sm font-bold text-[#1b5fc8]" onClick={() => setFacing(facing === 'user' ? 'environment' : 'user')}><RefreshCw className="h-4 w-4" />Virar câmera</button>
+          <p className="w-full text-xs text-[#12243d]/60">Rosto inteiro dentro do círculo, de frente, com boa luz, sem boné nem óculos escuros.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+const REL: Record<string, string> = { conjuge: 'Cônjuge', filho: 'Filho(a)', pai: 'Pai', mae: 'Mãe', sogro: 'Sogro', sogra: 'Sogra', outro: 'Outro' };
+function AddPerson({ api, onDone }: { api: Api; onDone: (ok: boolean) => void }) {
+  const [f, setF] = useState({ name: '', relationship: '', birth_date: '', cpf: '' });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setErr(null);
+    if (f.name.trim().split(/\s+/).length < 2) { setErr('Informe o nome completo.'); return; }
+    if (!f.relationship) { setErr('Escolha o parentesco.'); return; }
+    if (!f.birth_date) { setErr('Informe a data de nascimento.'); return; }
+    setBusy(true);
+    const r = await api({ action: 'add_person', ...f, cpf: f.cpf.replace(/\D/g, '') });
+    setBusy(false);
+    if (!r.ok) { setErr(r.error); return; }
+    onDone(true);
+  };
+  return (
+    <form onSubmit={(e) => void submit(e)} className="mt-3 rounded-xl border border-[#1b5fc8]/30 bg-white p-4">
+      <p className="mb-3 flex items-center gap-2 font-display font-bold text-[#0a2350]"><UserPlus className="h-5 w-5 text-[#1b5fc8]" />Novo integrante</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xs font-semibold text-[#12243d]/70 sm:col-span-2">Nome completo
+          <input className={`${inputCls} mt-1 uppercase`} autoCapitalize="characters" maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value.toUpperCase() })} /></label>
+        <label className="text-xs font-semibold text-[#12243d]/70">Parentesco
+          <select className={`${inputCls} mt-1`} value={f.relationship} onChange={(e) => setF({ ...f, relationship: e.target.value })}>
+            <option value="">Escolha…</option>{Object.entries(REL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select></label>
+        <label className="text-xs font-semibold text-[#12243d]/70">Data de nascimento
+          <input type="date" className={`${inputCls} mt-1`} max={new Date().toISOString().slice(0, 10)} value={f.birth_date} onChange={(e) => setF({ ...f, birth_date: e.target.value })} /></label>
+        <label className="text-xs font-semibold text-[#12243d]/70 sm:col-span-2">CPF (opcional)
+          <input className={`${inputCls} mt-1`} inputMode="numeric" value={f.cpf} onChange={(e) => setF({ ...f, cpf: maskCpf(e.target.value) })} /></label>
+      </div>
+      <div className="mt-3"><Err m={err} /></div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="submit" className={btnBlue} disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Salvar integrante</button>
+        <button type="button" className="inline-flex h-11 cursor-pointer items-center rounded-full px-5 text-sm font-bold text-[#12243d]/70 hover:bg-[#f2f6fb]" disabled={busy} onClick={() => onDone(false)}>Cancelar</button>
+      </div>
+      <p className="mt-2 text-xs text-[#12243d]/55">Depois de salvar, cadastre a foto do rosto. Para trocar ou retirar alguém depois, fale com o parque.</p>
+    </form>
+  );
 }
 function Integrantes({ api, me }: { api: Api; me: Me | null }) {
   const [list, setList] = useState<PersonPhoto[] | null>(null);
+  const [planPeople, setPlanPeople] = useState(1);
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const target = useRef<string>('');
-  const load = useCallback(() => { void api<{ people: PersonPhoto[] }>({ action: 'people' }).then((r) => { if (r.ok) setList(r.people); }); }, [api]);
+  const [cam, setCam] = useState<{ id: string; name: string } | null>(null);
+  const load = useCallback(() => { void api<{ people: PersonPhoto[]; plan_people: number | null }>({ action: 'people' }).then((r) => { if (r.ok) { setList(r.people); setPlanPeople(Math.max(1, r.plan_people ?? 1)); } }); }, [api]);
   useEffect(load, [load]);
-  const pick = (id: string) => { target.current = id; setErr(null); fileRef.current?.click(); };
-  const onFile = async (f: File | undefined) => {
-    if (!f) return;
-    setBusy(target.current);
+  const pick = (id: string, name: string) => { setErr(null); setCam({ id, name }); };
+  const onShot = async (image: string) => {
+    const id = cam?.id ?? ''; setCam(null); setBusy(id);
     try {
-      const image = await toJpeg(f);
-      const r = await api({ action: 'upload_photo', person: target.current, image });
+      const r = await api({ action: 'upload_photo', person: id, image });
       if (!r.ok) setErr(r.error); else load();
-    } catch { setErr('Não foi possível ler a foto. Tente outra.'); } finally { setBusy(null); if (fileRef.current) fileRef.current.value = ''; }
+    } catch { setErr('Não foi possível enviar a foto. Tente de novo.'); } finally { setBusy(null); }
   };
   const PH: Record<string, [string, string]> = { enviada: ['Em análise', 'bg-[#f6c60e]/20 text-[#7a5d00]'], aprovada: ['Aprovada', 'bg-[#43a83c]/10 text-[#2b7a26]'], recusada: ['Recusada', 'bg-[#ef5b35]/10 text-[#b53a1d]'] };
   return (
     <Panel>
       <Title t="Integrantes" s="A entrada é por reconhecimento facial: cadastre a foto do rosto de cada integrante. Ela é conferida pela equipe e usada como identificação na catraca." />
-      <input ref={fileRef} type="file" accept="image/jpeg,image/png" capture="user" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
+      {cam && <CameraShot name={cam.name} onShot={(d) => void onShot(d)} onClose={() => setCam(null)} />}
       {!list ? <Loading /> : (
         <>
           <div className="mb-3 flex items-center justify-between rounded-xl border border-[#e1e8f1] bg-white px-4 py-3">
             <p className="font-display font-bold text-[#0a2350]">{me?.member.plan ?? 'AMAI'}</p>
-            <p className="text-xs text-[#12243d]/55">{list.length} {list.length === 1 ? 'pessoa cadastrada' : 'pessoas cadastradas'}</p>
+            <p className="text-xs text-[#12243d]/55">{list.length} de {Math.max(planPeople, list.length)} {Math.max(planPeople, list.length) === 1 ? 'pessoa cadastrada' : 'pessoas cadastradas'}</p>
           </div>
           <Err m={err} />
           <ul className="mt-3 grid gap-3 md:grid-cols-2">
@@ -440,18 +550,27 @@ function Integrantes({ api, me }: { api: Api; me: Me | null }) {
                   {p.photo?.url ? <img src={p.photo.url} alt={`Foto de ${p.name}`} className="h-full w-full object-cover" /> : <UserRound className="h-10 w-10 text-[#1b5fc8]/60" strokeWidth={1.5} />}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs text-[#12243d]/55">{p.kind === 'titular' ? 'Titular' : `Dependente · ${p.relationship}`}</p>
+                  <p className="text-xs text-[#12243d]/55">{p.kind === 'titular' ? 'Titular' : `Dependente · ${REL[p.relationship] ?? p.relationship}`}</p>
                   <p className="truncate font-semibold text-[#0a2350]">{p.name}</p>
                   {p.photo && PH[p.photo.status] && <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-bold ${PH[p.photo.status][1]}`}>{PH[p.photo.status][0]}</span>}
                   {p.photo?.status === 'recusada' && p.photo.reject_reason && <p className="mt-1 text-xs text-[#b53a1d]">{p.photo.reject_reason}</p>}
-                  <button type="button" disabled={!!busy} onClick={() => pick(p.id)} className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#1b5fc8]/40 px-3 py-1 text-xs font-bold text-[#1b5fc8] hover:bg-[#1b5fc8]/5 disabled:opacity-50">
+                  <button type="button" disabled={!!busy} onClick={() => pick(p.id, p.name)} className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#1b5fc8]/40 px-3 py-1 text-xs font-bold text-[#1b5fc8] hover:bg-[#1b5fc8]/5 disabled:opacity-50">
                     {busy === p.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}{p.photo ? 'Trocar foto' : 'Foto'}
                   </button>
                 </div>
               </li>
             ))}
+            {list.length < planPeople && !adding && (
+              <li>
+                <button type="button" onClick={() => setAdding(true)} className="flex h-full min-h-[112px] w-full cursor-pointer items-center justify-center gap-3 rounded-xl border-2 border-dashed border-[#1b5fc8]/40 bg-white p-4 text-left text-[#1b5fc8] transition-colors hover:bg-[#1b5fc8]/5">
+                  <UserPlus className="h-7 w-7 shrink-0" />
+                  <span><span className="block font-bold">Adicionar integrante</span><span className="block text-xs text-[#12243d]/60">Seu plano tem {planPeople - list.length} {planPeople - list.length === 1 ? 'vaga livre' : 'vagas livres'}</span></span>
+                </button>
+              </li>
+            )}
           </ul>
-          <p className="mt-3 text-xs text-[#12243d]/60">Foto de frente, rosto inteiro, boa luz, sem boné nem óculos escuros. Para trocar um integrante, fale com o parque — a alteração é feita pelo atendimento.</p>
+          {adding && <AddPerson api={api} onDone={(ok) => { setAdding(false); if (ok) load(); }} />}
+          <p className="mt-3 text-xs text-[#12243d]/60">Foto de frente, rosto inteiro, boa luz, sem boné nem óculos escuros. Para trocar ou retirar um integrante, fale com o parque — a alteração é feita pelo atendimento.</p>
         </>
       )}
     </Panel>
@@ -568,15 +687,22 @@ function Documentos({ api, base }: { api: Api; base: string }) {
   const [docs, setDocs] = useState<Array<{ kind: string; title: string; description: string }> | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [view, setView] = useState<{ title: string; html: string } | null>(null);
+  void base;
   useEffect(() => { void api<{ docs: NonNullable<typeof docs> }>({ action: 'docs' }).then((r) => { if (r.ok) setDocs(r.docs); }); }, [api]);
+  type DocResp = { url?: string; title?: string; doc?: { title: string; subtitle?: string; version?: string; body: string; header_right?: string; footer?: string };
+    contract?: { template: Pick<DocTemplate, 'title' | 'subtitle' | 'blocks' | 'version' | 'version_label' | 'status' | 'kind'>; vars: Record<string, string>; deps: Dependent[]; footer: string } };
   const open = async (kind: string) => {
-    if (kind === 'regimento' || kind === 'privacidade') { window.open(`${base}/${kind}`, '_blank', 'noopener'); return; }
-    const w = window.open('', '_blank');
     setBusy(kind); setErr(null);
-    const r = await api<{ url: string }>({ action: 'doc_url', kind });
+    const r = await api<DocResp>({ action: 'doc_url', kind });
     setBusy(null);
-    if (!r.ok || !/^https:\/\//.test(r.url)) { w?.close(); setErr(r.ok ? 'Documento indisponível.' : r.error); return; }
-    if (w) { w.opener = null; w.location.href = r.url; } else window.location.assign(r.url);
+    if (!r.ok) { setErr(r.error); return; }
+    // texto (contrato sem PDF, regimento, privacidade): abre aqui mesmo, em quadro isolado, com Imprimir / PDF
+    if (r.contract) { setView({ title: 'Contrato', html: renderDocHtml(r.contract.template, r.contract.vars, r.contract.deps, r.contract.footer) }); return; }
+    if (r.doc) { setView({ title: r.doc.title, html: renderPolicyHtml(r.doc) }); return; }
+    if (!r.url || !/^https:\/\//.test(r.url)) { setErr('Documento indisponível.'); return; }
+    const w = window.open(r.url, '_blank', 'noopener');
+    if (!w) window.location.assign(r.url);
   };
   return (
     <Panel>
@@ -593,6 +719,18 @@ function Documentos({ api, base }: { api: Api; base: string }) {
             </li>
           ))}
         </ul>
+      )}
+      {view && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0a2350]/50 p-3" role="dialog" aria-modal="true" aria-label={view.title} onClick={() => setView(null)}>
+          <div className="flex h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 border-b border-[#e1e8f1] px-4 py-3">
+              <p className="min-w-0 flex-1 truncate font-display font-bold text-[#0a2350]">{view.title}</p>
+              <button type="button" onClick={() => printHtml(view.html)} className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#d3e2f0] px-3.5 py-1.5 text-xs font-bold text-[#1b5fc8] hover:bg-[#1b5fc8]/5"><Printer className="h-3.5 w-3.5" />Imprimir / PDF</button>
+              <button type="button" onClick={() => setView(null)} aria-label="Fechar" className="grid h-8 w-8 cursor-pointer place-items-center rounded-full text-[#12243d]/60 hover:bg-[#f2f6fb]"><X className="h-4 w-4" /></button>
+            </div>
+            <iframe title={view.title} sandbox="" srcDoc={view.html} className="min-h-0 w-full flex-1 bg-white" />
+          </div>
+        </div>
       )}
     </Panel>
   );

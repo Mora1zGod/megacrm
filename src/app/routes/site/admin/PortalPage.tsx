@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { CalendarDays, Camera, Car, Check, KeyRound, Loader2, ScanLine, Settings2, ShieldCheck, UserRound, X } from 'lucide-react';
+import { BellRing, CalendarDays, Camera, Car, Check, KeyRound, Loader2, ScanLine, Settings2, ShieldCheck, UserRound, X } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
 import { usePermission } from '@/app/providers/PermissionsProvider';
 import { saveSettings, siteUrl, SETTINGS_COLS, type SiteSettingsRow } from './cms';
@@ -256,10 +256,12 @@ function Config({ canManage }: { canManage: boolean }) {
   const [s, setS] = useState<SiteSettingsRow | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [tpl, setTpl] = useState<{ name: string; status: string } | null>(null);
+  const [rtpl, setRtpl] = useState<{ name: string; status: string } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     void getSupabase().from('site_settings').select(SETTINGS_COLS).maybeSingle().then(({ data, error }) => { if (error) setErr(errMsg(error.message)); else setS(data as SiteSettingsRow | null); });
     void getSupabase().functions.invoke('site-admin', { body: { action: 'otp_template_status' } }).then(({ data }) => { if (data?.ok) setTpl({ name: data.name, status: data.status }); });
+    void getSupabase().functions.invoke('site-admin', { body: { action: 'reminder_template_status' } }).then(({ data }) => { if (data?.ok) setRtpl({ name: data.name, status: data.status }); });
   }, []);
   if (err) return <Panel title="Configurações"><p className="text-sm text-[var(--color-error)]">{err}</p></Panel>;
   if (!s) return <Panel title="Configurações"><Loader2 className="h-5 w-5 animate-spin" /></Panel>;
@@ -267,16 +269,18 @@ function Config({ canManage }: { canManage: boolean }) {
   const patch = async (p: Partial<SiteSettingsRow>, msg: string) => {
     try { setS(await saveSettings(s, p)); toast.success(msg); } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
   };
-  const createTpl = async () => {
+  const createTpl = async (kind: 'otp' | 'reminder' = 'otp') => {
     setBusy(true);
-    const { data, error } = await getSupabase().functions.invoke('site-admin', { body: { action: 'otp_template_create' } });
+    const { data, error } = await getSupabase().functions.invoke('site-admin', { body: { action: kind === 'otp' ? 'otp_template_create' : 'reminder_template_create' } });
     setBusy(false);
     let m = data?.error as string | undefined;
     if (!data?.ok && error && 'context' in error) { try { m = (await (error as { context: Response }).context.json())?.error; } catch { /* */ } }
     if (!data?.ok) { toast.error('Não foi possível enviar o modelo', { description: m }); return; }
-    setTpl({ name: data.name, status: data.status }); toast.success('Modelo enviado para aprovação da Meta.');
+    (kind === 'otp' ? setTpl : setRtpl)({ name: data.name, status: data.status }); toast.success('Modelo enviado para aprovação da Meta.');
   };
   const st = (tpl?.status ?? '').toUpperCase();
+  const rst = (rtpl?.status ?? '').toUpperCase();
+  const pill = (x: string) => <Pill tone={x === 'APPROVED' ? 'ok' : x === 'REJECTED' ? 'bad' : x === 'NAO_CRIADO' ? 'off' : 'warn'}>{x === 'APPROVED' ? 'Aprovado' : x === 'REJECTED' ? 'Recusado pela Meta' : x === 'NAO_CRIADO' ? 'Ainda não criado' : x === 'DESCONHECIDO' ? 'Não consegui consultar' : 'Em análise na Meta'}</Pill>;
   const closed = s.visit_closed_weekdays ?? [];
   return (
     <div className="grid gap-4 xl:grid-cols-2">
@@ -287,7 +291,16 @@ function Config({ canManage }: { canManage: boolean }) {
           <p className="flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4" />Modelo do código no WhatsApp oficial</p>
           <p className="mt-1 text-[var(--color-text-secondary)]">A Meta exige um modelo de <b>Autenticação</b> aprovado (<span className="font-mono">{tpl?.name ?? s.portal_otp_template ?? 'amai_codigo_portal'}</span>). Enquanto não for aprovado, o código vai pelo e-mail do associado.</p>
           <p className="mt-2">Situação: {tpl ? <Pill tone={st === 'APPROVED' ? 'ok' : st === 'REJECTED' ? 'bad' : st === 'NAO_CRIADO' ? 'off' : 'warn'}>{st === 'APPROVED' ? 'Aprovado' : st === 'REJECTED' ? 'Recusado pela Meta' : st === 'NAO_CRIADO' ? 'Ainda não criado' : st === 'DESCONHECIDO' ? 'Não consegui consultar' : 'Em análise na Meta'}</Pill> : <Loader2 className="inline h-4 w-4 animate-spin" />}</p>
-          {canManage && (!tpl || st === 'NAO_CRIADO') && <button type="button" className={`${btnPrimary} mt-3`} disabled={busy} onClick={() => void createTpl()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Criar modelo na Meta</button>}
+          {canManage && (!tpl || st === 'NAO_CRIADO') && <button type="button" className={`${btnPrimary} mt-3`} disabled={busy} onClick={() => void createTpl('otp')}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Criar modelo na Meta</button>}
+        </div>
+      </Panel>
+      <Panel icon={<BellRing className="h-5 w-5" />} title="Aviso de vencimento" subtitle="3 dias antes e no dia do vencimento de cada parcela, às 8h20. A baixa continua automática quando o Pix/boleto cai.">
+        <div className="flex items-center gap-3 rounded-[var(--radius-control)] bg-[var(--color-surface-hover)] px-3 py-2 text-sm"><span className="flex-1 font-medium">Avisar o associado do vencimento</span><Toggle label="Aviso de vencimento" on={!!s.portal_reminders_enabled} disabled={ro} onChange={(v) => void patch({ portal_reminders_enabled: v }, v ? 'Aviso de vencimento ligado.' : 'Aviso de vencimento desligado.')} /></div>
+        <div className="mt-4 rounded-lg border border-[var(--color-border-card)] p-3 text-sm">
+          <p className="flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4" />Modelo do aviso no WhatsApp oficial</p>
+          <p className="mt-1 text-[var(--color-text-secondary)]">Modelo de <b>Utilidade</b> (<span className="font-mono">{rtpl?.name ?? s.portal_reminder_template ?? 'amai_lembrete_parcela'}</span>) com nome, parcela, valor, data e o link do portal. Enquanto não for aprovado, o aviso vai pelo e-mail do associado.</p>
+          <p className="mt-2">Situação: {rtpl ? pill(rst) : <Loader2 className="inline h-4 w-4 animate-spin" />}</p>
+          {canManage && (!rtpl || rst === 'NAO_CRIADO') && <button type="button" className={`${btnPrimary} mt-3`} disabled={busy} onClick={() => void createTpl('reminder')}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Criar modelo na Meta</button>}
         </div>
       </Panel>
       <Panel icon={<CalendarDays className="h-5 w-5" />} title="Agendamento de visitas">

@@ -659,7 +659,7 @@ export default function RecadastroPage() {
 
         {step === 1 && (
           <Card title="Dados do titular" hint="Quem comprou o passaporte.">
-            <Field label="Nome completo"><input className={inputCls} autoComplete="name" value={holder.name} onChange={(e) => setHolder({ ...holder, name: e.target.value })} /></Field>
+            <Field label="Nome completo"><input className={`${inputCls} uppercase`} autoComplete="name" autoCapitalize="characters" value={holder.name} onChange={(e) => setHolder({ ...holder, name: e.target.value.toUpperCase() })} /></Field>
             <Field label="CPF"><input className={inputCls} inputMode="numeric" value={holder.cpf} onChange={(e) => setHolder({ ...holder, cpf: maskDoc(e.target.value).slice(0, 14) })} placeholder="000.000.000-00" /></Field>
             <DateInput label="Data de nascimento" optional value={holder.birth} onChange={(birth) => setHolder((h) => ({ ...h, birth }))} />
             <Field label="WhatsApp com DDD"><input className={inputCls} inputMode="tel" autoComplete="tel" value={holder.phone} maxLength={15} onChange={(e) => setHolder({ ...holder, phone: maskPhoneBR(e.target.value) })} placeholder="(68) 99999-0000" /></Field>
@@ -698,7 +698,7 @@ export default function RecadastroPage() {
                       <Trash2 className="h-4 w-4" /> Remover
                     </button>
                   </div>
-                  <Field label="Nome completo"><input className={inputCls} value={p.name} onChange={(e) => setPerson(p.key, { name: e.target.value })} /></Field>
+                  <Field label="Nome completo"><input className={`${inputCls} uppercase`} autoCapitalize="characters" value={p.name} onChange={(e) => setPerson(p.key, { name: e.target.value.toUpperCase() })} /></Field>
                   <Field label="Parentesco">
                     <select className={inputCls} value={p.relationship} onChange={(e) => setPerson(p.key, { relationship: e.target.value as Rel })}>
                       <option value="">Escolha…</option>

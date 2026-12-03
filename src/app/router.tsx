@@ -48,8 +48,22 @@ const ChatPage = lazyRetry(() => import('./routes/chat/ChatPage'));
 const SalesTvPage = lazyRetry(() => import('./routes/tv/SalesTvPage'));
 const AccessDeniedPage = lazyRetry(() => import('./routes/errors/AccessDeniedPage'));
 
+// Páginas públicas (site, portal do associado, recadastramento): carregando = tela clara com o logo — nunca o
+// esqueleto escuro do CRM (03/12/2026: no celular parecia que o cliente estava entrando no CRM).
+const PUBLIC_RE = /^\/(site|recadastro|cadastro)(\/|$)/;
+function PublicLoading() {
+  return (
+    <div aria-busy="true" aria-label="Carregando" className="grid min-h-dvh place-items-center" style={{ background: '#eef4fc' }}>
+      <div className="flex flex-col items-center gap-4">
+        <img src="/site/logo.png" alt="AMAI Park" width={120} height={80} className="h-20 w-auto animate-pulse" />
+        <span className="h-1 w-24 overflow-hidden rounded-full" style={{ background: '#d3e2f0' }}><span className="block h-full w-1/2 animate-[pulse_1s_ease-in-out_infinite] rounded-full" style={{ background: '#1b5fc8' }} /></span>
+      </div>
+    </div>
+  );
+}
 function PageFallback() {
-  return <PageLoading />;
+  const { pathname } = useLocation();
+  return PUBLIC_RE.test(pathname) ? <PublicLoading /> : <PageLoading />;
 }
 
 function RequireSetup({ children }: { children: ReactElement }) {

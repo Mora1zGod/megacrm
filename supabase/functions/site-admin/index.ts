@@ -87,6 +87,38 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: true, name, status: r.status ?? 'PENDING' });
     }
 
+    // Modelo de UTILIDADE da Meta para o aviso de vencimento das parcelas (portal-lembretes). Sem ele aprovado, o aviso vai por e-mail.
+    if (action === 'reminder_template_status' || action === 'reminder_template_create') {
+      const need = action === 'reminder_template_create' ? 'site.manage' : 'site.view';
+      if (!(await callerCan(caller, need))) throw new AuthError('Seu perfil não permite isso.', 403);
+      const { data: st } = await db.from('site_settings').select('portal_reminder_template').eq('org_id', org).maybeSingle();
+      const name = (st as { portal_reminder_template?: string } | null)?.portal_reminder_template ?? 'amai_lembrete_parcela';
+      let zctx;
+      try { zctx = await loadOrgZernioContext(db, org, null); } catch (e) { return fail(e instanceof Error ? e.message : 'WhatsApp oficial não conectado.'); }
+      const list = await listTemplates(zctx.apiKey, zctx.accountId).catch(() => null);
+      const found = list?.find((t) => t.name === name) ?? null;
+      if (action === 'reminder_template_status') return jsonResponse({ ok: true, name, status: found?.status ?? (list ? 'nao_criado' : 'desconhecido') });
+      if (found) return jsonResponse({ ok: true, name, status: found.status, already: true });
+      let r: { id: string | null; status: string | null };
+      try {
+        r = await createTemplate({
+          apiKey: zctx.apiKey, accountId: zctx.accountId, name, category: 'UTILITY', language: 'pt_BR',
+          // a Meta não aceita variável no começo nem no fim do texto; exemplos obrigatórios para cada {{n}}
+          components: [{
+            type: 'body',
+            text: 'Olá, {{1}}! Passando para lembrar que a {{2}} do seu plano AMAI Park, no valor de R$ {{3}}, vence em {{4}}. Para pagar por Pix, entre no Portal do Associado: {{5}} . Se você já pagou, desconsidere esta mensagem.',
+            example: { body_text: [['MARIA', 'Parcela 3/10', '149,25', '10/01/2027', 'https://crm.amaipark.com/site/amai/portal']] },
+          }],
+        });
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        console.error(JSON.stringify({ event: 'reminder_template_create_failed', message: msg.slice(0, 500) }));
+        return fail(`A Meta/Zernio recusou o modelo: ${msg.slice(0, 300)}`, 502);
+      }
+      await db.from('site_audit').insert({ org_id: org, actor: caller.userId, action: 'modelo_lembrete_enviado', detail: { name, status: r.status } }).then(() => null, () => null);
+      return jsonResponse({ ok: true, name, status: r.status ?? 'PENDING' });
+    }
+
     // Sócios → Ações → "Reenviar boas-vindas": e-mail com o nº e o caminho do portal (para o e-mail que está no cadastro agora).
     if (action === 'member_welcome') {
       if (!(await callerCan(caller, 'socios.manage'))) throw new AuthError('Seu perfil não permite isso.', 403);

@@ -1,6 +1,6 @@
 // Página do AMAI PRIME (= Home): capa + painel de contratação (etapa 1). Reprodução de amaipark.com/amai-prime (pacote 02/12/2026).
 // Preço, lote, vigência, limite de pessoas e idade de gratuidade vêm do plano em Planos e passaportes (vitrine soc_public_plans).
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlarmClock, ArrowRight, CalendarDays, Check, Flame, Info, Lock, Star, UserRound } from 'lucide-react';
 import { brl, carneSplit, pixPrice, saveDraft, loadDraft, type SiteData, type SitePlan, type SitePrice } from '../siteApi';
@@ -104,6 +104,16 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
   const panel = fill(c.panel_title, tokens);
   const free = plan?.child_free_age != null ? `Crianças com menos de ${tokens.idade_gratis} não pagam.` : null;
 
+  // Celular: ao escolher as pessoas, a tela desce sozinha para a forma de pagamento; ao escolher o pagamento, para o "Continuar"
+  // (pedido do Gabriel, 03/12/2026 — sem precisar arrastar o dedo). No computador tudo já cabe na tela.
+  const payRef = useRef<HTMLDivElement>(null);
+  const goRef = useRef<HTMLDivElement>(null);
+  const glide = (el: HTMLElement | null, block: ScrollLogicalPosition) => {
+    if (!el || !window.matchMedia('(max-width: 1023px)').matches) return;
+    window.setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block }), 60);
+  };
+  const pickPeople = (n: number) => { setPeople(n); glide(payRef.current, 'start'); };
+  const pickMethod = (m: Method) => { setMethod(m); glide(goRef.current, 'center'); };
   const go = () => {
     if (!plan || !price || !canPay) return;
     const prev = loadDraft();
@@ -170,7 +180,7 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
                         <li key={n}>
                           <button type="button" aria-pressed={on} disabled={!avail} title={avail ? undefined : 'Indisponível no lote atual'}
                             aria-label={n === 1 ? 'Só você, o titular' : `Você e mais ${n - 1} ${n - 1 === 1 ? 'dependente' : 'dependentes'}`}
-                            onClick={() => setPeople(n)}
+                            onClick={() => pickPeople(n)}
                             className={`relative flex h-full w-full cursor-pointer items-center justify-center rounded-[1.5rem] border-2 px-1 py-2 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-40 sm:py-2.5 ${on
                               ? 'border-[#f07c1e] bg-[#f07c1e] text-white shadow-[0_6px_16px_-6px_rgba(240,124,30,0.8)]'
                               : 'border-white/25 bg-white/5 text-white hover:border-white/60 lg:border-[#d3e2f0] lg:bg-white lg:text-[#0a2350] lg:hover:border-[#0f6d7c]/50'}`}>
@@ -237,20 +247,20 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
                         )}
                       </div>
                     ) : (
-                      <div role="radiogroup" aria-label="Forma de pagamento" className="mt-3 flex flex-col gap-2.5 lg:grid lg:grid-cols-2">
+                      <div ref={payRef} role="radiogroup" aria-label="Forma de pagamento" className="mt-3 flex scroll-mt-40 flex-col gap-2.5 lg:grid lg:grid-cols-2">
                         {pay.pix && price && (
-                          <PayOption on={method === 'pix'} onClick={() => setMethod('pix')} title="PIX à vista"
+                          <PayOption on={method === 'pix'} onClick={() => pickMethod('pix')} title="PIX à vista"
                             sub={pay.pct > 0 ? `${String(pay.pct).replace('.', ',')}% de desconto` : 'Pagamento à vista'}
                             total={`Total: ${brl(pixPrice(price.price_cents, pay.pct))}`} />
                         )}
                         {pay.card && price && (
-                          <PayOption on={method === 'card'} onClick={() => setMethod('card')} title="Cartão de crédito"
+                          <PayOption on={method === 'card'} onClick={() => pickMethod('card')} title="Cartão de crédito"
                             sub={pay.maxInst > 1 ? `Em até ${pay.maxInst}x de ${brl(Math.ceil(price.price_cents / pay.maxInst))} sem juros` : `À vista: ${brl(price.price_cents)}`} />
                         )}
                         {pay.carne && price && (() => {
                           const k = carneSplit(price.price_cents, pay.carne.entry_pct, pay.carne.installments);
                           return (
-                            <PayOption on={method === 'carne'} onClick={() => setMethod('carne')} title="Carnê de boleto"
+                            <PayOption on={method === 'carne'} onClick={() => pickMethod('carne')} title="Carnê de boleto"
                               sub={`Entrada de ${String(k.pct).replace('.', ',')}% à vista + saldo em até ${k.n}x no boleto`}
                               detail={method === 'carne' ? `Entrada de ${String(k.pct).replace('.', ',')}%: ${brl(k.entry)} + ${k.n}x de ${brl(k.each)}` : undefined} />
                           );
@@ -260,7 +270,7 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
                     <p className="mt-3 hidden items-center gap-2 rounded-lg bg-[#1b5fc8]/5 px-3 py-2 text-xs text-[#12243d]/65 sm:flex lg:hidden">
                       <Info className="h-3.5 w-3.5 shrink-0 text-[#1b5fc8]" />Você verá as condições completas ao avançar.
                     </p>
-                    <div className="lg:hidden"><Continue /></div>
+                    <div ref={goRef} className="lg:hidden"><Continue /></div>
                   </div>
                 </div>
               </>

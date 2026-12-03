@@ -133,7 +133,7 @@ function HolderForm({ h, setH, isNew, canEdit, canCpf, onRevealCpf }: { h: Holde
     <div className="grid gap-4 @min-[1000px]/mem:grid-cols-2">
       <Card title="Dados pessoais" icon={<UserRound className="h-4 w-4" />}>
         <div className="grid gap-3 @min-[560px]/mem:grid-cols-2">
-          <Field label="Nome completo" required className="@min-[560px]/mem:col-span-2"><input className={inputCls} value={h.holder_name} onChange={set('holder_name')} disabled={!canEdit} maxLength={120} autoComplete="off" /></Field>
+          <Field label="Nome completo" required className="@min-[560px]/mem:col-span-2"><input className={`${inputCls} uppercase`} value={h.holder_name} onChange={(e) => setH({ ...h, holder_name: e.target.value.toUpperCase() })} disabled={!canEdit} maxLength={120} autoComplete="off" /></Field>
           <Field label={isNew ? 'CPF' : 'Corrigir CPF'} required={isNew} help={isNew ? 'Validado pelos dígitos. Bloqueia duplicidade na organização.' : 'O CPF gravado é protegido. Preencha só para corrigir (fica no histórico).'}>
             <input className={inputCls} inputMode="numeric" value={h.holder_cpf} onChange={(e) => setH({ ...h, holder_cpf: maskCpf(e.target.value) })} disabled={!canEdit} placeholder={isNew ? '000.000.000-00' : 'CPF protegido'} autoComplete="off" />
             {!isNew && canCpf && onRevealCpf && <button type="button" onClick={onRevealCpf} className="mt-1 inline-flex items-center gap-1 self-start text-xs font-medium text-[var(--accent-primary)] hover:underline"><Eye className="h-3.5 w-3.5" /> Ver CPF atual (fica registrado)</button>}

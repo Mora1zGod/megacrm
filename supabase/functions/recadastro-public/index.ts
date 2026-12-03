@@ -24,6 +24,7 @@
 
 import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
+import { ImageRejected, reencodeImage } from '../_shared/safe-image.ts';
 
 const TOKEN_RE = /^[0-9a-f]{20,64}$/i;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -332,11 +333,19 @@ Deno.serve(async (req) => {
         if (!person) return fail('Dependente não encontrado.');
         personId = person.id;
       }
-      const bytes = typeof body.data_base64 === 'string' ? b64ToBytes(body.data_base64) : null;
+      let bytes = typeof body.data_base64 === 'string' ? b64ToBytes(body.data_base64) : null;
       if (!bytes || bytes.length < 100) return fail('Arquivo vazio ou corrompido.');
       if (bytes.length > MAX_BYTES) return fail('Arquivo maior que 8 MB.');
-      const mime = sniffMime(bytes);
+      let mime = sniffMime(bytes);
       if (!mime) return fail('Envie foto (JPG, PNG, WEBP) ou PDF.');
+      // Foto é REFEITA do zero (só os pixels) antes de guardar — nada escondido dentro dela passa (03/12/2026).
+      // O formulário já manda JPEG reduzido; WEBP só chega de envio fora do formulário → recusado.
+      if (mime === 'image/webp') return fail('Envie a foto em JPG ou PNG.');
+      if (mime === 'image/jpeg' || mime === 'image/png') {
+        try { bytes = reencodeImage(bytes, mime, 2200, 85); mime = 'image/jpeg'; } catch (e) {
+          return fail(e instanceof ImageRejected ? e.message : 'Não foi possível ler a foto. Tire outra e tente de novo.');
+        }
+      }
       const { data: prev } = await db.from('recad_files').select('kind, person_id, size_bytes').eq('submission_id', sub.id);
       const pv = (prev ?? []) as Array<{ kind: string; person_id: string | null; size_bytes: number | null }>;
       if (pv.length >= MAX_FILES) return fail('Limite de arquivos atingido.');

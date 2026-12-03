@@ -12,7 +12,7 @@
 //
 // Ações públicas: login, verify, request_code, set_password
 // Ações com sessão ({ token }): me, logout, payments, pay, docs, doc_url, people, upload_photo, visits, book_visit, cancel_visit,
-//   parking, set_plates
+//   parking, set_plates, add_person
 // ============================================================================
 import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
@@ -20,6 +20,7 @@ import { AsaasError, asaasFetch, centsToAsaas, loadAsaas } from '../_shared/asaa
 import { loadOrgZernioContext } from '../_shared/channels.ts';
 import { createInboxConversation, resolveInboxConversation, sendInboxTemplate, isConversationNotFoundError } from '../_shared/zernio.ts';
 import { brandMail, sendSystemMail } from '../_shared/system-mail.ts';
+import { ImageRejected, reencodeImage } from '../_shared/safe-image.ts';
 
 type Db = ReturnType<typeof getAdminClient>;
 type Member = {
@@ -161,7 +162,13 @@ async function sendCode(db: Db, site: Site, m: Member, code: string): Promise<'w
   throw new PortalError('Não conseguimos enviar o código agora. Fale com a Central de Atendimento.', 503);
 }
 
+const RESEND_MIN = 5;   // novo código só depois de 5 min; antes disso vale o mesmo (pedido do Gabriel, 03/12/2026)
 async function newOtp(db: Db, site: Site, m: Member, purpose: 'login' | 'set_password', ip: string | null) {
+  // pediu de novo antes de 5 min: devolve o mesmo pedido (não manda outro código — evita spam no WhatsApp do associado)
+  const { data: recent } = await db.from('portal_otps').select('id, channel').eq('member_id', m.id).eq('purpose', purpose).is('used_at', null)
+    .lt('attempts', 5).gte('created_at', minutesAgo(RESEND_MIN)).order('created_at', { ascending: false }).limit(1);
+  const r = (recent ?? [])[0] as { id: string; channel: string } | undefined;
+  if (r) return { id: r.id, channel: r.channel, reused: true };
   const n = new DataView(randomBytes(4).buffer).getUint32(0) % 1_000_000;
   const code = String(n).padStart(6, '0');
   const id = crypto.randomUUID();
@@ -173,7 +180,7 @@ async function newOtp(db: Db, site: Site, m: Member, purpose: 'login' | 'set_pas
   });
   if (error) throw error;
   await event(db, m.org_id, m.id, 'codigo_enviado', true, ip, null, { purpose, channel });
-  return { id, channel };
+  return { id, channel, reused: false };
 }
 
 async function checkOtp(db: Db, ticket: string, code: string, purpose: string, ip: string | null) {
@@ -294,6 +301,48 @@ async function payInstallment(db: Db, m: Member, instId: string, billingType: 'P
   }
 }
 
+// ---------------------------------------------------------------- documentos (regimento/privacidade publicados no site; contrato do plano)
+async function publishedDocs(db: Db, org: string) {
+  const { data } = await db.from('site_content').select('published').eq('org_id', org).maybeSingle();
+  const p = ((data as { published?: Record<string, Record<string, unknown>> } | null)?.published) ?? {};
+  const pick = (k: string) => {
+    const d = p[k];
+    return d && typeof d.body === 'string' && d.body.trim() ? d : null;
+  };
+  return { regimento: pick('regimento'), privacidade: pick('privacidade') } as Record<'regimento' | 'privacidade', Record<string, unknown> | null>;
+}
+
+async function contractData(db: Db, m: Member) {
+  const { data: t } = await db.from('soc_doc_templates').select('title, subtitle, blocks, version, version_label').eq('plan_id', m.plan_id).eq('kind', 'contrato')
+    .eq('status', 'vigente').is('addendum_id', null).order('version', { ascending: false }).limit(1).maybeSingle();
+  if (!t) return null;
+  const { data: full } = await db.from('soc_members').select('holder_birth, holder_rg, holder_rg_issuer, address, address_street, address_number, address_district, address_city, address_uf, address_cep, acquisition_cents, cedente_name, cedente_cnpj').eq('id', m.id).maybeSingle();
+  const f = (full ?? {}) as Record<string, string | number | null>;
+  const { data: plan } = await db.from('soc_plans').select('name, cedente_name, cedente_cnpj').eq('id', m.plan_id).maybeSingle();
+  const pl = (plan ?? {}) as { name?: string; cedente_name?: string | null; cedente_cnpj?: string | null };
+  const { data: deps } = await db.from('soc_dependents').select('id, member_id, name, birth_date, relationship, status').eq('member_id', m.id).eq('status', 'ativo').order('created_at');
+  const br = (d: unknown) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10).split('-').reverse().join('/') : null);
+  const money = (c: unknown) => (typeof c === 'number' ? (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : null);
+  const cpf = digits(m.holder_cpf); const cnpj = String(f.cedente_cnpj ?? pl.cedente_cnpj ?? '');
+  const now = new Date(Date.now() - 5 * 3600_000);
+  const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const v: Record<string, unknown> = {
+    nome: m.holder_name, cpf: cpf.length === 11 ? cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : null, nascimento: br(f.holder_birth),
+    rg: f.holder_rg, rg_orgao: f.holder_rg_issuer, endereco: [f.address_street, f.address_number].filter(Boolean).join(', ') || f.address,
+    rua: f.address_street, numero: f.address_number, bairro: f.address_district, cidade: f.address_city, uf: f.address_uf,
+    cep: typeof f.address_cep === 'string' ? f.address_cep.replace(/^(\d{5})(\d{3})$/, '$1-$2') : null,
+    telefone: m.holder_phone?.replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3'), email: m.holder_email,
+    passaporte: m.titulo, contrato: m.titulo, data_contrato: br(m.contract_date), plano: pl.name, pessoas: m.people_count != null ? String(m.people_count) : null,
+    valor: money(f.acquisition_cents), vigencia: br(m.renewal_date), cedente: f.cedente_name ?? pl.cedente_name,
+    cedente_cnpj: cnpj.length === 14 ? cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : null,
+    qtd_dependentes: String((deps ?? []).length), data_hoje: now.toISOString().slice(0, 10).split('-').reverse().join('/'),
+    data_extenso: `${now.getUTCDate()} de ${MONTHS[now.getUTCMonth()]} de ${now.getUTCFullYear()}`,
+  };
+  const vars: Record<string, string> = {};
+  for (const [k, val] of Object.entries(v)) if (val != null && String(val).trim()) vars[k] = String(val);
+  return { template: { ...(t as Record<string, unknown>), status: 'vigente', kind: 'contrato' }, vars, deps: deps ?? [], footer: `${pl.name ?? 'Plano'}${m.titulo ? ` — Passaporte nº ${m.titulo}` : ''}` };
+}
+
 function sniffImage(b: Uint8Array): 'image/jpeg' | 'image/png' | null {
   if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
   if (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
@@ -354,7 +403,7 @@ Deno.serve(async (req) => {
       }
       if (await countEvents(db, 'ip', ip, ['codigo_enviado'], 60, false) >= 10) return fail('Muitos códigos pedidos. Espere uma hora.', 429);
       const o = await newOtp(db, site, m, 'login', ip);
-      return jsonResponse({ ok: true, next: 'code', ticket: o.id, channel: o.channel });
+      return jsonResponse({ ok: true, next: 'code', ticket: o.id, channel: o.channel, reused: o.reused });
     }
 
     // ------------------------------------------------------------ confirma o código do login
@@ -453,19 +502,37 @@ Deno.serve(async (req) => {
       if (m.plan_id) {
         const { data: docs } = await db.from('soc_plan_documents').select('kind').eq('plan_id', m.plan_id).is('deleted_at', null);
         const kinds = new Set(((docs ?? []) as Array<{ kind: string }>).map((d) => d.kind));
+        // contrato: o PDF enviado pela equipe ou, sem ele, o texto vigente do contrato do plano preenchido com os dados do sócio
+        const { data: tpl } = await db.from('soc_doc_templates').select('id').eq('plan_id', m.plan_id).eq('kind', 'contrato').eq('status', 'vigente').is('addendum_id', null).limit(1);
+        if (kinds.has('contrato') || (tpl ?? []).length) out.push({ kind: 'contrato', title: 'Contrato', description: 'Visualize as cláusulas, obrigações e condições contratuais.' });
         if (kinds.has('aditivo')) out.push({ kind: 'aditivo', title: 'Termo de Aceite - Aditivo', description: 'Consulte os termos de aceite do seu plano.' });
-        if (kinds.has('contrato')) out.push({ kind: 'contrato', title: 'Contrato', description: 'Visualize as cláusulas, obrigações e condições contratuais.' });
       }
-      const { data: cms } = await db.from('site_content').select('published').eq('org_id', org).maybeSingle();
-      const pages = ((cms as { published?: { pages?: Record<string, { visible?: boolean }> } } | null)?.published?.pages) ?? {};
-      if (pages.regimento?.visible) out.push({ kind: 'regimento', title: 'Regimento Interno', description: 'Conheça as normas e orientações internas do parque.' });
-      if (pages.privacidade?.visible) out.push({ kind: 'privacidade', title: 'Política de Privacidade', description: 'Conheça como tratamos seus dados (LGPD).' });
+      const pub = await publishedDocs(db, org);
+      // vale para o sócio mesmo se a página não estiver no menu do site
+      if (pub.regimento) out.push({ kind: 'regimento', title: 'Regimento Interno', description: 'Conheça as normas e orientações internas do parque.' });
+      if (pub.privacidade) out.push({ kind: 'privacidade', title: 'Política de Privacidade', description: 'Conheça como tratamos seus dados (LGPD).' });
       return jsonResponse({ ok: true, docs: out, site_slug: site.s.public_slug });
     }
 
     if (action === 'doc_url') {
       const kind = String(body.kind ?? '');
+      if (kind === 'regimento' || kind === 'privacidade') {
+        const pub = await publishedDocs(db, org);
+        const d = pub[kind];
+        if (!d) return fail('Documento não encontrado.', 404);
+        await event(db, org, m.id, 'documento_aberto', true, ip, null, { kind });
+        return jsonResponse({ ok: true, doc: d });
+      }
       if (!['contrato', 'aditivo'].includes(kind) || !m.plan_id) return fail('Documento não encontrado.', 404);
+      if (kind === 'contrato') {
+        const { data: pdf } = await db.from('soc_plan_documents').select('id').eq('plan_id', m.plan_id).eq('kind', 'contrato').is('deleted_at', null).limit(1);
+        if (!(pdf ?? []).length) {
+          const c = await contractData(db, m);
+          if (!c) return fail('Documento não encontrado.', 404);
+          await event(db, org, m.id, 'documento_aberto', true, ip, null, { kind });
+          return jsonResponse({ ok: true, contract: c });
+        }
+      }
       const { data } = await db.from('soc_plan_documents').select('path, title').eq('plan_id', m.plan_id).eq('kind', kind).is('deleted_at', null).order('uploaded_at', { ascending: false }).limit(1).maybeSingle();
       const d = data as { path: string; title: string } | null;
       if (!d) return fail('Documento não encontrado.', 404);
@@ -498,11 +565,17 @@ Deno.serve(async (req) => {
       let bytes: Uint8Array;
       try { bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)); } catch { return fail('Imagem inválida.'); }
       const mime = sniffImage(bytes);
-      if (!mime) return fail('Envie uma foto (JPG ou PNG).');
+      if (await countEvents(db, 'ip', ip, ['foto_enviada', 'foto_recusada'], 60, false) >= 20) return fail('Muitas fotos seguidas. Espere um pouco.', 429);
+      if (!mime) { await event(db, org, m.id, 'foto_recusada', false, ip, null, { motivo: 'nao_e_imagem' }); return fail('Envie uma foto (JPG ou PNG).'); }
       if (bytes.length > 2_000_000) return fail('Foto grande demais (máximo 2 MB).');
-      if (await countEvents(db, 'ip', ip, ['foto_enviada'], 60, false) >= 20) return fail('Muitas fotos seguidas. Espere um pouco.', 429);
-      const path = `${org}/socios/${m.id}/rosto/${crypto.randomUUID()}.${mime === 'image/png' ? 'png' : 'jpg'}`;
-      const { error: upErr } = await db.storage.from(BUCKET).upload(path, bytes, { contentType: mime, upsert: false });
+      // a foto é REFEITA do zero (só os pixels): script/arquivo escondido dentro dela não sobrevive
+      let clean: Uint8Array;
+      try { clean = reencodeImage(bytes, mime, 1600, 85); } catch (e) {
+        await event(db, org, m.id, 'foto_recusada', false, ip, null, { motivo: e instanceof ImageRejected ? e.message : 'falha' });
+        return fail(e instanceof ImageRejected ? e.message : 'Não foi possível ler a foto. Envie outra (JPG ou PNG).');
+      }
+      const path = `${org}/socios/${m.id}/rosto/${crypto.randomUUID()}.jpg`;
+      const { error: upErr } = await db.storage.from(BUCKET).upload(path, clean, { contentType: 'image/jpeg', upsert: false });
       if (upErr) return fail('Não foi possível guardar a foto. Tente de novo.', 502);
       const dep = person === 'titular' ? null : person;
       let q = db.from('soc_face_photos').update({ status: 'substituida' }).eq('member_id', m.id).eq('status', 'enviada');
@@ -510,6 +583,33 @@ Deno.serve(async (req) => {
       await q;
       await db.from('soc_face_photos').insert({ org_id: org, member_id: m.id, dependent_id: dep, path, status: 'enviada' });
       await event(db, org, m.id, 'foto_enviada', true, ip);
+      return jsonResponse({ ok: true });
+    }
+
+    // Plano comprado para N pessoas: o próprio associado inclui quem falta (nome, parentesco, nascimento; CPF opcional).
+    // Trocar/retirar continua só pelo atendimento. O banco ainda confere o limite de pagantes do plano (_soc_dep_rules).
+    if (action === 'add_person') {
+      const name = String(body.name ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
+      const rel = String(body.relationship ?? '');
+      const birth = String(body.birth_date ?? '');
+      const cpf = digits(String(body.cpf ?? ''));
+      if (name.length < 5 || name.length > 120 || !name.includes(' ') || /[0-9<>{}]/.test(name)) return fail('Informe o nome completo.');
+      if (!['conjuge', 'filho', 'pai', 'mae', 'sogro', 'sogra', 'outro'].includes(rel)) return fail('Escolha o parentesco.');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(birth) || birth > dayInAcre() || birth < '1900-01-01') return fail('Informe a data de nascimento.');
+      if (cpf && (cpf.length !== 11 || cpf === digits(m.holder_cpf))) return fail('CPF inválido.');
+      const list = await people(db, m);
+      const max = Math.max(1, m.people_count ?? 1);
+      if (list.length >= max) return fail(`Seu plano é para ${max} ${max === 1 ? 'pessoa' : 'pessoas'} e todos já estão cadastrados. Para trocar alguém, fale com o parque.`);
+      if (list.some((p) => p.name === name)) return fail('Essa pessoa já está cadastrada.');
+      if (await countEvents(db, 'ip', ip, ['integrante_incluido'], 60, false) >= 10) return fail('Muitas inclusões seguidas. Espere um pouco.', 429);
+      const { error: insErr } = await db.from('soc_dependents').insert({ org_id: org, member_id: m.id, name, relationship: rel, birth_date: birth, cpf: cpf || null });
+      if (insErr) {
+        const msg = insErr.message ?? '';
+        return fail(/Limite do plano/.test(msg) ? msg.replace(/^.*?(Limite do plano)/, '$1') : 'Não foi possível incluir agora. Fale com a Central de Atendimento.');
+      }
+      await event(db, org, m.id, 'integrante_incluido', true, ip);
+      await db.from('soc_events').insert({ org_id: org, member_id: m.id, kind: 'observacao', actor: null,
+        meta: { texto: `Integrante incluído pelo próprio associado no portal: ${name} (${rel}).` } }).then(() => null, () => null);
       return jsonResponse({ ok: true });
     }
 
@@ -583,7 +683,10 @@ Deno.serve(async (req) => {
     return fail('Ação desconhecida.');
   } catch (err) {
     if (err instanceof PortalError) return fail(err.message, err.status);
-    if (err instanceof AsaasError) return fail('Não foi possível gerar a cobrança agora. Tente de novo em alguns minutos.', 502);
+    if (err instanceof AsaasError) {
+      if (/menor que R\$ ?5/i.test(err.message)) return fail('O banco só gera Pix a partir de R$ 5,00. Fale com a Central de Atendimento para pagar esta parcela.', 400);
+      return fail('Não foi possível gerar a cobrança agora. Tente de novo em alguns minutos.', 502);
+    }
     console.error(JSON.stringify({ event: 'portal_error', action, message: err instanceof Error ? err.message.slice(0, 300) : String(err) }));
     return fail('Algo deu errado do nosso lado. Tente de novo em alguns minutos.', 500);
   }

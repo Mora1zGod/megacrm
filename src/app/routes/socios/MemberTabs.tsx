@@ -139,7 +139,7 @@ export function DependentDialog({ memberId, dep, onClose, onSaved }: { memberId:
   return (
     <Dialog open onClose={() => { if (!saving) onClose(); }} title={dep ? 'Editar dependente' : 'Novo dependente'}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className={`${labelCls} sm:col-span-2`}>Nome completo<input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoFocus /></label>
+        <label className={`${labelCls} sm:col-span-2`}>Nome completo<input className={`${inputCls} uppercase`} value={name} onChange={(e) => setName(e.target.value.toUpperCase())} maxLength={120} autoFocus /></label>
         <label className={labelCls}>Parentesco<select className={inputCls} value={rel} onChange={(e) => setRel(e.target.value)}>{Object.entries(REL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <label className={labelCls}>Nascimento<input className={inputCls} type="date" value={birth} max={todayAcre()} onChange={(e) => setBirth(e.target.value)} /></label>
         <label className={`${labelCls} sm:col-span-2`}>CPF (opcional)<input className={inputCls} inputMode="numeric" value={cpf} onChange={(e) => setCpf(maskCpf(e.target.value))} /></label>

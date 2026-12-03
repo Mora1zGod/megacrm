@@ -25,6 +25,18 @@
     <link rel="icon" type="image/png" href="/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
 
+    <!-- Site/portal/recadastro públicos: tela clara já no 1º quadro (sem o fundo escuro do CRM enquanto carrega) -->
+    <script>
+      (function () {
+        if (!/^\/(site|recadastro|cadastro)(\/|$)/.test(location.pathname)) return;
+        var d = document.documentElement;
+        d.setAttribute('data-theme', 'light'); d.setAttribute('data-public', '1');
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', '#FFFFFF');
+        document.querySelector('meta[name="color-scheme"]').setAttribute('content', 'light');
+        document.title = 'AMAI Park';
+      })();
+    </script>
+    <style>html[data-public] body { background: #eef4fc; }</style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   </head>

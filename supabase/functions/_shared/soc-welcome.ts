@@ -9,7 +9,7 @@ import type { getAdminClient } from './supabase-admin.ts';
 type Db = ReturnType<typeof getAdminClient>;
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
-async function siteBase(org: string): Promise<string> {
+export async function siteBase(org: string): Promise<string> {
   // Mesmo critério da Getnet: só endereço https do domínio amaipark.com; senão o endereço oficial do CRM.
   const v = ((await getCredential(org, 'app_url').catch(() => null)) ?? '').trim().replace(/\/$/, '');
   return /^https:\/\/([a-z0-9-]+\.)*amaipark\.com$/i.test(v) ? v : 'https://crm.amaipark.com';
@@ -37,7 +37,7 @@ export async function sendMemberWelcome(db: Db, memberId: string, why: string): 
     const portalUrl = s?.portal_enabled && s.public_slug ? `${await siteBase(m.org_id)}/site/${s.public_slug}/portal` : null;
     const people = m.people_count && m.people_count > 0 ? ` para ${m.people_count} pessoa${m.people_count > 1 ? 's' : ''}` : '';
     const paragraphs = [
-      `Olá, ${first.charAt(0).toUpperCase() + first.slice(1).toLowerCase()}!`,
+      `Olá, ${first.toUpperCase()}!`,
       `Seu **${planName}**${people} está confirmado.${m.titulo ? ` Seu número de associado é **${m.titulo}**.` : ''}`,
       portalUrl
         ? 'No **Portal do Associado** você acompanha pagamentos, documentos e integrantes. No primeiro acesso, informe seu CPF, clique em **Primeiro acesso / Esqueci minha senha** e crie sua senha (o código de confirmação chega no seu WhatsApp ou e-mail).'

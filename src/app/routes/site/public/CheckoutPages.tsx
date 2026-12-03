@@ -88,7 +88,7 @@ export function DadosPage({ base, data, content }: { base: string; data: SiteDat
           </div>
           <form className="flex flex-col gap-5" noValidate onSubmit={submit}>
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              <Field id="nome" label="Nome completo" required hint={err('name')}><input id="nome" className={inputCls} autoComplete="name" value={h.name} onChange={(e) => set('name', e.target.value)} /></Field>
+              <Field id="nome" label="Nome completo" required hint={err('name')}><input id="nome" className={`${inputCls} uppercase`} autoComplete="name" autoCapitalize="characters" value={h.name} onChange={(e) => set('name', e.target.value.toUpperCase())} /></Field>
               <Field id="email" label="Endereço eletrônico (e-mail)" required hint={err('email')}><input id="email" type="email" className={inputCls} autoComplete="email" value={h.email} onChange={(e) => set('email', e.target.value)} /></Field>
             </div>
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
