@@ -1490,3 +1490,9 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   pode ficar negativo — a tela avisa), `point_ids` (NULL = todos os pontos do tipo). Quiosques **AMAI MIX** (sorvete a kg, 11 picolés AMAI,
   capinha, protetor) e **AMAI CENTER** (espetinhos, burgers, bebidas Coca-Cola com estoque de 03/12) em `20261203760000_pdv_cardapio_teste.sql`
   — preços de TESTE; "Quiosque 1" desativado se nunca abriu caixa.
+- Código do portal (03/12/2026): o prazo de "Reenviar código" vem do servidor (`resend_at` = criação do código + 5 min; dentro dele o
+  `portal-associado` devolve o MESMO código) — voltar à tela de vendas e entrar de novo não zera a contagem. "Não chegou no WhatsApp? Enviar
+  por e-mail" = ação `code_email {ticket}` (5/IP/h, só se o sócio tem e-mail). Nome sob o logo em MAIÚSCULAS.
+- Notas de entrada — ciência automática (03/12/2026): a SEFAZ só manda RESUMO (resNFe) até o destinatário dar ciência (evento 210210,
+  neutro). O `sync` (manual e cron) dá ciência em lote (20 por envEvento, até 100 por busca) nos resumos sem `manifested_at`; o XML completo
+  vem num NSU novo na próxima busca. Faixa amarela em Notas de entrada tem "Dar ciência em N" (`manifest_all {company_id?}`).

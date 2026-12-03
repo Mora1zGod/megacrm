@@ -3,7 +3,7 @@ import { useScreenState } from '@/lib/screenCache';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import { useMyDefaultCompany } from '@/hooks/useMyDefaultCompany';
-import { Ban, Boxes, CheckCircle2, CloudDownload, DollarSign, KeyRound, Download, Eye, FileSpreadsheet, FileText, FileUp, Link2, Loader2, PackagePlus, Pencil, Plus, Printer, RotateCcw, Trash2, Unlink, Wallet, XCircle } from 'lucide-react';
+import { Ban, Boxes, CheckCircle2, CloudDownload, DollarSign, KeyRound, Download, Eye, FileSpreadsheet, FileText, FileUp, Link2, Loader2, PackagePlus, Pencil, Plus, Printer, RotateCcw, ShieldCheck, Trash2, Unlink, Wallet, XCircle } from 'lucide-react';
 import { DataGrid, GridReset, gridExportRows, useGrid, type GridColumn } from '@/components/ui/GridTable';
 import { exportExcel, openReport, reportNow } from '@/lib/table-export';
 import { searchMatch } from '@/lib/search';
@@ -160,6 +160,19 @@ export function InvoicesTab({ lookups, openId, onOpen, onCloseDoc }: TabProps) {
   const finPend = list.filter((n) => !NO_RECON.has(n.status) && !n.fin_reconciled);
   const stockPend = list.filter((n) => !NO_RECON.has(n.status) && !n.stock_reconciled);
   const summaries = list.filter((n) => n.status === 'summary').length;
+  const pendingCiencia = list.filter((n) => n.status === 'summary' && !n.manifested_at).length;
+  const canCiencia = perms.can('purchases.invoice');
+  const [cienBusy, setCienBusy] = useState(false);
+  // Ciência em lote: a SEFAZ registra e o XML completo chega na próxima busca (a busca também dá a ciência sozinha).
+  const cienciaAll = async () => {
+    setCienBusy(true);
+    try {
+      const r = await sefazApi<{ message: string; ciencia: number; falhas: number }>('manifest_all', companyId ? { company_id: companyId } : {});
+      if (r.falhas && !r.ciencia) toast.error('SEFAZ', { description: r.message }); else toast.success(r.message);
+      await load();
+    } catch (e) { toast.error('SEFAZ', { description: e instanceof Error ? e.message : String(e) }); }
+    finally { setCienBusy(false); }
+  };
   const sumOf = (a: Invoice[]) => a.reduce((s, n) => s + n.total_cents, 0);
   const canRemove = (n: Invoice) => perms.can('purchases.invoice') && !n.fin_entry_id && !n.stock_reconciled && n.status !== 'posted';
 
@@ -331,10 +344,17 @@ export function InvoicesTab({ lookups, openId, onOpen, onCloseDoc }: TabProps) {
           () => setStockRec(stockRec === 'no' ? '' : 'no'), stockRec === 'no')}
       </div>
       {summaries > 0 && (
-        <button type="button" onClick={() => setStatus(status === 'summary' ? '' : 'summary')}
-          className="flex w-full items-center gap-2 rounded-[var(--radius-card)] border border-[rgba(245,158,11,0.4)] bg-[rgba(245,158,11,0.06)] px-4 py-2.5 text-left text-sm hover:bg-[rgba(245,158,11,0.1)]">
-          <Eye className="h-4 w-4 shrink-0 text-[#B45309]" /> <span><b>{summaries}</b> nota(s) vieram só como resumo da SEFAZ e precisam de <b>ciência</b> para baixar o XML. {status === 'summary' ? 'Mostrar todas.' : 'Ver só elas.'}</span>
-        </button>
+        <div className="flex w-full flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-[rgba(245,158,11,0.4)] bg-[rgba(245,158,11,0.06)] px-4 py-2 text-sm">
+          <Eye className="h-4 w-4 shrink-0 text-[#B45309]" />
+          <span className="min-w-0 flex-1"><b>{summaries}</b> nota(s) vieram só como resumo da SEFAZ. A SEFAZ só libera o XML completo (itens) depois da <b>ciência da operação</b>
+            {pendingCiencia < summaries ? <> — {summaries - pendingCiencia} já com ciência, aguardando o XML na próxima busca</> : null}.</span>
+          <button type="button" onClick={() => setStatus(status === 'summary' ? '' : 'summary')} className="font-semibold text-[#B45309] hover:underline">{status === 'summary' ? 'Mostrar todas' : 'Ver só elas'}</button>
+          {canCiencia && pendingCiencia > 0 && (
+            <Button size="sm" disabled={cienBusy} onClick={() => void cienciaAll()}>
+              {cienBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />} Dar ciência em {pendingCiencia}
+            </Button>
+          )}
+        </div>
       )}
 
       {!rows ? <Spinner /> : (

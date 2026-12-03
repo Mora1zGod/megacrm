@@ -209,6 +209,19 @@ export function parseDistResponse(soapXml: string, gunzip: (b: Buffer) => Buffer
   return { cStat: txt(ret.cStat), xMotivo: txt(ret.xMotivo), ultNSU: txt(ret.ultNSU), maxNSU: txt(ret.maxNSU), docs };
 }
 
+// Lote de eventos (até 20): um resultado por chave. cStat/xMotivo do lote vêm junto (ex.: 128 = lote processado).
+export function parseEventBatchResponse(soapXml: string): { cStat: string; xMotivo: string; events: Array<{ key: string; cStat: string; xMotivo: string }> } {
+  const root = parseXml(soapXml);
+  const body = obj(obj(root.Envelope).Body);
+  const ret = obj(obj(body.nfeResultMsg).retEnvEvento ?? body.retEnvEvento);
+  if (!Object.keys(ret).length) {
+    const fault = obj(body.Fault);
+    return { cStat: '', xMotivo: txt(obj(fault.Reason).Text) || 'Resposta inesperada da SEFAZ.', events: [] };
+  }
+  const events = arr(ret.retEvento).map((e) => { const inf = obj(e?.infEvento); return { key: txt(inf.chNFe), cStat: txt(inf.cStat), xMotivo: txt(inf.xMotivo) }; });
+  return { cStat: txt(ret.cStat), xMotivo: txt(ret.xMotivo), events };
+}
+
 export function parseEventResponse(soapXml: string): { cStat: string; xMotivo: string } {
   const root = parseXml(soapXml);
   const body = obj(obj(root.Envelope).Body);

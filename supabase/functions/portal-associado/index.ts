@@ -129,9 +129,9 @@ async function findMember(db: Db, org: string, cpf: string): Promise<Member | nu
 }
 
 // ---------------------------------------------------------------- envio do código
-async function sendCode(db: Db, site: Site, m: Member, code: string): Promise<'whatsapp' | 'email'> {
+async function sendCode(db: Db, site: Site, m: Member, code: string, emailOnly = false): Promise<'whatsapp' | 'email'> {
   const phone = digits(m.holder_phone);
-  if (phone.length >= 10) {
+  if (!emailOnly && phone.length >= 10) {
     try {
       const wa = phone.startsWith('55') && phone.length >= 12 ? phone : `55${phone}`;
       const zctx = await loadOrgZernioContext(db, m.org_id, null);
@@ -177,17 +177,20 @@ async function sendCode(db: Db, site: Site, m: Member, code: string): Promise<'w
   throw new PortalError('Não conseguimos enviar o código agora. Fale com a Central de Atendimento.', 503);
 }
 
+const hasEmail = (m: Member) => !!m.holder_email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m.holder_email);
 const RESEND_MIN = 5;   // novo código só depois de 5 min; antes disso vale o mesmo (pedido do Gabriel, 03/12/2026)
-async function newOtp(db: Db, site: Site, m: Member, purpose: 'login' | 'set_password', ip: string | null) {
+// quando o associado pode pedir outro código: conta no SERVIDOR a partir do envio (sair e entrar de novo na tela não zera a espera)
+const resendAt = (createdAt: string) => new Date(Date.parse(createdAt) + RESEND_MIN * 60_000).toISOString();
+async function newOtp(db: Db, site: Site, m: Member, purpose: 'login' | 'set_password', ip: string | null, emailOnly = false) {
   // pediu de novo antes de 5 min: devolve o mesmo pedido (não manda outro código — evita spam no WhatsApp do associado)
-  const { data: recent } = await db.from('portal_otps').select('id, channel').eq('member_id', m.id).eq('purpose', purpose).is('used_at', null)
+  const { data: recent } = await db.from('portal_otps').select('id, channel, created_at').eq('member_id', m.id).eq('purpose', purpose).is('used_at', null)
     .lt('attempts', 5).gte('created_at', minutesAgo(RESEND_MIN)).order('created_at', { ascending: false }).limit(1);
-  const r = (recent ?? [])[0] as { id: string; channel: string } | undefined;
-  if (r) return { id: r.id, channel: r.channel, reused: true };
+  const r = (recent ?? [])[0] as { id: string; channel: string; created_at: string } | undefined;
+  if (r && !(emailOnly && r.channel !== 'email')) return { id: r.id, channel: r.channel, reused: true, resend_at: resendAt(r.created_at), has_email: hasEmail(m) };
   const n = new DataView(randomBytes(4).buffer).getUint32(0) % 1_000_000;
   const code = String(n).padStart(6, '0');
   const id = crypto.randomUUID();
-  const channel = await sendCode(db, site, m, code);
+  const channel = await sendCode(db, site, m, code, emailOnly);
   await db.from('portal_otps').update({ used_at: new Date().toISOString() }).eq('member_id', m.id).eq('purpose', purpose).is('used_at', null);
   const { error } = await db.from('portal_otps').insert({
     id, org_id: m.org_id, member_id: m.id, purpose, code_hash: await sha256hex(`${id}:${code}`), channel,
@@ -195,7 +198,7 @@ async function newOtp(db: Db, site: Site, m: Member, purpose: 'login' | 'set_pas
   });
   if (error) throw error;
   await event(db, m.org_id, m.id, 'codigo_enviado', true, ip, null, { purpose, channel });
-  return { id, channel, reused: false };
+  return { id, channel, reused: false, resend_at: resendAt(new Date().toISOString()), has_email: hasEmail(m) };
 }
 
 async function checkOtp(db: Db, ticket: string, code: string, purpose: string, ip: string | null) {
@@ -465,7 +468,7 @@ Deno.serve(async (req) => {
       }
       if (await countEvents(db, 'ip', ip, ['codigo_enviado'], 60, false) >= 10) return fail('Muitos códigos pedidos. Espere uma hora.', 429);
       const o = await newOtp(db, site, m, 'login', ip);
-      return jsonResponse({ ok: true, next: 'code', ticket: o.id, channel: o.channel, reused: o.reused });
+      return jsonResponse({ ok: true, next: 'code', ticket: o.id, channel: o.channel, reused: o.reused, resend_at: o.resend_at, email: o.channel !== 'email' && o.has_email });
     }
 
     // ------------------------------------------------------------ aparelho confiável: volta sem senha (até 30 dias)
@@ -491,6 +494,24 @@ Deno.serve(async (req) => {
     }
 
     // ------------------------------------------------------------ confirma o código do login
+    // ------------------------------------------------------------ não chegou no WhatsApp → mandar o código por e-mail (1 vez por pedido)
+    if (action === 'code_email') {
+      const ticket = String(body.ticket ?? '');
+      const fakeOk = { ok: true, ticket, channel: 'email', message: 'Se houver e-mail cadastrado, enviamos o código para ele. Confira também a caixa de spam.' };
+      if (!UUID_RE.test(ticket)) return jsonResponse(fakeOk);
+      const { data: od } = await db.from('portal_otps').select('member_id, purpose, channel, used_at, expires_at').eq('id', ticket).maybeSingle();
+      const ot = od as { member_id: string; purpose: 'login' | 'set_password'; channel: string; used_at: string | null; expires_at: string } | null;
+      if (!ot || ot.used_at || Date.parse(ot.expires_at) < Date.now() || ot.channel === 'email') return jsonResponse(fakeOk);
+      const { data: md } = await db.from('soc_members').select(MEMBER_COLS).eq('id', ot.member_id).maybeSingle();
+      const mm = md as Member | null;
+      if (!mm || mm.org_id !== org || !hasEmail(mm)) return jsonResponse({ ...fakeOk, message: 'Não há e-mail cadastrado. Fale com a Central de Atendimento para atualizar seus dados.' });
+      if (await countEvents(db, 'ip', ip, ['codigo_email'], 60, false) >= 5) return fail('Muitos pedidos. Espere uma hora.', 429);
+      await event(db, org, mm.id, 'codigo_email', true, ip, null);
+      const o = await newOtp(db, site, mm, ot.purpose, ip, true);
+      const at = mm.holder_email!.split('@'); const masked = `${at[0].slice(0, 2)}***@${at[1]}`;
+      return jsonResponse({ ok: true, ticket: o.id, channel: 'email', resend_at: o.resend_at, message: `Enviamos o código para o e-mail ${masked}. Confira também a caixa de spam.` });
+    }
+
     if (action === 'verify') {
       const o = await checkOtp(db, String(body.ticket ?? ''), digits(body.code), 'login', ip);
       const s = await newSession(db, o.org_id, o.member_id, ip, ua, body.trust === true);
@@ -508,12 +529,12 @@ Deno.serve(async (req) => {
       }
       const m = await findMember(db, org, cpf);
       await event(db, org, m?.id ?? null, 'pedido_codigo', true, ip, cpfHash);
-      const fake = { ok: true, ticket: crypto.randomUUID(), message: 'Se o CPF for de um associado, enviamos um código para o WhatsApp cadastrado.' };
+      const fake = { ok: true, ticket: crypto.randomUUID(), message: 'Se o CPF for de um associado, enviamos um código para o WhatsApp cadastrado.', resend_at: new Date(Date.now() + RESEND_MIN * 60_000).toISOString(), email: true };
       if (!m) return jsonResponse(fake);
       const { data: acc } = await db.from('portal_accounts').select('disabled').eq('member_id', m.id).maybeSingle();
       if ((acc as { disabled?: boolean } | null)?.disabled) return jsonResponse(fake);
       const o = await newOtp(db, site, m, 'set_password', ip);
-      return jsonResponse({ ...fake, ticket: o.id });
+      return jsonResponse({ ...fake, ticket: o.id, resend_at: o.resend_at, email: o.channel !== 'email' && o.has_email });
     }
 
     if (action === 'set_password') {

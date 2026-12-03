@@ -7,7 +7,7 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-r
 import qrcode from 'qrcode-generator';
 import {
   ArrowLeftRight, ArrowRight, Bell, CalendarCheck, CalendarDays, CircleCheck, CreditCard, Headset, Menu, Camera, Car, ChevronRight, CircleAlert, Copy, Eye, EyeOff, FileCheck2, FileText, FolderOpen, Home, Loader2, Lock, LogOut,
-  IdCard, Printer, RefreshCw, ShieldCheck, Star, UserPlus, UserRound, Users, X,
+  IdCard, Mail, Printer, RefreshCw, ShieldCheck, Star, UserPlus, UserRound, Users, X,
 } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
 import { brl, maskCpf, type SiteData } from '../siteApi';
@@ -136,26 +136,42 @@ function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: 
   const captcha = useCaptcha(capKey);
   const withCap = async (body: Record<string, unknown>) => { const c = await captcha.get(); captcha.reset(); return { ...body, captcha: c }; };
   // "Reenviar código": liberado 5 min depois do último envio (o servidor devolve o mesmo código antes disso)
+  // O prazo vem do SERVIDOR (resend_at): voltar à tela de vendas e entrar de novo não zera a contagem — o servidor devolve o mesmo código.
   const [sentAt, setSentAt] = useState<number | null>(null);
+  const [canEmail, setCanEmail] = useState(false);
   const [now, setNow] = useState(Date.now());
   useEffect(() => { if (!sentAt) return; const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, [sentAt]);
-  const waitS = sentAt ? Math.max(0, Math.ceil((sentAt + RESEND_MS - now) / 1000)) : 0;
-  const go = (m: typeof mode) => { setMode(m); setErr(null); setInfo(null); setCode(''); setSentAt(null); };
+  const waitS = sentAt ? Math.max(0, Math.ceil((sentAt - now) / 1000)) : 0;
+  const markSent = (resendAt?: string, email?: boolean) => {
+    const t = resendAt ? Date.parse(resendAt) : NaN;
+    setSentAt(Number.isFinite(t) ? t : Date.now() + RESEND_MS); setNow(Date.now());
+    if (email !== undefined) setCanEmail(!!email);
+  };
+  const go = (m: typeof mode) => { setMode(m); setErr(null); setInfo(null); setCode(''); setSentAt(null); setCanEmail(false); };
+  const sendByEmail = async () => {
+    setErr(null); setBusy(true);
+    try {
+      const r = await callPortal<{ ticket: string; resend_at?: string; message?: string }>(slug, { action: 'code_email', ticket });
+      if (!r.ok) return setErr(r.error);
+      setTicket(r.ticket); setCode(''); setInfo(r.message ?? 'Enviamos o código para o seu e-mail cadastrado.'); markSent(r.resend_at, false);
+    } finally { setBusy(false); }
+  };
   const channelMsg = (c?: string) => (c === 'email' ? 'Enviamos um código de 6 números para o seu e-mail cadastrado.' : 'Enviamos um código de 6 números para o seu WhatsApp cadastrado.');
   const resend = async () => {
     setErr(null); setBusy(true);
     try {
       if (mode === 'code') {
-        const r = await callPortal<{ token?: string; ticket?: string; channel?: string; reused?: boolean }>(slug, await withCap({ action: 'login', cpf, password: pass, device: store.get(localStorage, DEVICE_KEY) }));
+        const r = await callPortal<{ token?: string; ticket?: string; channel?: string; reused?: boolean; resend_at?: string; email?: boolean }>(slug, await withCap({ action: 'login', cpf, password: pass, device: store.get(localStorage, DEVICE_KEY) }));
         if (!r.ok) return setErr(r.error);
         if (r.token) return onDone(r.token);
-        setTicket(r.ticket ?? ''); setInfo(r.reused ? 'O último código ainda vale (10 minutos). Confira de novo o WhatsApp.' : `Código novo enviado. ${channelMsg(r.channel)}`);
+        setTicket(r.ticket ?? ''); setInfo(r.reused ? `O último código ainda vale (10 minutos). ${r.channel === 'email' ? 'Confira de novo o e-mail (e a caixa de spam).' : 'Confira de novo o WhatsApp.'}` : `Código novo enviado. ${channelMsg(r.channel)}`);
+        markSent(r.resend_at, r.email);
       } else {
-        const r = await callPortal<{ ticket: string; message: string }>(slug, await withCap({ action: 'request_code', cpf }));
+        const r = await callPortal<{ ticket: string; message: string; resend_at?: string; email?: boolean }>(slug, await withCap({ action: 'request_code', cpf }));
         if (!r.ok) return setErr(r.error);
-        setTicket(r.ticket); setInfo(r.message);
+        setTicket(r.ticket); setInfo(r.message); markSent(r.resend_at, r.email);
       }
-      setCode(''); setSentAt(Date.now());
+      setCode('');
     } finally { setBusy(false); }
   };
 
@@ -163,19 +179,19 @@ function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: 
     e.preventDefault(); setErr(null); setBusy(true);
     try {
       if (mode === 'login') {
-        const r = await callPortal<{ token?: string; next?: string; ticket?: string; channel?: string }>(slug, await withCap({ action: 'login', cpf, password: pass, device: store.get(localStorage, DEVICE_KEY) }));
+        const r = await callPortal<{ token?: string; next?: string; ticket?: string; channel?: string; reused?: boolean; resend_at?: string; email?: boolean }>(slug, await withCap({ action: 'login', cpf, password: pass, device: store.get(localStorage, DEVICE_KEY) }));
         if (!r.ok) return setErr(r.error);
         if (r.token) return onDone(r.token);
-        setTicket(r.ticket ?? ''); setMode('code'); setSentAt(Date.now());
-        setInfo(channelMsg(r.channel));
+        setTicket(r.ticket ?? ''); setMode('code'); markSent(r.resend_at, r.email);
+        setInfo(r.reused ? `Já enviamos um código há pouco e ele ainda vale. ${r.channel === 'email' ? 'Confira o e-mail (e a caixa de spam).' : 'Confira o WhatsApp.'}` : channelMsg(r.channel));
       } else if (mode === 'code') {
         const r = await callPortal<{ token: string; device?: string }>(slug, { action: 'verify', ticket, code, trust });
         if (!r.ok) return setErr(r.error);
         onDone(r.token, r.device);
       } else if (mode === 'first') {
-        const r = await callPortal<{ ticket: string; message: string }>(slug, await withCap({ action: 'request_code', cpf }));
+        const r = await callPortal<{ ticket: string; message: string; resend_at?: string; email?: boolean }>(slug, await withCap({ action: 'request_code', cpf }));
         if (!r.ok) return setErr(r.error);
-        setTicket(r.ticket); setInfo(r.message); setMode('first_code'); setSentAt(Date.now());
+        setTicket(r.ticket); setInfo(r.message); setMode('first_code'); markSent(r.resend_at, r.email);
       } else {
         if (pass !== pass2) return setErr('As duas senhas não são iguais.');
         const r = await callPortal<{ token: string; device?: string }>(slug, { action: 'set_password', ticket, code, password: pass, trust });
@@ -192,7 +208,7 @@ function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: 
       <a href={homeHref} aria-label="Ir para o site do AMAI Park" className="mx-auto block w-fit"><img src={logo} alt="AMAI Park" className={`mx-auto h-24 w-auto drop-shadow-md sm:h-28 [@media(max-height:820px)]:h-14 sm:[@media(max-height:820px)]:h-14 ${step ? `[@media(max-height:820px)]:!h-10` : ''}`} /></a>
       <div className="mb-5 mt-2 text-center [@media(max-height:820px)]:mb-3 [@media(max-height:820px)]:mt-0">
         <h1 className="font-display text-[26px] font-bold leading-tight [@media(max-height:820px)]:text-xl text-[#0a2350]">{title}</h1>
-        <p className="font-display text-lg font-semibold text-[#0a2350]/85 [@media(max-height:820px)]:text-sm">AMAI Park</p>
+        <p className="font-display text-lg font-semibold uppercase tracking-wide text-[#0a2350]/85 [@media(max-height:820px)]:text-sm">AMAI PARK</p>
       </div>
       <form className="flex flex-col gap-3.5 [@media(max-height:820px)]:gap-2.5" onSubmit={submit} noValidate>
         {(mode === 'login' || mode === 'first') && (
@@ -223,6 +239,11 @@ function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: 
             {waitS > 0 ? <>Não chegou? Você pode pedir outro em <b className="tabular-nums">{Math.floor(waitS / 60)}:{String(waitS % 60).padStart(2, '0')}</b>.</>
               : <button type="button" disabled={busy} onClick={() => void resend()} className="font-semibold text-[#1b5fc8] hover:underline disabled:opacity-50">Reenviar código</button>}
           </p>
+        )}
+        {(mode === 'code' || mode === 'first_code') && canEmail && (
+          <button type="button" disabled={busy} onClick={() => void sendByEmail()} className="-mt-1 inline-flex items-center gap-1.5 self-start rounded-lg border border-[#1b5fc8]/30 px-3 py-1.5 text-xs font-semibold text-[#1b5fc8] hover:bg-[#1b5fc8]/5 disabled:opacity-50">
+            <Mail aria-hidden="true" className="h-3.5 w-3.5" /> Não chegou no WhatsApp? Enviar por e-mail
+          </button>
         )}
         {mode === 'first_code' && (
           <>

@@ -7,6 +7,7 @@
 //   set_enabled  { company_id, enabled }               (purchases.setup)
 //   sync         { company_id }                        → busca notas novas por NSU (purchases.invoice)
 //   manifest     { invoice_id }                        → ciência da operação + baixa o XML completo
+//   manifest_all { company_id? }                       → ciência em lote dos resumos (o XML vem na próxima busca)
 //   fetch_by_key { invoice_id }                        → tenta baixar o XML completo pela chave
 //   import_xml   { xml, company_id? }                  → importa um XML enviado pela tela
 //
@@ -26,7 +27,7 @@ import forge from 'node-forge';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { getCredential, setCredential } from '../src/lib/credentials.js';
 import { mailAction, MailError } from '../src/server/mail.js';
-import { parseDistResponse, parseEvent, parseEventResponse, parseFullNfe, parseSummary, type InvoicePayload } from '../src/lib/nfe.js';
+import { parseDistResponse, parseEvent, parseEventBatchResponse, parseEventResponse, parseFullNfe, parseSummary, type InvoicePayload } from '../src/lib/nfe.js';
 
 type ApiRequest = { method?: string; body?: unknown; headers?: Record<string, string | string[] | undefined> };
 type ApiResponse = { status: (code: number) => ApiResponse; json: (body: unknown) => void; end: () => void };
@@ -449,12 +450,18 @@ async function sync(ctx: Ctx, b: Record<string, unknown>) {
     last_nsu: nsu, max_nsu: maxNsu || null, last_sync_at: new Date().toISOString(), last_status: status,
     next_sync_after: wait ? new Date(Date.now() + WAIT_MS).toISOString() : null,
   });
+  // Resumos sem ciência (os desta busca e os que ficaram de antes) recebem a ciência agora; o XML vem na próxima busca.
+  let cien: CienciaResult = { ok: 0, falhas: 0, erros: [] };
+  try { cien = await cienciaLote(ctx, comp.id, started + 45_000, cert, doc); }
+  catch (e) { console.error('sefaz ciencia', comp.id, e instanceof Error ? e.message : e); }
   const n = total.notas + total.completas;
+  const cienMsg = cien.ok ? ` Ciência dada em ${cien.ok} resumo(s): o XML completo chega na próxima busca.` : '';
   return {
+    ciencia: cien.ok, ciencia_falhas: cien.falhas,
     ok: true, notas: total.notas, completas: total.completas, eventos: total.eventos, falhas: total.falhas, erros: total.erros,
     min_issue: total.minIssue, max_issue: total.maxIssue, last_nsu: nsu, max_nsu: maxNsu || null,
     more: !wait, finished, waiting: wait && !finished,
-    message: n ? `${n} nota(s) recebida(s) da SEFAZ${total.eventos ? ` e ${total.eventos} evento(s)` : ''}.` : 'Nenhuma nota nova nesta busca.',
+    message: (n ? `${n} nota(s) recebida(s) da SEFAZ${total.eventos ? ` e ${total.eventos} evento(s)` : ''}.` : 'Nenhuma nota nova nesta busca.') + cienMsg,
   };
 }
 
@@ -497,6 +504,74 @@ async function manifest(ctx: Ctx, b: Record<string, unknown>) {
   await ctx.sys.schema('whatsapp_hub').from('pur_invoices').update({ manifested_at: new Date().toISOString() }).eq('id', inv.id);
   const full = await fetchByKey(ctx, b).catch(() => ({ ok: true, full: false, message: 'Ciência registrada. O XML completo pode levar alguns minutos.' }));
   return { ok: true, full: full.full, message: `Ciência registrada na SEFAZ. ${full.message}` };
+}
+
+// Ciência da operação em lote (03/12/2026). A SEFAZ só manda o RESUMO (resNFe) de quem ainda não se manifestou; depois da
+// ciência o XML completo (procNFe) vem num NSU novo, na próxima busca. Ciência é evento neutro (não confirma nem recusa a
+// operação) — por isso o sistema dá sozinho, sem consulta por chave (consChNFe tem limite e daria 656).
+const CIENCIA_OK = ['135', '136', '573']; // registrado · registrado sem vínculo · já existia (duplicidade)
+type CienciaResult = { ok: number; falhas: number; erros: string[] };
+async function cienciaLote(ctx: Ctx, companyId: string, deadline: number, cert?: Cert, docIn?: string): Promise<CienciaResult> {
+  const out: CienciaResult = { ok: 0, falhas: 0, erros: [] };
+  const w = ctx.sys.schema('whatsapp_hub');
+  const { data } = await w.from('pur_invoices').select('id, access_key')
+    .eq('org_id', ctx.orgId).eq('company_id', companyId).eq('status', 'summary').is('manifested_at', null)
+    .not('access_key', 'is', null).order('issue_date', { ascending: false }).limit(100);
+  const list = ((data ?? []) as Array<{ id: string; access_key: string }>).filter((x) => /^\d{44}$/.test(x.access_key));
+  if (!list.length) return out;
+  const c = cert ?? await loadCert(ctx, companyId);
+  const doc = docIn ?? docFor(c, await company(ctx, companyId));
+  const who = doc.length === 14 ? `<CNPJ>${doc}</CNPJ>` : `<CPF>${doc}</CPF>`;
+  for (let i = 0; i < list.length; i += 20) {
+    if (Date.now() > deadline) break; // o resto fica para a próxima busca
+    const part = list.slice(i, i + 20);
+    const dh = nowAcre();
+    const eventos = part.map((inv) => {
+      const inner = `<cOrgao>91</cOrgao><tpAmb>1</tpAmb>${who}<chNFe>${inv.access_key}</chNFe><dhEvento>${dh}</dhEvento>`
+        + '<tpEvento>210210</tpEvento><nSeqEvento>1</nSeqEvento><verEvento>1.00</verEvento>'
+        + '<detEvento versao="1.00"><descEvento>Ciencia da Operacao</descEvento></detEvento>';
+      return `<evento xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00">${signEvent(inner, `ID210210${inv.access_key}01`, c)}</evento>`;
+    }).join('');
+    const body = '<nfeDadosMsg xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4">'
+      + `<envEvento xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00"><idLote>${String(Date.now()).slice(-15)}</idLote>${eventos}</envEvento></nfeDadosMsg>`;
+    let r: ReturnType<typeof parseEventBatchResponse>;
+    try { r = parseEventBatchResponse(await soap(EVENT_URL, EVENT_ACTION, body, c)); }
+    catch (e) { out.falhas += part.length; if (out.erros.length < 5) out.erros.push(e instanceof Error ? e.message : String(e)); break; }
+    if (!r.events.length) { out.falhas += part.length; if (out.erros.length < 5) out.erros.push(`SEFAZ: ${r.cStat} — ${r.xMotivo}`); break; }
+    const okIds: string[] = [];
+    for (const inv of part) {
+      const ev = r.events.find((e) => e.key === inv.access_key);
+      if (ev && CIENCIA_OK.includes(ev.cStat)) { okIds.push(inv.id); continue; }
+      out.falhas++;
+      if (out.erros.length < 5) out.erros.push(`${inv.access_key.slice(25, 34)}: ${ev ? `${ev.cStat} — ${ev.xMotivo}` : 'sem resposta'}`);
+    }
+    if (okIds.length) await w.from('pur_invoices').update({ manifested_at: new Date().toISOString() }).in('id', okIds);
+    out.ok += okIds.length;
+  }
+  return out;
+}
+
+async function manifestAll(ctx: Ctx, b: Record<string, unknown>) {
+  await requirePerm(ctx, 'purchases.invoice', 'dar ciência em notas');
+  const started = Date.now();
+  let comps: string[];
+  if (b.company_id) comps = [(await company(ctx, b.company_id)).id];
+  else {
+    const { data } = await ctx.sys.schema('whatsapp_hub').from('pur_invoices').select('company_id')
+      .eq('org_id', ctx.orgId).eq('status', 'summary').is('manifested_at', null).limit(1000);
+    comps = [...new Set(((data ?? []) as Array<{ company_id: string }>).map((x) => x.company_id))];
+  }
+  const tot: CienciaResult = { ok: 0, falhas: 0, erros: [] };
+  for (const id of comps) {
+    try {
+      const r = await cienciaLote(ctx, id, started + 40_000);
+      tot.ok += r.ok; tot.falhas += r.falhas; tot.erros.push(...r.erros.slice(0, 5 - tot.erros.length));
+    } catch (e) { tot.falhas++; if (tot.erros.length < 5) tot.erros.push(e instanceof Error ? e.message : String(e)); }
+  }
+  const msg = tot.ok
+    ? `Ciência registrada em ${tot.ok} nota(s). O XML completo chega na próxima busca na SEFAZ (a SEFAZ pode pedir 1 hora de espera).`
+    : 'Nenhuma nota recebeu ciência.';
+  return { ...tot, ok: true, ciencia: tot.ok, message: tot.falhas ? `${msg} ${tot.falhas} não foram: ${tot.erros.join(' · ')}` : msg };
 }
 
 async function importXml(ctx: Ctx, b: Record<string, unknown>) {
@@ -575,6 +650,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       : action === 'set_enabled' ? await setEnabled(ctx, b)
       : action === 'sync' ? await sync(ctx, b)
       : action === 'manifest' ? await manifest(ctx, b)
+      : action === 'manifest_all' ? await manifestAll(ctx, b)
       : action === 'fetch_by_key' ? await fetchByKey(ctx, b)
       : action === 'import_xml' ? await importXml(ctx, b)
       : null;
