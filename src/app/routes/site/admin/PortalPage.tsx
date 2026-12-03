@@ -422,8 +422,8 @@ function Config({ canManage }: { canManage: boolean }) {
             onBlur={(e) => { const v = Math.min(365, Math.max(0, Math.round(Number(e.target.value) || 0))); if (v !== s.parking_days_ahead) void patch({ parking_days_ahead: v }, 'Salvo.'); }} /></F>
         </div>
         <p className="mt-3 text-sm font-medium">Desconto por passaporte (%)</p>
-        <div className="mt-1 grid gap-2 sm:grid-cols-4">
-          {([['prime', 'AMAI PRIME'], ['amai10', 'AMAI 10'], ['infinity', 'AMAI Infinity'], ['vitalicio', 'Vitalício']] as const).map(([k, l]) => (
+        <div className="mt-1 grid gap-2 sm:grid-cols-3">
+          {([['prime', 'AMAI PRIME'], ['amai10', 'AMAI 10'], ['infinity', 'AMAI Infinity']] as const).map(([k, l]) => (
             <F key={k} label={l}><input type="number" className={fieldCls} disabled={ro} min={0} max={100} defaultValue={(s.parking_discounts ?? {})[k] ?? 0}
               onBlur={(e) => { const v = Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0))); if (v !== ((s.parking_discounts ?? {})[k] ?? 0)) void patch({ parking_discounts: { ...(s.parking_discounts ?? {}), [k]: v } }, 'Salvo.'); }} /></F>
           ))}
