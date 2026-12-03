@@ -559,6 +559,12 @@ function Integrantes({ api, me }: { api: Api; me: Me | null }) {
   const load = useCallback(() => { void api<{ people: PersonPhoto[]; plan_people: number | null }>({ action: 'people' }).then((r) => { if (r.ok) { setList(r.people); setPlanPeople(Math.max(1, r.plan_people ?? 1)); } }); }, [api]);
   useEffect(load, [load]);
   const pick = (id: string, name: string) => { setErr(null); setCam({ id, name }); };
+  const clearPhoto = async (id: string) => {
+    setBusy(id); setErr(null);
+    const r = await api({ action: 'clear_photo', person: id });
+    setBusy(null);
+    if (!r.ok) setErr(r.error); else load();
+  };
   const onShot = async (image: string) => {
     const id = cam?.id ?? ''; setCam(null); setBusy(id);
     try {
@@ -589,9 +595,18 @@ function Integrantes({ api, me }: { api: Api; me: Me | null }) {
                   <p className="truncate font-semibold text-[#0a2350]">{p.name}</p>
                   {p.photo && PH[p.photo.status] && <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-bold ${PH[p.photo.status][1]}`}>{PH[p.photo.status][0]}</span>}
                   {p.photo?.status === 'recusada' && p.photo.reject_reason && <p className="mt-1 text-xs text-[#b53a1d]">{p.photo.reject_reason}</p>}
-                  <button type="button" disabled={!!busy} onClick={() => pick(p.id, p.name)} className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#1b5fc8]/40 px-3 py-1 text-xs font-bold text-[#1b5fc8] hover:bg-[#1b5fc8]/5 disabled:opacity-50">
-                    {busy === p.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}{p.photo ? 'Trocar foto' : 'Foto'}
-                  </button>
+                  {(!p.photo || p.photo.status === 'recusada' || me?.staff) ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <button type="button" disabled={!!busy} onClick={() => pick(p.id, p.name)} className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#1b5fc8]/40 px-3 py-1 text-xs font-bold text-[#1b5fc8] hover:bg-[#1b5fc8]/5 disabled:opacity-50">
+                        {busy === p.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}{p.photo && p.photo.status !== 'recusada' ? 'Trocar foto' : p.photo ? 'Mandar outra foto' : 'Foto'}
+                      </button>
+                      {me?.staff && p.photo && p.photo.status !== 'recusada' && (
+                        <button type="button" disabled={!!busy} onClick={() => void clearPhoto(p.id)} className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#ef5b35]/50 px-3 py-1 text-xs font-bold text-[#b53a1d] hover:bg-[#ef5b35]/5 disabled:opacity-50">
+                          <X className="h-3.5 w-3.5" />Limpar foto (liberar para o associado)
+                        </button>
+                      )}
+                    </div>
+                  ) : <p className="mt-2 text-[11px] text-[#12243d]/55">Para trocar a foto, fale com o parque.</p>}
                 </div>
               </li>
             ))}
@@ -737,7 +752,8 @@ function Documentos({ api, base }: { api: Api; base: string }) {
     // texto (contrato sem PDF, regimento, privacidade): abre aqui mesmo, em quadro isolado
     // contrato: SÓ visualizar (Gabriel, 03/12/2026) — sem botão de imprimir e com a impressão bloqueada no quadro e na página
     if (r.contract) { setView({ title: 'Contrato', html: noPrint(renderDocHtml(r.contract.template, r.contract.vars, r.contract.deps, r.contract.footer)), print: false }); return; }
-    if (r.doc) { setView({ title: r.doc.title, html: renderPolicyHtml(r.doc), print: true }); return; }
+    // nenhum documento se imprime/baixa pelo portal (Gabriel, 03/12/2026) — só visualizar
+    if (r.doc) { setView({ title: r.doc.title, html: noPrint(renderPolicyHtml(r.doc)), print: false }); return; }
     if (!r.url || !/^https:\/\//.test(r.url)) { setErr('Documento indisponível.'); return; }
     const w = window.open(r.url, '_blank', 'noopener');
     if (!w) window.location.assign(r.url);

@@ -2,8 +2,8 @@
 // Textos e fotos vêm do conteúdo PUBLICADO (Parque → Site e vendas → Páginas e conteúdo).
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ChevronDown, FileText, Leaf, MapPin, Printer, Ruler, ShieldCheck, Users } from 'lucide-react';
-import { policyBlocks, printHtml, renderPolicyHtml } from '../../socios/docTemplates';
+import { ArrowRight, ChevronDown, FileText, Leaf, MapPin, Ruler, ShieldCheck, Users } from 'lucide-react';
+import { policyBlocks } from '../../socios/docTemplates';
 import { PARK_PHOTOS, photo } from '../siteApi';
 import { fill, safeMedia, type SiteContent, type Tokens } from '../siteContent';
 import { Field, inputCls, PageHero, ScriptTitle, WhatsIcon, wa } from './SiteChrome';
@@ -223,7 +223,7 @@ export function DocPage({ base, doc, label }: { base: string; doc: DocContent; l
                   <h2 className="font-display text-xl font-bold uppercase text-[#13306b]">{doc.title}</h2>
                   {(doc.subtitle ?? '').split('\n').filter(Boolean).map((x, i) => <p key={i} className={i === 0 ? 'text-sm font-bold text-[#13306b]' : 'mt-0.5 text-xs italic text-[#5b6478]'}>{x}</p>)}
                 </div>
-                <button type="button" onClick={() => printHtml(renderPolicyHtml(doc))} className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#d3e2f0] px-3.5 py-1.5 text-xs font-bold text-[#1b5fc8] hover:bg-[#1b5fc8]/5"><Printer className="h-3.5 w-3.5" />Imprimir / PDF</button>
+                <style>{'@media print{body{display:none!important}}'}</style>{/* sem imprimir/baixar (Gabriel, 03/12/2026) */}
               </div>
               {policyBlocks(doc.body).map((b, i) => {
                 if (b.kind === 'titulo') return <h3 key={i} className="mb-2.5 mt-7 border-b-2 border-[#c9971c] pb-1 text-sm font-bold uppercase tracking-wide text-[#13306b]">{b.text}</h3>;

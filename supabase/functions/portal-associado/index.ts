@@ -573,6 +573,13 @@ Deno.serve(async (req) => {
       const person = String(body.person ?? '');
       const list = await people(db, m);
       if (!list.some((p) => p.id === person)) return fail('Integrante não encontrado.', 404);
+      // foto já valendo: o associado não troca sozinho (Gabriel, 03/12/2026) — a equipe limpa e libera, ou troca no modo equipe
+      if (!m.staff) {
+        let qa = db.from('soc_face_photos').select('id', { count: 'exact', head: true }).eq('member_id', m.id).eq('status', 'aprovada');
+        qa = person === 'titular' ? qa.is('dependent_id', null) : qa.eq('dependent_id', person);
+        const { count: has } = await qa;
+        if ((has ?? 0) > 0) return fail('A foto deste integrante já está cadastrada. Para trocar, fale com o parque.');
+      }
       const raw = String(body.image ?? '').replace(/^data:image\/[a-z]+;base64,/, '');
       let bytes: Uint8Array;
       try { bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)); } catch { return fail('Imagem inválida.'); }
@@ -603,6 +610,20 @@ Deno.serve(async (req) => {
 
     // Plano comprado para N pessoas: o próprio associado inclui quem falta (nome, parentesco, nascimento; CPF opcional).
     // Trocar/retirar continua só pelo atendimento. O banco ainda confere o limite de pagantes do plano (_soc_dep_rules).
+    // modo equipe: limpar a foto de um integrante (libera o associado para mandar outra)
+    if (action === 'clear_photo') {
+      if (!m.staff) return fail('Só a equipe do parque limpa a foto.', 403);
+      const person = String(body.person ?? '');
+      const list = await people(db, m);
+      if (!list.some((p) => p.id === person)) return fail('Integrante não encontrado.', 404);
+      let q = db.from('soc_face_photos').update({ status: 'substituida' }).eq('member_id', m.id).in('status', ['enviada', 'aprovada']);
+      q = person === 'titular' ? q.is('dependent_id', null) : q.eq('dependent_id', person);
+      await q;
+      await db.from('soc_events').insert({ org_id: org, member_id: m.id, kind: 'observacao', actor: m.staff,
+        meta: { texto: `Foto do rosto (${person === 'titular' ? 'titular' : 'dependente'}) limpa pela equipe no portal — o associado pode mandar outra.` } }).then(() => null, () => null);
+      return jsonResponse({ ok: true });
+    }
+
     // passaportes do mesmo CPF (para trocar sem sair do portal)
     if (action === 'passports') {
       const list = await memberList(db, org, digits(m.holder_cpf));

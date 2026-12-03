@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import {
   AlignLeft, Archive, ArrowRightLeft, Calendar, CheckCircle2, CheckSquare, ChevronDown, Circle, Copy, Eye, EyeOff,
@@ -291,7 +291,6 @@ export function CardModal({
   const dueSt = !due ? null : card.done ? 'done' : due.getTime() < Date.now() ? 'late' : due.getTime() - Date.now() < 86400000 ? 'soon' : 'ok';
   const chip = 'inline-flex items-center gap-1.5 rounded-md bg-[var(--color-surface-hover)] px-2.5 py-1.5 text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-border-soft)]';
   const actBtn = 'inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border-card)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]';
-  const isImg = (url: string) => /\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(url);
 
   return (
     <Dialog open onClose={onClose} widthClass="max-w-6xl" opaque>
@@ -468,11 +467,9 @@ export function CardModal({
                 {card.attachments.length > 0 && <div className="text-xs font-semibold text-[var(--color-text-secondary)]">Arquivos e links</div>}
                 {card.attachments.map((att) => (
                   <div key={att.id} className="group flex items-center gap-3">
-                    <a href={att.url} target="_blank" rel="noreferrer" className="flex h-12 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[var(--color-surface-hover)]">
-                      {att.kind === 'file' && isImg(att.url) ? <img src={att.url} alt="" className="h-full w-full object-cover" /> : att.kind === 'file' ? <Paperclip className="h-5 w-5 text-[var(--color-text-secondary)]" /> : <LinkIcon className="h-5 w-5 text-[var(--color-text-secondary)]" />}
-                    </a>
+                    <AttachmentLink att={att} className="flex h-12 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[var(--color-surface-hover)]" thumb />
                     <div className="min-w-0 flex-1">
-                      <a href={att.url} target="_blank" rel="noreferrer" className="block truncate text-sm font-semibold text-[var(--color-text-primary)] hover:underline">{att.name}</a>
+                      <AttachmentLink att={att} className="block truncate text-sm font-semibold text-[var(--color-text-primary)] hover:underline" />
                       <div className="text-xs text-[var(--color-text-muted)]">Adicionado {new Date(att.created_at).toLocaleString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
                     </div>
                     <button type="button" onClick={() => void removeAttachment(att)} aria-label="Remover anexo" className="opacity-0 group-hover:opacity-100"><X className="h-4 w-4 text-[var(--color-text-secondary)] hover:text-[var(--color-error)]" /></button>
@@ -575,4 +572,27 @@ function ChecklistItemInput({ onAdd }: { onAdd: (text: string) => void }) {
       className="w-full rounded-md border border-[var(--color-border-card)] bg-[var(--color-fill-subtle)] px-2 py-1.5 text-xs text-[var(--color-text-primary)]"
     />
   );
+}
+
+// Anexo de arquivo do cartão: bucket PRIVADO (03/12/2026) — abre com link temporário de 1 h, assinado com a sessão de quem vê.
+const CARD_MARK = '/card-attachments/';
+const isImg = (url: string) => /\.(png|jpe?g|gif|webp)(\?|$)/i.test(url);
+function useAttachmentUrl(att: Attachment): string | null {
+  const isFile = att.kind === 'file' && att.url.includes(CARD_MARK);
+  const [url, setUrl] = useState<string | null>(isFile ? null : att.url);
+  useEffect(() => {
+    if (!isFile) { setUrl(att.url); return; }
+    let alive = true;
+    const path = decodeURIComponent(att.url.slice(att.url.indexOf(CARD_MARK) + CARD_MARK.length).split('?')[0]);
+    void getSupabase().storage.from('card-attachments').createSignedUrl(path, 3600).then(({ data }) => { if (alive) setUrl(data?.signedUrl ?? null); });
+    return () => { alive = false; };
+  }, [att.url, isFile]);
+  return url;
+}
+function AttachmentLink({ att, className, thumb }: { att: Attachment; className: string; thumb?: boolean }) {
+  const url = useAttachmentUrl(att);
+  const inner = thumb
+    ? (att.kind === 'file' && isImg(att.url) && url ? <img src={url} alt="" className="h-full w-full object-cover" /> : att.kind === 'file' ? <Paperclip className="h-5 w-5 text-[var(--color-text-secondary)]" /> : <LinkIcon className="h-5 w-5 text-[var(--color-text-secondary)]" />)
+    : att.name;
+  return url ? <a href={url} target="_blank" rel="noreferrer" className={className}>{inner}</a> : <span className={className}>{inner}</span>;
 }
