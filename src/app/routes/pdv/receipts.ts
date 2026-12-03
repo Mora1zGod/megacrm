@@ -4,10 +4,13 @@
 // da Elgin, cada um sai destacado. Toda impressão é registrada (pdv_print_mark); a partir da segunda sai "2ª VIA".
 import qrcode from 'qrcode-generator';
 import { getSupabase } from '@/lib/supabase';
-import { brl, db, fmtD, METHOD_LABEL, rpc, type PayMethod, type Settings } from './pdvApi';
+import { toast } from 'sonner';
+import { brl, db, fmtD, METHOD_LABEL, rpc, tefToken, type PayMethod, type Settings } from './pdvApi';
+import { htmlToEscPos, printAgent } from './escpos';
 
 const PAPER_KEY = 'megacrm_pdv_paper';
 const AUTO_KEY = 'megacrm_pdv_autoprint';
+const MODE_KEY = 'megacrm_pdv_printmode';
 const ls = {
   get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ok */ } },
@@ -17,6 +20,10 @@ export const printPrefs = {
   setPaper: (v: 80 | 58) => ls.set(PAPER_KEY, String(v)),
   auto: () => ls.get(AUTO_KEY) !== '0',
   setAuto: (v: boolean) => ls.set(AUTO_KEY, v ? '1' : '0'),
+  // 'agente' = direto na térmica pelo agente do caixa (ESC/POS); 'navegador' = janela/kiosk-printing do Chrome. É DESTE computador,
+  // não do usuário: quem entrar no CRM neste caixa imprime na impressora dele.
+  mode: (): 'agente' | 'navegador' => (ls.get(MODE_KEY) === 'agente' ? 'agente' : 'navegador'),
+  setMode: (v: 'agente' | 'navegador') => ls.set(MODE_KEY, v),
 };
 
 // textos padrão (o banco já nasce com eles; aqui só para org sem configuração) — revisar com o jurídico
@@ -40,7 +47,7 @@ const phoneFmt = (p: string) => (p.length >= 10 ? p.replace(/^(\d{2})(\d{4,5})(\
 const dt = (iso: string) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Rio_Branco', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const weekday = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('pt-BR', { weekday: 'long', timeZone: 'UTC' });
 const auth = (id: string) => id.replace(/-/g, '').slice(0, 16).toUpperCase().replace(/(.{4})/g, '$1 ').trim();
-const qr = (code: string) => { const q = qrcode(0, 'M'); q.addData(code); q.make(); return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); };
+const qr = (code: string) => { const q = qrcode(0, 'M'); q.addData(code); q.make(); return `<span data-qr="${esc(code)}">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</span>`; };
 const maskCard = (c: string) => `${'•'.repeat(Math.max(c.length - 4, 0))}${c.slice(-4)}`;
 
 function css(paper: 80 | 58) {
@@ -58,7 +65,7 @@ body{width:${paper}mm;font:600 ${paper === 80 ? 16 : 13}px/1.3 Arial,Helvetica,s
 .box{border:2px solid #000;padding:1.6mm;text-align:center;margin:2mm 0}
 .row{display:flex;justify-content:space-between;gap:2mm}.row>span:first-child{flex:1;min-width:0}
 table{width:100%;border-collapse:collapse}td{vertical-align:top;padding:.4mm 0}
-.qr{width:${paper === 80 ? 46 : 36}mm;height:${paper === 80 ? 46 : 36}mm;margin:2mm auto}.qr svg{width:100%;height:100%}
+.qr{width:${paper === 80 ? 46 : 36}mm;height:${paper === 80 ? 46 : 36}mm;margin:2mm auto}.qr svg,.qr [data-qr]{display:block;width:100%;height:100%}
 .mono{font-family:'Courier New',monospace;font-weight:700;white-space:pre-wrap;font-size:${paper === 80 ? 13 : 10.5}px;line-height:1.2}
 .sig{margin-top:9mm;border-top:2px solid #000;text-align:center;font-size:.8em;padding-top:.8mm}
 .logo{display:block;margin:0 auto 1.5mm;max-width:36mm;max-height:17mm;filter:grayscale(1) contrast(1.4)}`;
@@ -75,6 +82,10 @@ const via = (n: number, who: string) => (n > 0 ? `<div class="inv" style="margin
 const terms = (t: string | null | undefined, d: string) => `<div class="xs" style="margin-top:2mm;text-align:justify">${esc(t || d)}</div>`;
 
 async function printHtml(pages: string[], paper: 80 | 58) {
+  if (printPrefs.mode() === 'agente') {
+    try { await printAgent.print(tefToken.get(), await htmlToEscPos(pages, paper)); return; }
+    catch (e) { toast.error('Impressora do caixa', { description: `${e instanceof Error ? e.message : String(e)} Abrindo a impressão pelo navegador.` }); }
+  }
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>.</title><style>${css(paper)}</style></head><body>${pages.map((p) => `<div class="pg">${p}</div>`).join('')}</body></html>`;
   const f = document.createElement('iframe');
   f.setAttribute('aria-hidden', 'true');
@@ -278,7 +289,7 @@ export async function printTest(paper: 80 | 58 = printPrefs.paper()) {
   const now = esc(dt(new Date().toISOString()));
   const pg = (n: number) => `<div class="c b">TESTE DE IMPRESSÃO</div><div class="c xs">Página ${n} de 2 · ${now}</div><hr>`
     + `<div class="xs">Bobina configurada: ${paper} mm</div><div class="xs">${'1234567890'.repeat(paper === 80 ? 5 : 4).slice(0, paper === 80 ? 48 : 32)}</div>`
-    + `<div class="c" style="margin:2mm 0">${qr('AMAI-TESTE-' + n)}</div>`
+    + `<div class="qr">${qr('AMAI-TESTE-' + n)}</div>`
     + `<div class="c xs">${n === 1 ? 'O papel deve ser CORTADO aqui, antes da página 2.' : 'Se a página 1 saiu separada desta, o corte está certo.'}</div>`;
   await printHtml([pg(1), pg(2)], paper);
 }

@@ -1,6 +1,8 @@
 @echo off
-REM Agente TEF do PDV AMAI Park (Getcard/Scope). Coloque um atalho deste arquivo em shell:startup para abrir com o Windows.
+REM Agente do caixa AMAI Park: impressora termica (direto) + TEF Getcard/Scope.
+REM Para abrir junto com o Windows, rode iniciar-com-windows.bat uma vez.
 cd /d "%~dp0"
-title Agente TEF - PDV AMAI Park
+title Agente do caixa - PDV AMAI Park
+where node >nul 2>nul || ( echo Instale o Node.js LTS em https://nodejs.org e abra de novo. & pause & exit /b 1 )
 node agent.js
 pause

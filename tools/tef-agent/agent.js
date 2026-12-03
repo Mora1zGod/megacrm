@@ -12,6 +12,10 @@
 //   * O estado das transações fica em disco (state.json) — queda de energia não perde o que falta confirmar (5.4/5.8).
 //   * O agente nunca decide sozinho o status final: quem manda CNF/NCN é o CRM (depois de gravar ou não a venda).
 //   * Linhas "AAA-BBB = conteúdo", CRLF, só ASCII 20h–7Eh; campos desconhecidos são ignorados.
+// IMPRESSORA (03/12/2026): o mesmo agente imprime DIRETO na térmica do caixa (ESC/POS em RAW pelo spooler do Windows, sem
+// passar pelo driver gráfico — sai preto e rápido). A impressora escolhida fica em config.json ("printer") DESTE computador:
+// qualquer usuário que entrar no CRM aqui imprime nela. Rotas: GET /v1/info · GET /v1/printers · POST /v1/printer {name} ·
+// POST /v1/print {data_b64}. O TEF continua igual (as rotas do TEF só usam a pasta C:\TEF_DIAL quando chamadas).
 // Sem dependências: só Node 18+.  Uso:  node agent.js   (config em config.json ao lado)
 // =============================================================================
 'use strict';
@@ -24,7 +28,9 @@ const DIR = __dirname;
 const CFG_FILE = path.join(DIR, 'config.json');
 const STATE_FILE = path.join(DIR, 'state.json');
 const LOG_FILE = path.join(DIR, 'agent.log');
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
+const { execFile } = require('child_process');
+const os = require('os');
 
 // ------------------------------------------------------------------ configuração
 const DEFAULTS = {
@@ -38,6 +44,7 @@ const DEFAULTS = {
   certificationCode: '',                     // 738-000 (dado pela Getcard na certificação)
   capabilities: '',                          // 706-000 (valor combinado com a Getcard na homologação — vazio = não envia)
   interfaceVersion: '100',                   // 733-000 (v1.00)
+  printer: '',                               // impressora térmica deste caixa (nome do Windows) — escolhida no CRM
 };
 function loadCfg() {
   let c = {};
@@ -207,6 +214,85 @@ async function status() {
   catch (e) { return { ok: false, version: VERSION, message: e.message }; }
 }
 
+// ------------------------------------------------------------------ impressora (RAW no spooler do Windows)
+const IS_WIN = process.platform === 'win32';
+const PS1 = path.join(DIR, 'imprimir.ps1');
+// Envia bytes crus (ESC/POS) para a impressora pelo winspool (tipo de dado RAW) — a impressora recebe exatamente o que o CRM mandou.
+const PS1_TEXT = `param([string]$Printer, [string]$File)
+$ErrorActionPreference = 'Stop'
+if (-not ([System.Management.Automation.PSTypeName]'AmaiRawPrinter').Type) {
+Add-Type -Language CSharp -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public class AmaiRawPrinter {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public class DOCINFO { [MarshalAs(UnmanagedType.LPWStr)] public string pDocName; [MarshalAs(UnmanagedType.LPWStr)] public string pOutputFile; [MarshalAs(UnmanagedType.LPWStr)] public string pDataType; }
+  [DllImport("winspool.drv", EntryPoint = "OpenPrinterW", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool OpenPrinter(string name, out IntPtr h, IntPtr pd);
+  [DllImport("winspool.drv", SetLastError = true)] static extern bool ClosePrinter(IntPtr h);
+  [DllImport("winspool.drv", EntryPoint = "StartDocPrinterW", SetLastError = true, CharSet = CharSet.Unicode)] static extern int StartDocPrinter(IntPtr h, int level, [In, MarshalAs(UnmanagedType.LPStruct)] DOCINFO di);
+  [DllImport("winspool.drv", SetLastError = true)] static extern bool EndDocPrinter(IntPtr h);
+  [DllImport("winspool.drv", SetLastError = true)] static extern bool StartPagePrinter(IntPtr h);
+  [DllImport("winspool.drv", SetLastError = true)] static extern bool EndPagePrinter(IntPtr h);
+  [DllImport("winspool.drv", SetLastError = true)] static extern bool WritePrinter(IntPtr h, byte[] buf, int n, out int written);
+  public static int Send(string printer, byte[] bytes) {
+    IntPtr h; if (!OpenPrinter(printer, out h, IntPtr.Zero)) return Marshal.GetLastWin32Error();
+    try {
+      DOCINFO di = new DOCINFO(); di.pDocName = "PDV AMAI Park"; di.pDataType = "RAW";
+      if (StartDocPrinter(h, 1, di) == 0) return Marshal.GetLastWin32Error();
+      try { StartPagePrinter(h); int w; bool ok = WritePrinter(h, bytes, bytes.Length, out w); EndPagePrinter(h); if (!ok) return Marshal.GetLastWin32Error(); if (w != bytes.Length) return -1; }
+      finally { EndDocPrinter(h); }
+      return 0;
+    } finally { ClosePrinter(h); }
+  }
+}
+"@
+}
+$r = [AmaiRawPrinter]::Send($Printer, [System.IO.File]::ReadAllBytes($File))
+if ($r -ne 0) { Write-Output "ERRO $r"; exit 2 }
+Write-Output "OK"
+`;
+function ps(args, timeoutMs = 30_000) {
+  return new Promise((resolve, reject) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...args], { windowsHide: true, timeout: timeoutMs, maxBuffer: 1024 * 1024 },
+      (err, stdout, stderr) => (err ? reject(new Error((String(stderr || stdout || err.message)).trim().split('\n').pop())) : resolve(String(stdout))));
+  });
+}
+async function listPrinters() {
+  if (!IS_WIN) return { printers: [], def: null };
+  const out = await ps(['-Command', "Add-Type -AssemblyName System.Drawing; $d = (New-Object System.Drawing.Printing.PrinterSettings).PrinterName; @{ list = @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters); def = $d } | ConvertTo-Json -Compress"]);
+  const j = JSON.parse(out.trim() || '{}');
+  const list = Array.isArray(j.list) ? j.list : j.list ? [j.list] : [];
+  return { printers: list.map(String), def: j.def ? String(j.def) : null };
+}
+async function info() { return { ok: true, version: VERSION, printer: cfg.printer || null, windows: IS_WIN }; }
+async function printers() { const { printers: list, def } = await listPrinters(); return { ok: true, printers: list, selected: cfg.printer || null, default: def }; }
+async function selectPrinter(b) {
+  const name = String(b.name || '').trim();
+  const { printers: list } = await listPrinters();
+  if (!list.includes(name)) { const e = new Error('Essa impressora não está instalada neste computador.'); e.status = 400; throw e; }
+  cfg.printer = name; fs.writeFileSync(CFG_FILE, JSON.stringify(cfg, null, 2));
+  log('impressora escolhida', name);
+  return { ok: true, printer: name };
+}
+let printing = Promise.resolve();
+async function print(b) {
+  if (!IS_WIN) { const e = new Error('A impressão direta só funciona no Windows.'); e.status = 400; throw e; }
+  if (!cfg.printer) { const e = new Error('Escolha a impressora deste caixa no CRM (PDV → Configurações → Impressora).'); e.status = 400; throw e; }
+  const data = Buffer.from(String(b.data_b64 || ''), 'base64');
+  if (!data.length || data.length > 2 * 1024 * 1024) { const e = new Error('Comprovante vazio ou grande demais.'); e.status = 400; throw e; }
+  if (!fs.existsSync(PS1) || fs.readFileSync(PS1, 'utf8') !== PS1_TEXT) fs.writeFileSync(PS1, PS1_TEXT);
+  // um de cada vez (duas vendas seguidas não embaralham o papel)
+  const job = printing.then(async () => {
+    const tmp = path.join(os.tmpdir(), `amai-pdv-${process.pid}-${Date.now()}.bin`);
+    fs.writeFileSync(tmp, data);
+    try { const out = await ps(['-File', PS1, '-Printer', cfg.printer, '-File', tmp]); if (!/OK/.test(out)) throw new Error(`A impressora recusou (${out.trim()}).`); }
+    finally { try { fs.unlinkSync(tmp); } catch { /* ok */ } }
+  });
+  printing = job.catch(() => undefined);
+  await job;
+  log('impresso', { bytes: data.length, printer: cfg.printer });
+  return { ok: true };
+}
+
 // ------------------------------------------------------------------ servidor HTTP (só 127.0.0.1)
 function cors(req, res) {
   const origin = req.headers.origin || '';
@@ -228,15 +314,20 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   const origin = req.headers.origin || '';
   if (origin && !cfg.allowedOrigins.includes(origin)) return send(res, 403, { message: 'Origem não permitida.' });
-  if (!tokenOk(req)) return send(res, 401, { message: 'Token de pareamento inválido (PDV → Configurações → TEF).' });
+  if (!tokenOk(req)) return send(res, 401, { message: 'Token de pareamento inválido (cole o token da janela do agente em PDV → Configurações).' });
   let body = {};
   if (req.method === 'POST') {
     const chunks = []; let size = 0;
-    for await (const c of req) { size += c.length; if (size > 64 * 1024) return send(res, 413, { message: 'Pedido grande demais.' }); chunks.push(c); }
+    const max = req.url === '/v1/print' ? 3 * 1024 * 1024 : 64 * 1024;
+    for await (const c of req) { size += c.length; if (size > max) return send(res, 413, { message: 'Pedido grande demais.' }); chunks.push(c); }
     try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { return send(res, 400, { message: 'JSON inválido.' }); }
   }
   try {
     if (req.method === 'GET' && req.url === '/v1/status') return send(res, 200, await status());
+    if (req.method === 'GET' && req.url === '/v1/info') return send(res, 200, await info());
+    if (req.method === 'GET' && req.url === '/v1/printers') return send(res, 200, await printers());
+    if (req.method === 'POST' && req.url === '/v1/printer') return send(res, 200, await selectPrinter(body));
+    if (req.method === 'POST' && req.url === '/v1/print') return send(res, 200, await print(body));
     if (req.method === 'POST' && req.url === '/v1/payment') return send(res, 200, await payment(body));
     if (req.method === 'POST' && req.url === '/v1/confirm') return send(res, 200, await confirm(body));
     if (req.method === 'POST' && req.url === '/v1/cancel') return send(res, 200, await cancel(body));
@@ -249,7 +340,7 @@ const server = http.createServer(async (req, res) => {
 // O CRM espera o pinpad sem limite (manual 5.2): sem timeout no servidor
 server.requestTimeout = 0; server.headersTimeout = 60_000;
 server.listen(cfg.port, '127.0.0.1', () => {
-  log(`Agente TEF ${VERSION} em http://127.0.0.1:${cfg.port} · pasta ${cfg.tefDir}`);
-  log(`Token de pareamento (cole no CRM → PDV → Configurações → TEF): ${cfg.token}`);
+  log(`Agente do caixa ${VERSION} em http://127.0.0.1:${cfg.port} · TEF: ${cfg.tefDir} · impressora: ${cfg.printer || '(escolher no CRM)'}`);
+  log(`Token de pareamento (cole no CRM → PDV → Configurações): ${cfg.token}`);
   if (state.pending) log('ATENÇÃO: há transação aprovada sem confirmação', { nsu: state.pending.nsu, ref: state.pending.reference }, '— abra o PDV para confirmar ou desfazer.');
 });

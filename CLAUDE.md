@@ -1496,3 +1496,8 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - Notas de entrada — ciência automática (03/12/2026): a SEFAZ só manda RESUMO (resNFe) até o destinatário dar ciência (evento 210210,
   neutro). O `sync` (manual e cron) dá ciência em lote (20 por envEvento, até 100 por busca) nos resumos sem `manifested_at`; o XML completo
   vem num NSU novo na próxima busca. Faixa amarela em Notas de entrada tem "Dar ciência em N" (`manifest_all {company_id?}`).
+- Impressão direta (03/12/2026, agente do caixa v1.1.0): PDV → Configurações → Impressora DESTE computador → "Direto na impressora" =
+  `escpos.ts` converte o HTML dos comprovantes em ESC/POS e manda ao agente (`/v1/print`, RAW no spooler). Impressora escolhida fica no
+  `config.json` do agente (por computador, não por usuário). Falhou → aviso + impressão pelo navegador. Ver docs/TEF-agente.md.
+- Manutenção AMAI 10 = R$ 59,90/pessoa, ligada (`20261203780000`); encarregado LGPD = GABRIEL MOURA DE MORAES · contato@amaipark.com
+  (texto do site + PDF oficial da política 'v4.1' com o nome/e-mail preenchidos por cima dos campos [NOME/E-MAIL DO ENCARREGADO]).

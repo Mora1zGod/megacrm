@@ -106,3 +106,20 @@ não devolve "sucesso/falha" — se exigirem, o PDV passa a perguntar "imprimiu 
 * Escolher o provedor de TEF (contrato com SiTef/PayGo/Getnet) e homologar com a adquirente.
 * Implementar o agente seguindo este contrato (sugestão: .NET ou Node empacotado, serviço do Windows, auto-início).
 * Testar no caixa: aprovar, negar, cancelar no pinpad, estornar pelo CRM, queda de internet no meio da transação.
+
+## Impressora térmica pelo mesmo agente (v1.1.0, 03/12/2026)
+
+O agente do caixa também imprime **direto** na térmica: o PDV converte cada comprovante (o mesmo HTML de `receipts.ts`) em
+ESC/POS (`src/app/routes/pdv/escpos.ts`: texto nativo PC850, QR nativo `GS ( k`, faixa invertida, letra 2x/3x, fonte B nos textos
+legais, logo em bitmap, corte `GS V 66` por página) e manda para o agente, que grava em RAW no spooler do Windows (`imprimir.ps1`,
+winspool `WritePrinter`, tipo RAW — não passa pelo driver gráfico, então brilho/meio-tom do driver não importam).
+
+* `GET /v1/info` → `{ ok, version, printer, windows }` (não toca no TEF)
+* `GET /v1/printers` → `{ printers[], selected, default }` (impressoras instaladas no Windows)
+* `POST /v1/printer { name }` → grava a impressora em `config.json` **deste computador**
+* `POST /v1/print { data_b64 }` → imprime (um trabalho por vez; até 2 MB)
+
+A impressora é do COMPUTADOR, não do usuário: qualquer pessoa que entrar no CRM naquele caixa imprime nela. O modo ("agente" ou
+"navegador") e a bobina ficam no navegador do computador (`megacrm_pdv_printmode`, `megacrm_pdv_paper`). Se o agente falhar, o PDV
+avisa e abre a impressão pelo navegador. Instalação: Node.js LTS + pasta `tools/tef-agent` em `C:\AMAI\agente`, `iniciar.bat`
+(mostra o token) e `iniciar-com-windows.bat` (abre sozinho com o Windows).

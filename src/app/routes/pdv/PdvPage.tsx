@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Ban, CreditCard, Download, Loader2, Nfc, Plus, Printer, Receipt, Settings2, ShoppingBasket, Store, Wifi } from 'lucide-react';
+import { Ban, CreditCard, Loader2, Nfc, Plus, Printer, Receipt, Settings2, ShoppingBasket, Store, Wifi } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { usePermission } from '@/app/providers/PermissionsProvider';
@@ -14,7 +14,8 @@ import {
   brl, cardCode, db, fmtD, fmtT, KIND_LABEL, METHOD_LABEL, POINT_LABEL, rpc, tef, tefToken, todayAcre,
   type CardInfo, type PayMethod, type Point, type PointKind, type Product, type ProductKind, type Sale, type Session, type Settings,
 } from './pdvApi';
-import { DEFAULT_TERMS, downloadCashierShortcut, printCancel, printClosing, printPrefs, printSale, printTest } from './receipts';
+import { DEFAULT_TERMS, printCancel, printClosing, printSale } from './receipts';
+import { PrinterSection } from './PrinterSection';
 
 const field = 'h-10 w-full rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] px-3 text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--accent-primary)] focus:outline-none disabled:opacity-60';
 type Tab = 'caixa' | 'vendas' | 'cartoes' | 'cadastros' | 'config';
@@ -377,8 +378,6 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
   const [url, setUrl] = useState(settings?.tef_agent_url ?? 'http://127.0.0.1:7171');
   const [footer, setFooter] = useState(settings?.receipt_footer ?? '');
   const [token, setToken] = useState(tefToken.get());
-  const [paper, setPaper] = useState(printPrefs.paper());
-  const [auto, setAuto] = useState(printPrefs.auto());
   const [tSale, setTSale] = useState(settings?.terms_sale ?? DEFAULT_TERMS.sale);
   const [tDay, setTDay] = useState(settings?.terms_dayuse ?? DEFAULT_TERMS.dayuse);
   const [tPark, setTPark] = useState(settings?.terms_parking ?? DEFAULT_TERMS.parking);
@@ -412,31 +411,7 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
         <div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={() => void ping()}>Salvar token e testar agente</Button>{test && <span className="text-xs">{test}</span>}</div>
         <p className="text-xs text-[var(--color-text-muted)]">O agente fala com o pinpad e com a adquirente/TEF (ex.: SiTef, PayGo). Contrato da integração: docs/TEF-agente.md no repositório.</p>
       </section>
-      <section className="grid gap-3 rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)] p-4 text-sm">
-        <p className="flex items-center gap-2 font-semibold"><Printer className="h-4 w-4" />Impressora térmica DESTE computador (Elgin i9)</p>
-        <div className="flex flex-wrap items-center gap-4">
-          <label className="flex items-center gap-2">Bobina
-            <select className={`${field} w-32`} value={paper} onChange={(e) => { const v = Number(e.target.value) as 80 | 58; setPaper(v); printPrefs.setPaper(v); }}><option value={80}>80 mm</option><option value={58}>58 mm</option></select></label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={auto} onChange={(e) => { setAuto(e.target.checked); printPrefs.setAuto(e.target.checked); }} />Imprimir sozinho ao concluir a venda</label>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => void printTest(paper)}><Printer className="h-4 w-4" />Imprimir página de teste</Button>
-          <Button variant="outline" size="sm" onClick={() => downloadCashierShortcut()}><Download className="h-4 w-4" />Baixar atalho do caixa (Windows)</Button>
-        </div>
-        <div className="grid gap-1.5 rounded-lg bg-[var(--color-surface-hover)] p-3 text-xs text-[var(--color-text-secondary)]">
-          <p className="font-semibold text-[var(--color-text-primary)]">Como deixar imprimindo direto, sem janela (uma vez por computador)</p>
-          <p><b>A impressora quem escolhe é o Windows, não o CRM:</b> o navegador não deixa um site escolher impressora nem imprimir sozinho. O CRM manda para a impressora <b>padrão</b> do Windows.</p>
-          <ol className="ml-4 list-decimal space-y-1">
-            <li>Instale o driver da Elgin i9 (site da Elgin) e ligue a impressora no USB.</li>
-            <li>Windows → Configurações → Impressoras: desligue "Permitir que o Windows gerencie minha impressora padrão" e marque a <b>Elgin i9 como padrão</b>.</li>
-            <li>Preferências de impressão da Elgin i9: papel <b>80 × 297 mm</b> (ou "Roll Paper 80 mm"), margens zero e <b>corte de papel ao fim de cada página</b> (cada ingresso sai destacado).</li>
-            <li>Saiu <b>apagado/cinza</b>? Nas Preferências de impressão da Elgin i9, aumente a <b>densidade</b> (pode aparecer como "Densidade", "Darkness" ou "Escurecimento") e deixe a qualidade em <b>preto e branco/texto</b>, sem "economia" nem meio-tom. Na janela de impressão do Chrome, Escala <b>100%</b>.</li>
-            <li>Clique em <b>Baixar atalho do caixa</b>, coloque o arquivo na Área de Trabalho e abra o caixa sempre por ele. Ele abre o PDV num Chrome só do caixa com impressão direta (<code>--kiosk-printing</code>).</li>
-            <li>Nesse Chrome do caixa, entre no CRM (o login é separado do seu Chrome normal), volte aqui, marque "Imprimir sozinho" e clique em <b>Imprimir página de teste</b>: tem que sair 2 papéis separados, sem abrir janela.</li>
-          </ol>
-          <p>Bobina, "imprimir sozinho" e o token do TEF ficam guardados em cada computador (e no Chrome do caixa, separados do Chrome normal).</p>
-        </div>
-      </section>
+      <PrinterSection />
       <section className="grid gap-3 rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)] p-4 text-sm">
         <p className="font-semibold">Textos dos comprovantes</p>
         <p className="text-xs text-[var(--color-text-muted)]">Saem no rodapé de cada comprovante. Texto inicial sugerido — revise com o jurídico antes de usar.</p>
