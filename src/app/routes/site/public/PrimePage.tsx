@@ -32,10 +32,10 @@ export function PrimePage({ base, data, content, plan, tokens }: { base: string;
   const badge = fill(c.badge_title, tokens);
   return (
     <main className="flex-1">
-      <section className="relative isolate overflow-hidden bg-[#0a4d59] text-white lg:flex lg:min-h-[calc(100svh-89px)] lg:items-center">
+      <section className="relative isolate overflow-hidden bg-[#08306f] text-white lg:flex lg:min-h-[calc(100svh-89px)] lg:items-center">
         <div className="absolute inset-0 -z-10">
           <img src={heroImg} alt={c.hero_image_alt || ''} className="absolute inset-0 h-full w-full object-cover" style={{ objectPosition: c.hero_focus || '50% 50%' }} />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#0a4d59] via-[#0a4d59]/90 to-[#0a4d59]/25" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#08306f] via-[#0a46b0]/85 to-[#0057d6]/20 lg:bg-gradient-to-r lg:from-[#08306f] lg:via-[#0a46b0]/85 lg:to-[#0057d6]/5" />
         </div>
         <div className="mx-auto flex w-full max-w-7xl flex-col items-start px-5 py-14 sm:px-8 sm:py-[4.5rem]">
           <div className="flex flex-wrap items-center gap-2">
@@ -73,7 +73,7 @@ export function PrimePage({ base, data, content, plan, tokens }: { base: string;
           {c.secure_note && <p className="mt-4 flex items-center gap-1.5 text-xs text-white/60 lg:text-sm"><Lock className="h-3.5 w-3.5" />{c.secure_note}</p>}
         </div>
         {badge && (
-          <div className="pointer-events-none absolute bottom-8 right-8 hidden h-32 w-32 flex-col items-center justify-center rounded-full bg-[#0f6d7c] text-center ring-4 ring-white/20 lg:right-28 lg:flex">
+          <div className="pointer-events-none absolute bottom-8 right-8 hidden h-32 w-32 flex-col items-center justify-center rounded-full bg-[#0a3d99] text-center ring-4 ring-white/20 lg:right-28 lg:flex">
             <CalendarDays className="h-5 w-5 text-[#f6c60e]" />
             <p className="mt-1 font-display text-xl font-extrabold leading-none text-white">{badge}</p>
             {c.badge_text && <p className="px-3 text-[10px] leading-tight text-white/75">{c.badge_text}</p>}

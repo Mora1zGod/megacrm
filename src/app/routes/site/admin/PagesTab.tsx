@@ -192,7 +192,7 @@ function PrimeEditor({ d, up, ro }: { d: SiteContent; up: (p: Path, v: unknown) 
         <div className="grid gap-3 md:grid-cols-2"><T label="Pergunta" path={['prime', 'question']} max={120} /><T label="Título do painel" path={['prime', 'panel_title']} max={120} help="*PRIME* = amarelo" /></div>
         <p className="mt-2 text-[11px] text-[var(--color-text-muted)]">Os botões de 1 a 6 pessoas, preços, lote e formas de pagamento são montados com o plano e as integrações habilitadas — não se editam aqui.</p>
       </Panel>
-      <Panel title="Rodapé"><T label="Frase do rodapé" path={['footer', 'tagline']} area max={300} rows={2} /></Panel>
+      <Panel title="Rodapé"><T label="Frase do rodapé" path={['footer', 'tagline']} area max={300} rows={2} /><T label="Telefone do rodapé (e-mail, endereço, CNPJ e redes vêm de Configurações)" path={['footer', 'phone']} max={30} /></Panel>
     </>
   );
 }

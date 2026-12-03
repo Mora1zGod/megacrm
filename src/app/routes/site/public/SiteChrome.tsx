@@ -4,7 +4,7 @@
 // céu #63c3e6, coral #ef5b35, petróleo #0f6d7c/#0a4d59, água #d8eef1, fundo #f4f8fc, superfície-muted #e7f1fa, borda #d3e2f0.
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ChevronRight, Headset, MapPin, ShoppingCart, UserRound } from 'lucide-react';
+import { Check, ChevronRight, Facebook, Headset, Instagram, Mail, MapPin, Phone, ShoppingCart, UserRound, Youtube } from 'lucide-react';
 
 export const wa = (n: string | null | undefined, text?: string) => (n ? `https://wa.me/${n.startsWith('55') ? n : '55' + n}${text ? `?text=${encodeURIComponent(text)}` : ''}` : null);
 export const WA_HELLO = 'Olá! Vim pelo site do AMAI Park e queria uma informação.';
@@ -54,69 +54,68 @@ export function Header({ base, logo, whatsapp, portal = false }: { base: string;
   );
 }
 
-export function Footer({ base, logo, tagline, whatsapp, address, links }: {
-  base: string; logo: string; tagline: string; whatsapp: string | null; address: string | null; links: Array<{ to: string; label: string }>;
+function TiktokIcon({ className }: { className?: string }) {
+  return <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}><path d="M16.6 5.82A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 1 1-2.59-2.59c.27 0 .53.04.77.12V9.77a5.7 5.7 0 0 0-.77-.05 5.68 5.68 0 1 0 5.68 5.68V9.01a7.35 7.35 0 0 0 4.3 1.38V7.3a4.28 4.28 0 0 1-3.24-1.48" /></svg>;
+}
+
+const https = (u?: string | null) => (u && /^https:\/\//i.test(u) ? u : null);
+const telHref = (p: string) => { const d = p.replace(/\D/g, ''); return d.length >= 10 ? `tel:+55${d.slice(-11)}` : null; };
+
+// Rodapé no modelo de amaipark.com (03/12/2026): logo + frase + razão social/CNPJ + redes; Contato (endereço, telefone, e-mail);
+// faixa de baixo com © e Termos de uso / Política de privacidade.
+export function Footer({ base, logo, tagline, whatsapp, address, phone, email, companyDoc, social, links }: {
+  base: string; logo: string; tagline: string; whatsapp: string | null; address: string | null; phone?: string | null; email?: string | null;
+  companyDoc?: string | null; social?: { instagram?: string; facebook?: string; youtube?: string; tiktok?: string } | null;
+  links: Array<{ to: string; label: string }>;
 }) {
   const w = wa(whatsapp);
+  const nets = [
+    { href: https(social?.instagram), label: 'Instagram', icon: <Instagram className="h-[18px] w-[18px]" /> },
+    { href: https(social?.facebook), label: 'Facebook', icon: <Facebook className="h-[18px] w-[18px]" /> },
+    { href: https(social?.tiktok), label: 'TikTok', icon: <TiktokIcon className="h-[18px] w-[18px]" /> },
+    { href: https(social?.youtube), label: 'YouTube', icon: <Youtube className="h-[18px] w-[18px]" /> },
+    { href: w, label: 'WhatsApp', icon: <WhatsIcon className="h-[18px] w-[18px]" /> },
+  ].filter((n) => n.href);
+  const tel = phone ? telHref(phone) : null;
+  const circle = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/25 text-white';
   return (
-    <footer className="bg-[#0a2350] text-white lg:bg-[radial-gradient(ellipse_80%_90%_at_50%_0%,#012b66,#002355_70%)]">
+    <footer className="bg-[#002a6b] text-white bg-[radial-gradient(ellipse_80%_90%_at_50%_0%,#0a3f8f,#002355_75%)]">
       <div className="relative overflow-hidden">
         <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 hidden aspect-[440/572] h-full bg-[url(/site/rodape/esquerda.webp)] bg-cover bg-left-bottom bg-no-repeat [mask-image:linear-gradient(to_right,black_55%,transparent)] xl:block" />
         <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 hidden aspect-[345/572] h-full bg-[url(/site/rodape/direita.webp)] bg-cover bg-right-bottom bg-no-repeat [mask-image:linear-gradient(to_left,black_55%,transparent)] xl:block" />
-        <div className="relative mx-auto grid w-full max-w-7xl grid-cols-1 gap-10 px-5 py-14 sm:px-8 lg:max-w-5xl lg:grid-cols-[1.15fr_1fr] lg:gap-16 lg:py-20">
-          <div className="flex flex-col items-center gap-5 text-center lg:items-start lg:text-left">
-            <span className="inline-flex rounded-2xl bg-white px-5 py-3 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5)]">
-              <img src={logo} alt="AMAI Park" className="h-16 w-auto object-contain lg:h-20" />
-            </span>
-            {tagline && <p className="max-w-sm text-[15px] leading-relaxed text-white/75 lg:max-w-md lg:text-base lg:text-white/85">{tagline}</p>}
-            {w && (
-              <div className="flex gap-3.5 pt-1">
-                <a href={w} target="_blank" rel="noopener noreferrer" aria-label="AMAI Park no WhatsApp"
-                  className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/15 bg-white/5 transition-colors hover:border-[#63c3e6] hover:bg-white/10 lg:h-12 lg:w-12 lg:rounded-full lg:border-[#63c3e6]/40 lg:bg-transparent">
-                  <WhatsIcon className="h-6 w-6 lg:h-5 lg:w-5" />
-                </a>
+        <div className="relative mx-auto grid w-full max-w-5xl grid-cols-1 gap-10 px-5 py-12 sm:px-8 md:grid-cols-[1fr_1.1fr] md:gap-16 md:py-14">
+          <div className="flex flex-col items-start gap-4">
+            <Link to={base} aria-label="Início" className="inline-flex rounded-xl bg-white p-2 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5)]">
+              <img src={logo} alt="AMAI Park" className="h-14 w-auto object-contain" />
+            </Link>
+            {tagline && <p className="max-w-xs text-sm leading-relaxed text-white/80">{tagline}</p>}
+            {companyDoc && <p className="text-xs font-extrabold uppercase tracking-wide text-white">{companyDoc}</p>}
+            {nets.length > 0 && (
+              <div className="flex flex-wrap gap-2.5 pt-1">
+                {nets.map((n) => (
+                  <a key={n.label} href={n.href!} target="_blank" rel="noopener noreferrer" aria-label={`AMAI Park no ${n.label}`}
+                    className={`${circle} transition-colors hover:border-[#63c3e6] hover:bg-white/10`}>{n.icon}</a>
+                ))}
               </div>
             )}
           </div>
-          <div className="border-t border-white/10 pt-8 lg:border-0 lg:pt-0">
-            <div className="hidden lg:block">
-              <p className="mb-6 text-sm font-bold uppercase tracking-[0.2em] text-white">Contato<span className="mt-2.5 block h-0.5 w-14 rounded-full bg-[#63c3e6]" aria-hidden="true" /></p>
-            </div>
-            <ul className="mx-auto flex w-fit max-w-full flex-col gap-4 text-[15px] text-white/85 lg:mx-0 lg:w-auto lg:gap-5 lg:text-base lg:text-white/90">
-              {address && (
-                <li className="flex items-center gap-4">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center text-[#63c3e6] lg:h-12 lg:w-12 lg:rounded-full lg:border lg:border-[#63c3e6]/40 lg:text-white"><MapPin className="h-6 w-6 lg:h-5 lg:w-5" /></span>
-                  <span className="min-w-0 leading-snug">{address}</span>
-                </li>
-              )}
-              {w && (
-                <li className="hidden items-center gap-4 lg:flex">
-                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[#63c3e6]/40 text-white"><WhatsIcon className="h-5 w-5" /></span>
-                  <a href={w} target="_blank" rel="noopener noreferrer" className="hover:text-white">WhatsApp</a>
-                </li>
-              )}
+          <div>
+            <p className="mb-5 text-[11px] font-extrabold uppercase tracking-[0.2em] text-white">Contato</p>
+            <ul className="flex flex-col gap-3.5 text-sm text-white/90">
+              {address && <li className="flex items-center gap-4"><span className={circle}><MapPin className="h-[18px] w-[18px]" /></span><span className="min-w-0 leading-snug">{address}</span></li>}
+              {phone && <li className="flex items-center gap-4"><span className={circle}><Phone className="h-[18px] w-[18px]" /></span>{tel ? <a href={tel} className="hover:text-white">{phone}</a> : <span>{phone}</span>}</li>}
+              {email && <li className="flex items-center gap-4"><span className={circle}><Mail className="h-[18px] w-[18px]" /></span><a href={`mailto:${email}`} className="min-w-0 break-all hover:text-white">{email}</a></li>}
+              {!phone && w && <li className="flex items-center gap-4"><span className={circle}><WhatsIcon className="h-[18px] w-[18px]" /></span><a href={wa(whatsapp, WA_HELLO)!} target="_blank" rel="noopener noreferrer" className="hover:text-white">WhatsApp</a></li>}
             </ul>
-            {w && (
-              <a href={wa(whatsapp, WA_HELLO)!} target="_blank" rel="noopener noreferrer"
-                className="mt-8 flex w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-[#63c3e6] to-[#35b8c9] px-6 py-4 font-display text-lg font-bold text-[#0a2350] shadow-[0_8px_24px_-8px_rgba(53,184,201,0.6)] transition-opacity hover:opacity-90 lg:hidden">
-                <WhatsIcon className="h-8 w-8 text-[#25D366] drop-shadow-[0_2px_4px_rgba(0,0,0,0.2)]" />Falar no WhatsApp<ChevronRight className="h-5 w-5" />
-              </a>
-            )}
           </div>
         </div>
       </div>
-      <div className="border-t border-white/10 lg:border-[#2c84cd]/70">
-        <div className="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-3 px-5 py-6 text-center sm:px-8 lg:flex-row lg:text-left">
-          <p className="text-[13px] text-white/60 lg:text-sm lg:text-white/70">© {new Date().getFullYear()} AMAI Park. Todos os direitos reservados.</p>
+      <div className="border-t border-white/10">
+        <div className="mx-auto flex w-full max-w-5xl flex-col items-center justify-between gap-2 px-5 py-5 text-center sm:px-8 md:flex-row md:text-left">
+          <p className="text-xs text-white/60">© {new Date().getFullYear()} AMAI Park. Todos os direitos reservados.</p>
           {links.length > 0 && (
-            <ul className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 lg:gap-5">
-              <li aria-hidden="true" className="hidden h-8 w-px bg-[#2c84cd]/70 lg:block" />
-              {links.map((l, i) => (
-                <li key={l.to} className="flex items-center gap-4 lg:gap-5">
-                  {i > 0 && <span className="hidden text-[#63c3e6]/50 lg:inline" aria-hidden="true">|</span>}
-                  <Link className="text-[13px] text-[#63c3e6] hover:text-white lg:text-sm lg:text-white/80" to={`${base}/${l.to}`}>{l.label}</Link>
-                </li>
-              ))}
+            <ul className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5">
+              {links.map((l) => <li key={l.to}><Link className="text-xs text-white/70 hover:text-white" to={`${base}/${l.to}`}>{l.label}</Link></li>)}
             </ul>
           )}
         </div>

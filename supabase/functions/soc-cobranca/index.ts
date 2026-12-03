@@ -12,7 +12,7 @@
 import { AuthError, callerCan, requireOrgCaller, type Caller } from '../_shared/auth.ts';
 import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
-import { AsaasError, asaasFetch, centsToAsaas, loadAsaas } from '../_shared/asaas.ts';
+import { AsaasError, asaasDue, asaasFetch, centsToAsaas, loadAsaas } from '../_shared/asaas.ts';
 
 type OrgCaller = Caller & { orgId: string };
 const UUID_RE = /^[0-9a-f-]{36}$/i;
@@ -105,7 +105,7 @@ Deno.serve(async (req) => {
       try {
         const pay = await asaasFetch(ctx, '/payments', {
           method: 'POST',
-          body: JSON.stringify({ customer: customerId, billingType, value: centsToAsaas(inst.amount_cents), dueDate: due, description: label.slice(0, 500), externalReference: `soc:${chargeId}` }),
+          body: JSON.stringify({ customer: customerId, billingType, value: centsToAsaas(inst.amount_cents), dueDate: asaasDue(due), description: label.slice(0, 500), externalReference: `soc:${chargeId}` }),
         });
         let pixPayload: string | null = null;
         if (billingType === 'PIX') {

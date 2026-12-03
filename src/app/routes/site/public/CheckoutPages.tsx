@@ -1,12 +1,32 @@
 // Etapas 2 (Seus dados) e 3 (Confira e assine), pedido (falta só o pagamento / confirmado), minhas compras e volta da Getnet.
 // O preço é refeito e conferido no servidor (site-public checkout); aqui só mostramos. Dados pessoais do rascunho ficam só na memória da página (siteApi saveDraft).
 import { renderDocHtml, renderPolicyHtml } from '../../socios/docTemplates';
+
+// CEP mais rápido (03/12/2026): ViaCEP e BrasilAPI ao MESMO tempo (vale o 1º que responder), 3 s no máximo, e guarda na memória.
+const CEP_CACHE = new Map<string, { street?: string; district?: string; city?: string; state?: string } | null>();
+async function lookupCepFast(cep: string) {
+  if (CEP_CACHE.has(cep)) return CEP_CACHE.get(cep) ?? null;
+  const get = async (url: string, map: (j: Record<string, unknown>) => { street?: string; district?: string; city?: string; state?: string } | null) => {
+    const r = await fetch(url, { signal: AbortSignal.timeout(3000) });
+    if (!r.ok) throw new Error(String(r.status));
+    const v = map(await r.json() as Record<string, unknown>);
+    if (!v || !v.city) throw new Error('sem cep');
+    return v;
+  };
+  const str = (x: unknown) => (typeof x === 'string' && x.trim() ? x.trim() : undefined);
+  const r = await Promise.any([
+    get(`https://viacep.com.br/ws/${cep}/json/`, (j) => (j.erro ? null : { street: str(j.logradouro), district: str(j.bairro), city: str(j.localidade), state: str(j.uf) })),
+    get(`https://brasilapi.com.br/api/cep/v1/${cep}`, (j) => ({ street: str(j.street), district: str(j.neighborhood), city: str(j.city), state: str(j.state) })),
+  ]).catch(() => lookupCep(cep).catch(() => null));
+  CEP_CACHE.set(cep, r ?? null);
+  return r ?? null;
+}
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, CircleCheck, Clock, Copy, CreditCard, FileText, Loader2, Lock, Pencil, QrCode, RefreshCw, ShieldCheck, Users, X } from 'lucide-react';
 import { lookupCep } from '@/lib/cnpj-lookup';
 import {
-  brl, callSite, cpfOk, dateOk, lastOrder, loadDraft, maskCep, maskCpf, maskDate, maskPhone, ORDER_STATUS, carneSplit, pixPrice, rememberedCpf, rememberOrder,
+  brl, callSite, cpfOk, dateOk, lastOrder, loadDraft, maskCep, maskCpf, maskDate, maskPhone, ORDER_STATUS, carneSplit, pixPrice, rememberedCpf, rememberOrder, orderTok, rememberOrderTok,
   saveDraft, UFS, type CheckoutDraft, type SiteData, type SiteOrder, type SitePlan,
 } from '../siteApi';
 import { fill, planLabel, termText, type SiteContent, type Tokens } from '../siteContent';
@@ -50,19 +70,24 @@ export function DadosPage({ base, data, content }: { base: string; data: SiteDat
   if (!cpfOk(h.cpf)) errs.cpf = 'CPF inválido.';
   if (!/^\d{10,11}$/.test(h.phone.replace(/\D/g, ''))) errs.phone = 'Celular com DDD.';
   if (!dateOk(h.birth)) errs.birth = 'Data inválida (dd/mm/aaaa).';
+  // cartão ASAAS: só CEP + número (o resto o CEP preenche); Getnet: endereço completo
+  const getnet = data.payments?.card_provider === 'getnet';
   if (card) {
     if (h.cep.replace(/\D/g, '').length !== 8) errs.cep = 'CEP inválido.';
-    if (h.street.trim().length < 3) errs.street = 'Informe a rua.';
     if (!h.number.trim()) errs.number = 'Informe o número (ou S/N).';
-    if (h.city.trim().length < 2) errs.city = 'Informe a cidade.';
-    if (!UFS.includes(h.uf)) errs.uf = 'Escolha o estado.';
+    if (getnet && h.street.trim().length < 3) errs.street = 'Informe a rua.';
+    if (getnet && h.city.trim().length < 2) errs.city = 'Informe a cidade.';
+    if (getnet && !UFS.includes(h.uf)) errs.uf = 'Escolha o estado.';
   }
   const err = (k: keyof Holder) => (touched ? errs[k] : null);
+  const [cepBusy, setCepBusy] = useState(false);
   const onCep = async (v: string) => {
     const m = maskCep(v); set('cep', m);
     if (m.replace(/\D/g, '').length === 8) {
-      const r = await lookupCep(m.replace(/\D/g, '')).catch(() => null);
-      if (r) setH((x) => ({ ...x, city: r.city ?? x.city, uf: r.state ?? x.uf, street: x.street || r.street || '', district: x.district || r.district || '' }));
+      setCepBusy(true);
+      const r = await lookupCepFast(m.replace(/\D/g, '')).catch(() => null);
+      setCepBusy(false);
+      if (r) setH((x) => ({ ...x, city: r.city || x.city, uf: r.state || x.uf, street: r.street || x.street, district: r.district || x.district }));
     }
   };
   const submit = (e: FormEvent) => {
@@ -99,10 +124,11 @@ export function DadosPage({ base, data, content }: { base: string; data: SiteDat
             {card && (
               <fieldset className="flex flex-col gap-5 rounded-[1.5rem] border border-[#d3e2f0] p-4 sm:p-5">
                 <legend className="px-1 text-sm font-bold text-[#0a2350]">Endereço de cobrança do cartão</legend>
+                {!getnet && <p className="-mt-2 text-xs text-[#12243d]/60">Basta o <b>CEP</b> e o <b>número</b> — a operadora do cartão confere o CEP de cobrança. O resto o CEP preenche.</p>}
                 {data.payments?.pix && <p className="mb-2 text-xs text-[#12243d]/60">O cartão pede o endereço de cobrança. <button type="button" onClick={usePix} className="font-semibold text-[#1b5fc8] underline-offset-2 hover:underline">Prefiro pagar com Pix</button> (não precisa de endereço).</p>}
                 <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
-                  <Field id="cep" label="CEP" required hint={err('cep')}><input id="cep" className={inputCls} inputMode="numeric" autoComplete="postal-code" value={h.cep} onChange={(e) => void onCep(e.target.value)} /></Field>
-                  <div className="sm:col-span-2"><Field id="rua" label="Rua" required hint={err('street')}><input id="rua" className={inputCls} maxLength={60} autoComplete="address-line1" value={h.street} onChange={(e) => set('street', e.target.value)} /></Field></div>
+                  <Field id="cep" label="CEP" required hint={err('cep') ?? (cepBusy ? 'Buscando endereço…' : null)}><input id="cep" className={inputCls} inputMode="numeric" autoComplete="postal-code" value={h.cep} onChange={(e) => void onCep(e.target.value)} /></Field>
+                  <div className="sm:col-span-2"><Field id="rua" label="Rua" required={getnet} hint={err('street')}><input id="rua" className={inputCls} maxLength={60} autoComplete="address-line1" value={h.street} onChange={(e) => set('street', e.target.value)} /></Field></div>
                 </div>
                 <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
                   <Field id="numero" label="Número" required hint={err('number')}><input id="numero" className={inputCls} maxLength={10} value={h.number} onChange={(e) => set('number', e.target.value)} /></Field>
@@ -153,20 +179,20 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
   const changeMethod = (m: 'pix' | 'card') => {
     setMethod(m); saveDraft(isCarne ? { ...draft, method: 'carne', carne_entry: m } : { ...draft, method: m });
   };
-  const needAddr = method === 'card' && !(h.street && h.number && h.cep && h.city && h.uf);
+  const needAddr = method === 'card' && (h.cep.replace(/\D/g, '').length !== 8 || !h.number.trim() || (data.payments?.card_provider === 'getnet' && !(h.street && h.city && h.uf)));
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (needAddr) { setErr('Complete o endereço de cobrança do cartão ou escolha Pix.'); return; }
     if (!accept) { setErr('Marque que leu e aceita os documentos para continuar.'); return; }
     setBusy(true); setErr(null);
     const toIso = (d: string) => { const m = d.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : d; };
-    const r = await callSite<{ code: string; pay_url?: string }>({
+    const r = await callSite<{ code: string; pay_url?: string; tok?: string }>({
       action: 'checkout', site: slug, plan_id: plan.id, price_id: price.id, method, carne: isCarne, accept_terms: true,
       holder: { name: h.name, cpf: h.cpf, email: h.email, phone: h.phone, birth: toIso(h.birth), cep: h.cep, street: h.street, number: h.number, district: h.district, complement: h.complement, city: h.city, uf: h.uf },
       dependents: [],
     });
     if (!r.ok) { setBusy(false); setErr(r.error); return; }
-    rememberOrder(r.code, h.cpf.replace(/\D/g, ''));
+    rememberOrder(r.code, h.cpf.replace(/\D/g, '')); rememberOrderTok(r.code, r.tok);
     saveDraft(null);
     nav(`${base}/pedido/${r.code}`);   // cartão: a página do pedido abre o formulário da Getnet dentro do site
   };
@@ -259,7 +285,12 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
           {dlg === 'docs' ? (
             <DocsViewer plan={plan} people={draft.people} total={price.price_cents} holder={h} regimento={regimentoOn ? content.regimento : null} privacidade={privOn ? content.privacidade : null} base={base} />
           ) : (
-            <div className="whitespace-pre-line text-sm leading-relaxed text-[#12243d]/80">{fill(ck.decl_body, tok) ?? ck.decl_body}</div>
+            <div className="space-y-3 text-sm leading-relaxed text-[#12243d]/80">
+              {(fill(ck.decl_body, tok) ?? ck.decl_body).split(/\n\s*\n/).map((par, i) => {
+                const t = par.trim(); const bold = /^\*[^*]+\*$/.test(t);
+                return t ? <p key={i} className={bold ? 'font-bold text-[#0a2350]' : 'whitespace-pre-line'}>{bold ? t.slice(1, -1) : t}</p> : null;
+              })}
+            </div>
           )}
         </Dialog>
       )}
@@ -350,7 +381,9 @@ function Dialog({ title, children, onClose }: { title: string; children: ReactNo
 export function PedidoPage({ base, slug, data, content, tokensFor }: { base: string; slug: string; data: SiteData; content: SiteContent; tokensFor: (p: SitePlan | null) => Tokens }) {
   const { code = '' } = useParams();
   const [cpf, setCpf] = useState(() => rememberedCpf(code) ?? '');
-  const [asked, setAsked] = useState(() => !!rememberedCpf(code));
+  const [asked, setAsked] = useState(() => !!rememberedCpf(code) || !!orderTok(code));
+  // depois do F5 o CPF não existe mais na memória: a chave do pedido desta aba (tok) abre o pedido
+  const who = () => { const c = cpf.replace(/\D/g, ''); return c.length === 11 ? { cpf: c } : { tok: orderTok(code) ?? '' }; };
   const [order, setOrder] = useState<SiteOrder | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -367,8 +400,9 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
     prevStatus.current = order?.status ?? null;
   }, [order?.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const fetchOrder = async (poll = false) => {
-    const r = await callSite<{ order: SiteOrder }>({ action: 'status', site: slug, code, cpf: cpf.replace(/\D/g, ''), poll });
-    if (r.ok) { setOrder(r.order); setErr(null); rememberOrder(code, cpf.replace(/\D/g, '')); } else if (!poll) { setErr(r.error); setAsked(false); }
+    const r = await callSite<{ order: SiteOrder; tok?: string }>({ action: 'status', site: slug, code, ...who(), poll });
+    if (r.ok) { setOrder(r.order); setErr(null); if (cpf.replace(/\D/g, '').length === 11) rememberOrder(code, cpf.replace(/\D/g, '')); rememberOrderTok(code, r.tok); }
+    else if (!poll) { setErr(cpf ? r.error : null); setAsked(false); }
   };
   useEffect(() => { if (asked) void fetchOrder(); }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -394,7 +428,7 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
   const copy = async () => { try { await navigator.clipboard.writeText(order?.pix_payload ?? ''); setCopied(true); window.setTimeout(() => setCopied(false), 2500); } catch { /* sem permissão */ } };
   const payCard = async () => {
     setPaying(true); setPayErr(null);
-    const r = await callSite<{ pay_url: string }>({ action: 'card_pay', site: slug, code, cpf: cpf.replace(/\D/g, '') });
+    const r = await callSite<{ pay_url: string }>({ action: 'card_pay', site: slug, code, ...who() });
     if (r.ok && /^https:\/\/([a-z0-9-]+\.)*globalgetnet\.com\//i.test(r.pay_url)) { setCardUrl(r.pay_url); setPaying(false); return; }
     setPaying(false); setPayErr(r.ok ? 'Não foi possível abrir o pagamento.' : r.error);
   };
@@ -506,7 +540,7 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
             <span className="shrink-0 font-semibold tabular-nums text-[#12243d]/70">{brl(order.list_cents ?? order.amount_cents)}</span>
           </p>
           {isCard && order.card_provider === 'asaas' ? (
-            <AsaasCardForm order={order} slug={slug} cpf={cpf.replace(/\D/g, '')} maxInst={data.payments?.card_max_installments ?? 1}
+            <AsaasCardForm order={order} slug={slug} cpf={cpf.replace(/\D/g, '')} tok={orderTok(code) ?? ''} maxInst={data.payments?.card_max_installments ?? 1}
               onDone={(paid) => { if (paid) setJustPaid(true); void fetchOrder(); }} />
           ) : isCard ? (
             <div className="rounded-[1.5rem] border-2 border-dashed border-[#1b5fc8]/40 bg-[#1b5fc8]/5 px-5 py-4 text-center">
@@ -555,7 +589,7 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
 // Os dados do cartão ficam só nesta tela (estado do formulário) e vão uma vez para o servidor (site-public card_charge), que repassa
 // ao ASAAS. Nada do cartão é guardado no navegador nem no nosso banco. O CVV é apagado depois de cada tentativa.
 const ccInput = 'h-11 w-full rounded-full border border-[#d3e2f0] bg-white px-4 text-sm text-[#0a2350] outline-none transition-colors placeholder:text-[#12243d]/35 focus:border-[#1b5fc8] tabular-nums';
-function AsaasCardForm({ order, slug, cpf, maxInst, onDone }: { order: SiteOrder; slug: string; cpf: string; maxInst: number; onDone: (paid: boolean) => void }) {
+function AsaasCardForm({ order, slug, cpf, tok, maxInst, onDone }: { order: SiteOrder; slug: string; cpf: string; tok: string; maxInst: number; onDone: (paid: boolean) => void }) {
   const [name, setName] = useState('');
   const [doc, setDoc] = useState(() => maskCpf(cpf));
   const [num, setNum] = useState('');
@@ -583,7 +617,7 @@ function AsaasCardForm({ order, slug, cpf, maxInst, onDone }: { order: SiteOrder
     if (!/^\d{3,4}$/.test(cvv)) { setErr('CVV inválido.'); return; }
     setBusy(true);
     const r = await callSite<{ paid: boolean; pending?: boolean }>({
-      action: 'card_charge', site: slug, code: order.code, cpf, installments: inst,
+      action: 'card_charge', site: slug, code: order.code, ...(cpf.length === 11 ? { cpf } : { tok }), installments: inst,
       card: { holder_name: name, holder_cpf: doc.replace(/\D/g, ''), number: num.replace(/\D/g, ''), exp_month: mm, exp_year: yy, ccv: cvv },
     });
     setCvv('');

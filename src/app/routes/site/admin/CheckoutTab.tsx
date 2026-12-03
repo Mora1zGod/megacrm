@@ -7,7 +7,7 @@ import { ArrowRight, CreditCard, ExternalLink, Eye, FileText, Layers, Loader2, Q
 import { getSupabase } from '@/lib/supabase';
 import { SaveBar } from '../../socios/formParts';
 import { saveDraft as saveCheckoutDraft } from '../siteApi';
-import { termText } from '../siteContent';
+import { DECL_PADRAO, termText } from '../siteContent';
 import { saveSettings, type Cms, type SiteSettingsRow } from './cms';
 import { areaCls, btn, F, fieldCls, Panel, Pill, Toggle } from './ui';
 
@@ -136,7 +136,7 @@ export function CheckoutTab({ cms, canManage, onPreview }: { cms: Cms; canManage
           <C k="resumo_title" label="Etapa 3 — título" max={60} /><C k="resumo_text" label="Etapa 3 — texto" />
           <C k="docs_title" label="Documentos — título" max={60} /><C k="docs_text" label="Documentos — subtítulo" />
           <C k="decl_title" label="Declarações — título" max={60} /><C k="decl_text" label="Declarações — subtítulo" />
-          <F label="Declarações — texto completo (fica registrado no aceite)" className="md:col-span-2"><textarea className={areaCls} rows={5} disabled={ro} maxLength={6000} value={d.checkout.decl_body} onChange={(e) => up('decl_body', e.target.value)} /></F>
+          <F label="Declarações — texto completo (fica registrado no aceite; uma por parágrafo, *texto* = negrito)" className="md:col-span-2">{!ro && d.checkout.decl_body !== DECL_PADRAO && <button type="button" className="mb-1.5 text-xs font-semibold text-[var(--accent-primary)] hover:underline" onClick={() => up('decl_body', DECL_PADRAO)}>Usar o texto padrão (9 declarações)</button>}<textarea className={areaCls} rows={10} disabled={ro} maxLength={6000} value={d.checkout.decl_body} onChange={(e) => up('decl_body', e.target.value)} /></F>
           <C k="accept_text" label="Texto da caixa de aceite" area /><C k="pay_button" label="Botão final" max={40} />
           <C k="pending_title" label="Pedido — aguardando pagamento" max={60} /><C k="pix_note" label="Pedido — nota de atualização" />
           <C k="paid_title" label="Pedido pago — título" max={60} /><C k="paid_text" label="Pedido pago — texto" area />

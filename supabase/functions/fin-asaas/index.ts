@@ -15,7 +15,7 @@ import { AuthError, callerCan, requireOrgCaller, type Caller } from '../_shared/
 import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
 import { getCredential, setCredential } from '../_shared/credentials.ts';
-import { AsaasError, asaasFetch, centsToAsaas, loadAsaas } from '../_shared/asaas.ts';
+import { AsaasError, asaasDue, asaasFetch, centsToAsaas, loadAsaas } from '../_shared/asaas.ts';
 
 type OrgCaller = Caller & { orgId: string };
 const UUID_RE = /^[0-9a-f-]{36}$/i;
@@ -166,7 +166,7 @@ Deno.serve(async (req) => {
             customer: customerId,
             billingType,
             value: centsToAsaas(remaining),
-            dueDate: due,
+            dueDate: asaasDue(due),
             description: label.slice(0, 500),
             externalReference: chargeId,
           }),

@@ -74,3 +74,10 @@ export function asaasToCents(value: unknown): number {
   const [int, dec = ''] = n.toFixed(2).split('.');
   return Number(int) * 100 + (int.startsWith('-') ? -1 : 1) * Number(dec.padEnd(2, '0'));
 }
+
+// Vencimento aceito pelo ASAAS (03/12/2026): o ASAAS conta o "hoje" no horário de Brasília (UTC-3). Depois das 22 h no Acre já é o dia
+// seguinte em Brasília, e um vencimento "hoje no Acre" era recusado ("Não é permitido data de vencimento inferior a hoje").
+export function asaasDue(date: string): string {
+  const br = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  return date < br ? br : date;
+}

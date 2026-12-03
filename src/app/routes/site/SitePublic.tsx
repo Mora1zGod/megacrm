@@ -78,11 +78,9 @@ export default function SitePublic() {
   const logo = safeMedia(content.appearance.logo) ?? '/site/logo.png';
   const s = data.site;
   const vis = content.pages;
+  // rodapé no modelo de amaipark.com: só os documentos (o menu do topo já leva às páginas)
   const footerLinks = [
-    vis.o_parque.visible && { to: 'o-parque', label: 'O parque' },
-    vis.atracoes.visible && { to: 'atracoes', label: 'Atrações' },
-    vis.faq.visible && { to: 'faq', label: 'FAQ' },
-    vis.contato.visible && { to: 'contato', label: 'Contato' },
+    { to: 'termos', label: 'Termos de uso' },
     vis.regimento.visible && content.regimento.body && { to: 'regimento', label: 'Regimento interno' },
     vis.privacidade.visible && content.privacidade.body && { to: 'privacidade', label: 'Política de privacidade' },
   ].filter(Boolean) as Array<{ to: string; label: string }>;
@@ -121,7 +119,9 @@ export default function SitePublic() {
         <Route path="termos" element={<TermosPage base={base} c={content} />} />
         <Route path="*" element={<Navigate to={base} replace />} />
       </Routes>
-      <Footer base={base} logo={logo} tagline={content.footer.tagline} whatsapp={s.sales_whatsapp} address={s.address} links={footerLinks} />
+      <Footer base={base} logo={logo} tagline={content.footer.tagline} whatsapp={s.sales_whatsapp} address={s.address} links={footerLinks}
+        phone={content.footer.phone || null} email={s.sales_email} social={s.social ?? null}
+        companyDoc={s.company_doc ? (/^[\d./\s-]+$/.test(s.company_doc) ? `AMAI PARK LTDA — CNPJ ${s.company_doc.trim()}` : s.company_doc) : null} />
       <Tracking ga4={s.ga4_id ?? null} pixel={s.meta_pixel_id ?? null} privacyTo={vis.privacidade.visible ? `${base}/privacidade` : null} />
     </div>
   );

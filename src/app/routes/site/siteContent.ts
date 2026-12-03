@@ -31,7 +31,7 @@ export interface SiteContent {
   contato: { title: string; subtitle: string; text: string };
   privacidade: { title: string; version: string; published: string; body: string; subtitle?: string; header_right?: string; footer?: string };
   regimento: { title: string; version: string; published: string; body: string; admin_note?: string };
-  footer: { tagline: string };
+  footer: { tagline: string; phone?: string };
   appearance: { logo: string; favicon: string };
   seo: { title: string; description: string };
 }
@@ -50,6 +50,20 @@ export const PAGES: Array<{ key: PageKey; label: string; path: string }> = [
 ];
 
 // Valores mínimos quando o banco ainda não tem o conteúdo (o conteúdo oficial completo vem da migração).
+// Declarações padrão do checkout (03/12/2026, modelo do site antigo, sem "PDF disponível": documento só se VISUALIZA, não se baixa).
+// Uma declaração por parágrafo; *texto* = destaque em negrito.
+export const DECL_PADRAO = [
+  'Declaro que tive acesso, para leitura, aos documentos oficiais do {plano} (contrato, Regimento Interno e Política de Privacidade) antes da assinatura deste Termo.',
+  'Compreendi todas as condições do {plano} e concordo com os termos do Contrato de Cessão de Direito de Uso e do Regimento Interno do AMAI PARK.',
+  'Autorizo o tratamento dos meus dados pessoais e dos beneficiários para execução do contrato, gestão do programa e controle de acesso ao parque, conforme a Lei Geral de Proteção de Dados (LGPD).',
+  '*Autorizo o uso dos meus dados biométricos (reconhecimento facial) e dos meus dependentes/beneficiários para identificação e controle de acesso ao parque.*',
+  'Declaro que as informações prestadas neste Termo são verdadeiras e assumo a responsabilidade por sua atualização sempre que houver alteração.',
+  'Declaro que compreendi que o acesso ao parque está sujeito às regras operacionais previstas no Regimento Interno e ao cumprimento das obrigações contratuais.',
+  'Comprometo-me a manter meus dados cadastrais e dos beneficiários sempre atualizados.',
+  'Estou ciente de que o uso do {plano} está condicionado ao cumprimento do Regimento Interno do parque.',
+  'A contratação foi realizada por livre e espontânea manifestação de vontade, sem coação ou vício de consentimento.',
+].join('\n\n');
+
 export const DEFAULT_CONTENT: SiteContent = {
   schema: 1,
   pages: { home: { visible: true }, amai_prime: { visible: true }, o_parque: { visible: false }, atracoes: { visible: false }, faq: { visible: false },
@@ -63,7 +77,7 @@ export const DEFAULT_CONTENT: SiteContent = {
   checkout: {
     titular_title: 'Seus dados', titular_text: 'São os dados do titular do contrato.', dependents_note: '',
     resumo_title: 'Confira e assine', resumo_text: 'Se algo estiver errado, dá para corrigir agora.',
-    docs_title: 'Documentos do contrato', docs_text: 'Contrato do plano', decl_title: 'Declarações e autorizações', decl_text: '', decl_body: '',
+    docs_title: 'Documentos do contrato', docs_text: 'Contrato do plano', decl_title: 'Declarações e autorizações', decl_text: 'Autorizações e LGPD', decl_body: DECL_PADRAO,
     accept_text: 'Li e aceito os documentos do contrato.', pay_button: 'Assinar e pagar', pending_title: 'Falta só o pagamento',
     pix_note: 'A tela se atualiza sozinha quando o pagamento cair.', paid_title: 'Pagamento confirmado!', paid_text: '',
     paid_cta: 'Enviar meu pedido pelo WhatsApp', sales_closed_text: 'As vendas pelo site estão pausadas no momento.',
@@ -74,7 +88,7 @@ export const DEFAULT_CONTENT: SiteContent = {
   contato: { title: 'Fale com a gente', subtitle: '', text: '' },
   privacidade: { title: 'Política de privacidade', version: '', published: '', body: '' },
   regimento: { title: 'Regimento interno', version: '', published: '', body: '' },
-  footer: { tagline: '' },
+  footer: { tagline: '', phone: '(68) 3224-4345' },
   appearance: { logo: '', favicon: '' },
   seo: { title: '', description: '' },
 };

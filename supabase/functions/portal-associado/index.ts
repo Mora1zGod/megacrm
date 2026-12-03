@@ -16,7 +16,7 @@
 // ============================================================================
 import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
-import { AsaasError, asaasFetch, centsToAsaas, loadAsaas } from '../_shared/asaas.ts';
+import { AsaasError, asaasDue, asaasFetch, centsToAsaas, loadAsaas } from '../_shared/asaas.ts';
 import { loadOrgZernioContext } from '../_shared/channels.ts';
 import { createInboxConversation, resolveInboxConversation, sendInboxTemplate, isConversationNotFoundError } from '../_shared/zernio.ts';
 import { brandMail, sendSystemMail } from '../_shared/system-mail.ts';
@@ -299,7 +299,7 @@ async function payInstallment(db: Db, m: Member, instId: string, billingType: 'P
   const label = `AMAI PARK — ${(planData as { name?: string } | null)?.name ?? 'Sócio'}${m.titulo ? ` nº ${m.titulo}` : ''} — ${inst.label ?? `parcela ${inst.number}`}`;
   try {
     const pay = await asaasFetch(ctx, '/payments', { method: 'POST', body: JSON.stringify({
-      customer: customerId, billingType, value: centsToAsaas(inst.amount_cents), dueDate: due, description: label.slice(0, 500), externalReference: `soc:${chargeId}`,
+      customer: customerId, billingType, value: centsToAsaas(inst.amount_cents), dueDate: asaasDue(due), description: label.slice(0, 500), externalReference: `soc:${chargeId}`,
     }) });
     let pixPayload: string | null = null;
     if (billingType === 'PIX') {
@@ -749,7 +749,7 @@ Deno.serve(async (req) => {
       const ctx = await loadAsaas(org);
       const customer = await asaasCustomer(db, ctx, m);
       const pay = await asaasFetch(ctx, '/payments', { method: 'POST', body: JSON.stringify({
-        customer, billingType: 'PIX', value: centsToAsaas(fee), dueDate: today, externalReference: `resch:${v.id}`,
+        customer, billingType: 'PIX', value: centsToAsaas(fee), dueDate: asaasDue(today), externalReference: `resch:${v.id}`,
         description: `AMAI PARK — Reagendamento da visita de ${v.visit_date.split('-').reverse().join('/')} para ${date.split('-').reverse().join('/')}`,
       }) });
       let pix: string | null = null;
@@ -811,7 +811,7 @@ Deno.serve(async (req) => {
               const ctx = await loadAsaas(org);
               const customer = await asaasCustomer(db, ctx, m);
               const pay = await asaasFetch(ctx, '/payments', { method: 'POST', body: JSON.stringify({
-                customer, billingType: 'PIX', value: centsToAsaas(amount!), dueDate: today,
+                customer, billingType: 'PIX', value: centsToAsaas(amount!), dueDate: asaasDue(today),
                 description: `AMAI PARK — Estacionamento ${date.split('-').reverse().join('/')}${m.titulo ? ` (passaporte ${m.titulo})` : ''}`, externalReference: `park:${tid}`,
               }) });
               let pix: string | null = null;

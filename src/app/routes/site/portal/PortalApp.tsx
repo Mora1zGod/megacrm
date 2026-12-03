@@ -238,6 +238,7 @@ function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: 
       </form>
       <div className="mt-4 flex flex-col items-center gap-2 text-sm [@media(max-height:820px)]:mt-2">
         {mode !== 'login' && <button type="button" className="font-semibold text-[#12243d]/60 hover:underline" onClick={() => go('login')}>Voltar</button>}
+        <a href={homeHref} className="inline-flex items-center gap-1.5 font-semibold text-[#1b5fc8] hover:underline">← Voltar para o site do AMAI Park</a>
       </div>
       <p className="mt-5 [@media(max-height:820px)]:mt-3 flex items-center justify-center gap-2 text-sm text-[#12243d]/75"><ShieldCheck className="h-4 w-4 shrink-0 text-[#5b6478]" />Ambiente seguro e criptografado</p>
       <p className="mt-1.5 text-center text-xs text-[#12243d]/55 [@media(max-height:820px)]:hidden">A equipe do parque nunca pede sua senha nem o código.</p>
@@ -702,7 +703,7 @@ function Estacionamento({ api }: { api: Api; me: Me | null }) {
   const load = useCallback(() => { void api<NonNullable<typeof d>>({ action: 'parking' }).then((r) => { if (r.ok) { setD(r); setDate((x) => x || r.today); } else setErr(r.error); }); }, [api]);
   useEffect(load, [load]);
   // enquanto tem Pix aguardando, confere a cada 8 s (o QR aparece sozinho quando o pagamento cai)
-  const waiting = !!d?.tickets.some((t) => t.status === 'aguardando');
+  const waiting = !!d?.tickets?.some((t) => t.status === 'aguardando');
   useEffect(() => { if (!waiting) return; const t = setInterval(load, 8000); return () => clearInterval(t); }, [waiting, load]);
   const buy = async () => {
     setBusy(true); setErr(null);
@@ -715,8 +716,8 @@ function Estacionamento({ api }: { api: Api; me: Me | null }) {
   if (!d && !err) return <Panel><Loading /></Panel>;
   if (!d) return <Panel><Title t="Estacionamento" s="" /><Err m={err} /></Panel>;
   const max = new Date(Date.parse(`${d.today}T12:00:00Z`) + d.days_ahead * 86400e3).toISOString().slice(0, 10);
-  const active = d.tickets.filter((t) => t.status === 'aguardando' || t.status === 'pago');
-  const old = d.tickets.filter((t) => t.status === 'usado' || t.status === 'expirado');
+  const active = (d.tickets ?? []).filter((t) => t.status === 'aguardando' || t.status === 'pago');
+  const old = (d.tickets ?? []).filter((t) => t.status === 'usado' || t.status === 'expirado');
   return (
     <Panel>
       <Title t="Estacionamento" s="Escolha o dia, pague pelo Pix e use o QR Code na cancela. Cada QR vale UMA entrada, só no dia escolhido." />

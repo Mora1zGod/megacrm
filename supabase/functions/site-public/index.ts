@@ -23,7 +23,7 @@
 
 import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
-import { AsaasError, asaasFetch, centsToAsaas, loadAsaas } from '../_shared/asaas.ts';
+import { AsaasError, asaasDue, asaasFetch, centsToAsaas, loadAsaas } from '../_shared/asaas.ts';
 import { getCredential } from '../_shared/credentials.ts';
 import { GetnetError, getnetFetch, loadGetnet } from '../_shared/getnet.ts';
 import { welcomeAfterSitePaid } from '../_shared/soc-welcome.ts';
@@ -110,6 +110,22 @@ function clientIp(req: Request): string | null {
 function dayInAcre(offsetDays = 0): string {
   const d = new Date(Date.now() - 5 * 3600_000 + offsetDays * 86400_000);
   return d.toISOString().slice(0, 10);
+}
+
+// Chave do pedido nesta aba (03/12/2026): depois do F5 a página volta ao pedido sem pedir o CPF de novo e sem guardar CPF no navegador.
+// tok = HMAC-SHA256(service role, 'site-order:<id>') — não vai para o banco; o navegador guarda só código + tok (sessionStorage da aba).
+async function orderToken(id: unknown): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`site-order:${String(id)}`)));
+  return btoa(String.fromCharCode(...sig)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function canSeeOrder(o: Record<string, unknown> | null, cpf: string, tok: string): Promise<boolean> {
+  if (!o) return false;
+  if (cpf.length === 11) return o.holder_cpf === cpf;
+  if (!/^[A-Za-z0-9_-]{43}$/.test(tok)) return false;
+  const want = await orderToken(o.id);
+  let d = 0; for (let i = 0; i < want.length; i++) d |= want.charCodeAt(i) ^ tok.charCodeAt(i);
+  return d === 0;
 }
 
 function newCode(): string {
@@ -376,18 +392,18 @@ Deno.serve(async (req) => {
       const cep = digits(h.cep);
       const city = clean(h.city, 80);
       const uf = typeof h.uf === 'string' ? h.uf.trim().toUpperCase() : '';
-      // Endereço: obrigatório no cartão (a Getnet pede endereço de cobrança); no Pix é opcional, mas se vier tem de ser válido.
-      const hasAddr = !!(cep || city || uf);
-      if (method === 'card' || hasAddr) {
-        if (cep.length !== 8) return fail('CEP inválido.');
-        if (!city || city.length < 2) return fail('Informe a cidade.');
-        if (!UFS.has(uf)) return fail('Escolha o estado.');
-      }
+      // Endereço de cobrança do cartão: o ASAAS exige só CEP + número (docs: creditCardHolderInfo); a Getnet pede o endereço completo.
+      // No Pix é opcional. Cidade/estado, quando vierem, têm de ser válidos.
+      const getnet = method === 'card' && site.settings.card_provider === 'getnet';
+      if (method === 'card' && cep.length !== 8) return fail('Informe o CEP (o cartão pede o CEP de cobrança).');
+      if (cep && cep.length !== 8) return fail('CEP inválido.');
+      if (getnet && (!city || city.length < 2)) return fail('Informe a cidade.');
+      if ((getnet || uf) && !UFS.has(uf)) return fail('Escolha o estado.');
       const street = clean(h.street, 60);
       const number = clean(h.number, 10);
       const district = clean(h.district, 40);
       const complement = clean(h.complement, 60);
-      if (method === 'card' && (!street || street.length < 3)) return fail('Informe a rua (o cartão pede o endereço de cobrança).');
+      if (getnet && (!street || street.length < 3)) return fail('Informe a rua (o cartão pede o endereço de cobrança).');
       if (method === 'card' && !number) return fail('Informe o número da casa (ou "S/N").');
 
       const depsIn = Array.isArray(body.dependents) ? body.dependents : [];
@@ -423,7 +439,7 @@ Deno.serve(async (req) => {
         .eq('org_id', orgId).eq('holder_cpf', cpf).eq('price_id', priceId).eq('status', 'aguardando_pagamento').eq('payment_method', 'pix')
         .gte('created_at', since24).not('pix_payload', 'is', null).order('created_at', { ascending: false }).limit(1);
       const reuse = (same ?? [])[0] as Record<string, unknown> | undefined;
-      if (!carne && method === 'pix' && reuse && !reuse.carne_installments && String(reuse.due_date ?? '') >= dayInAcre()) return jsonResponse({ ok: true, code: reuse.code, reused: true });
+      if (!carne && method === 'pix' && reuse && !reuse.carne_installments && String(reuse.due_date ?? '') >= dayInAcre()) return jsonResponse({ ok: true, code: reuse.code, reused: true, tok: await orderToken(reuse.id) });
 
       if (ip) {
         const { count } = await db.from('site_orders').select('id', { count: 'exact', head: true }).eq('ip', ip).gte('created_at', since30);
@@ -481,13 +497,13 @@ Deno.serve(async (req) => {
       if (method === 'card' && site.settings.card_provider !== 'getnet') {
         // cartão no próprio site (ASAAS): o pedido fica aguardando; o cliente digita o cartão na página do pedido (card_charge)
         await db.from('site_orders').update({ card_provider: 'asaas' }).eq('id', order.id);
-        return jsonResponse({ ok: true, code: order.code });
+        return jsonResponse({ ok: true, code: order.code, tok: await orderToken(order.id) });
       }
       if (method === 'card') {
         try {
           const { data: full } = await db.from('site_orders').select('*').eq('id', order.id).single();
           const url = await createCardIntent(db, orgId, full as Record<string, unknown>, plan.name);
-          return jsonResponse({ ok: true, code: order.code, pay_url: url });
+          return jsonResponse({ ok: true, code: order.code, tok: await orderToken(order.id), pay_url: url });
         } catch (e) {
           const msg = e instanceof Error ? e.message : 'Falha na Getnet.';
           await db.from('site_orders').update({ status: 'falhou', error_message: msg.slice(0, 500) }).eq('id', order.id);
@@ -516,7 +532,7 @@ Deno.serve(async (req) => {
             customer: customerId,
             billingType: 'PIX',
             value: centsToAsaas(amount),
-            dueDate: due,
+            dueDate: asaasDue(due),
             description: `${plan.name} — ${price.people} pessoa(s) — ${carne ? 'entrada do carnê — ' : ''}pedido ${order.code}`.slice(0, 500),
             externalReference: `site:${order.id}`,
           }),
@@ -535,31 +551,31 @@ Deno.serve(async (req) => {
         console.error(JSON.stringify({ event: 'site_checkout_asaas_error', order: order.code, message: msg }));
         return fail('Não conseguimos gerar o Pix agora. Tente de novo em alguns minutos ou fale com a gente pelo WhatsApp.', 502);
       }
-      return jsonResponse({ ok: true, code: order.code });
+      return jsonResponse({ ok: true, code: order.code, tok: await orderToken(order.id) });
     }
 
     // ------------------------------------------------------------------ status
     if (action === 'status') {
       const code = String(body.code ?? '').trim().toUpperCase();
-      const cpf = digits(body.cpf);
-      if (!CODE_RE.test(code) || cpf.length !== 11) return fail('Pedido não encontrado.', 404);
+      const cpf = digits(body.cpf); const tok = String(body.tok ?? '');
+      if (!CODE_RE.test(code) || (cpf.length !== 11 && !tok)) return fail('Pedido não encontrado.', 404);
       if (tooManyLookups(clientIp(req)) && body.poll !== true) return fail('Muitas consultas seguidas. Espere alguns minutos.', 429);
       const { data } = await db.from('site_orders').select(ORDER_COLS).eq('org_id', orgId).eq('code', code).maybeSingle();
       let o = data as Record<string, unknown> | null;
-      if (!o || o.holder_cpf !== cpf) return fail('Pedido não encontrado.', 404);
+      if (!o || !(await canSeeOrder(o, cpf, tok))) return fail('Pedido não encontrado.', 404);
       o = await expireIfLate(db, o);
-      return jsonResponse({ ok: true, order: orderView(o, true) });
+      return jsonResponse({ ok: true, order: orderView(o, true), tok: await orderToken(o.id) });
     }
 
     // ------------------------------------------------------------------ card_pay
     if (action === 'card_pay') {
       const code = String(body.code ?? '').trim().toUpperCase();
-      const cpf = digits(body.cpf);
-      if (!CODE_RE.test(code) || cpf.length !== 11) return fail('Pedido não encontrado.', 404);
+      const cpf = digits(body.cpf); const tok = String(body.tok ?? '');
+      if (!CODE_RE.test(code) || (cpf.length !== 11 && !tok)) return fail('Pedido não encontrado.', 404);
       if (tooManyLookups(clientIp(req))) return fail('Muitas consultas seguidas. Espere alguns minutos.', 429);
       const { data } = await db.from('site_orders').select('*').eq('org_id', orgId).eq('code', code).maybeSingle();
       let o = data as Record<string, unknown> | null;
-      if (!o || o.holder_cpf !== cpf) return fail('Pedido não encontrado.', 404);
+      if (!o || !(await canSeeOrder(o, cpf, tok))) return fail('Pedido não encontrado.', 404);
       o = await expireIfLate(db, o);
       if (o.payment_method !== 'card' || o.status !== 'aguardando_pagamento' || o.card_provider === 'asaas') return fail('Este pedido não está aguardando pagamento com cartão.', 409);
       if (!site.settings.card_enabled) return fail('O cartão pelo site está pausado no momento. Fale com a gente pelo WhatsApp.');
@@ -577,13 +593,13 @@ Deno.serve(async (req) => {
     // ------------------------------------------------------------------ card_charge (ASAAS, no site)
     if (action === 'card_charge') {
       const code = String(body.code ?? '').trim().toUpperCase();
-      const cpf = digits(body.cpf);
-      if (!CODE_RE.test(code) || cpf.length !== 11) return fail('Pedido não encontrado.', 404);
+      const cpf = digits(body.cpf); const tok = String(body.tok ?? '');
+      if (!CODE_RE.test(code) || (cpf.length !== 11 && !tok)) return fail('Pedido não encontrado.', 404);
       const ip = clientIp(req);
       if (tooManyLookups(ip)) return fail('Muitas tentativas seguidas. Espere alguns minutos.', 429);
       const { data } = await db.from('site_orders').select('*').eq('org_id', orgId).eq('code', code).maybeSingle();
       let o = data as Record<string, unknown> | null;
-      if (!o || o.holder_cpf !== cpf) return fail('Pedido não encontrado.', 404);
+      if (!o || !(await canSeeOrder(o, cpf, tok))) return fail('Pedido não encontrado.', 404);
       o = await expireIfLate(db, o);
       if (o.status === 'pago') return jsonResponse({ ok: true, paid: true });
       if (o.payment_method !== 'card' || o.card_provider !== 'asaas' || o.status !== 'aguardando_pagamento') return fail('Este pedido não está aguardando pagamento com cartão.', 409);
@@ -638,7 +654,7 @@ Deno.serve(async (req) => {
           body: JSON.stringify({
             customer: customerId,
             billingType: 'CREDIT_CARD',
-            dueDate: dayInAcre(),
+            dueDate: asaasDue(dayInAcre()),
             // 1x = só value; parcelado = installmentCount + totalValue (o ASAAS divide; diferença na última)
             ...(n > 1 ? { installmentCount: n, totalValue: centsToAsaas(amount) } : { value: centsToAsaas(amount) }),
             description: `${o.plan_name} — ${o.people} pessoa(s) — ${o.carne_installments ? 'entrada do carnê — ' : ''}pedido ${code}`.slice(0, 500),

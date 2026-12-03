@@ -90,6 +90,15 @@ export function lastOrder(): string | null {
 export function rememberedCpf(code: string): string | null {
   return orderCpf.get(code) ?? null;
 }
+// Chave do pedido (03/12/2026): o servidor devolve um "tok" que abre SÓ aquele pedido. Guardado na aba (sessionStorage, some ao fechar)
+// para o F5 / volta do cartão continuarem a compra sem pedir o CPF. Não é dado pessoal (é uma assinatura do servidor).
+export function rememberOrderTok(code: string, tok: string | undefined) {
+  if (!tok || !/^[A-Za-z0-9_-]{43}$/.test(tok)) return;
+  try { sessionStorage.setItem('amai_site_last_order', code); sessionStorage.setItem(`amai_site_tok:${code}`, tok); } catch { /* sem storage */ }
+}
+export function orderTok(code: string): string | null {
+  try { return sessionStorage.getItem(`amai_site_tok:${code}`); } catch { return null; }
+}
 
 export const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
 export const maskCep = (v: string) => v.replace(/\D/g, '').slice(0, 8).replace(/^(\d{5})(\d)/, '$1-$2');
