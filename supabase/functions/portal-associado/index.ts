@@ -426,6 +426,28 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: true, next: 'code', ticket: o.id, channel: o.channel, reused: o.reused });
     }
 
+    // ------------------------------------------------------------ aparelho confiável: volta sem senha (até 30 dias)
+    // "Este aparelho é meu" = o sócio continua conectado neste aparelho. A sessão é a mesma de sempre (12 h, cai com 30 min parado);
+    // quando ela cai, o portal pede uma nova com o token do aparelho. Senha nova, "Sair de todos" ou bloqueio da equipe derrubam o aparelho.
+    if (action === 'resume') {
+      if (await countEvents(db, 'ip', ip, ['aparelho_invalido'], 15) >= 20) return fail('Muitas tentativas. Entre com CPF e senha.', 429);
+      const dev = String(body.device ?? '');
+      let dv: { org_id: string; member_id: string; expires_at: string; revoked_at: string | null } | null = null;
+      if (/^[A-Za-z0-9_-]{40,60}$/.test(dev)) {
+        const { data: d } = await db.from('portal_devices').select('org_id, member_id, expires_at, revoked_at').eq('device_hash', await sha256hex(dev)).maybeSingle();
+        dv = d as typeof dv;
+      }
+      if (!dv || dv.org_id !== org || dv.revoked_at || Date.parse(dv.expires_at) <= Date.now()) {
+        await event(db, org, null, 'aparelho_invalido', false, ip);
+        return fail('Entre com CPF e senha.', 401);
+      }
+      const { data: accData } = await db.from('portal_accounts').select('disabled').eq('member_id', dv.member_id).maybeSingle();
+      if ((accData as { disabled?: boolean } | null)?.disabled) return fail('Acesso bloqueado. Fale com a Central de Atendimento.', 403);
+      const s = await newSession(db, org, dv.member_id, ip, ua, false);
+      await event(db, org, dv.member_id, 'entrou_aparelho_confiavel', true, ip);
+      return jsonResponse({ ok: true, token: s.token });
+    }
+
     // ------------------------------------------------------------ confirma o código do login
     if (action === 'verify') {
       const o = await checkOtp(db, String(body.ticket ?? ''), digits(body.code), 'login', ip);
