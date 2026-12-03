@@ -1370,3 +1370,7 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   (`users.begin_time/end_time`) = dia da próxima visita marcada em que ela está na lista (`soc_visits.people[].id` = 'titular' ou id do dependente);
   sem visita = janela vencida (01/01/2000) — fica cadastrada com o rosto, mas não passa. Remarcar/cancelar = `gate_modify` (modify_objects) na próxima
   conferência; o rosto não é reenviado. Janela 00:00 (contado como UTC) até 23:59:59 + 5 h: cobre o dia do Acre com o aparelho em hora local ou UTC.
+- Na hora (`20261203500000_catracas_na_hora.sql`): trigger `zz_soc_gate_poke` em soc_visits/soc_face_photos/soc_installments/soc_members/soc_dependents
+  zera `gate_synced_at` das catracas da org → a conferência roda na próxima consulta do aparelho (~30 s) em vez de esperar 2 min.
+- Boas-vindas no WhatsApp `amai_boas_vindas_v3`+: 3 variáveis (nome, plano, nº) + botão URL fixo do portal (a v2, com o link numa variável, foi
+  recusada); `soc-welcome` manda 3 parâmetros quando o nome termina em `_v3` ou maior.
