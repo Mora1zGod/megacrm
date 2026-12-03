@@ -1366,3 +1366,7 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   (edge, fila vazia, máx. 1x/2 min) compara com `soc_gate_state` e enfileira gate_users + gate_groups (grupo `gate_group_id`, padrão 1 — ASSUMIDO)
   + gate_photo (bucket dos sócios, reduzida a 720 px) ou gate_delete. Foto aceita no titular → `facial_status = 'cadastrado'`.
 - Tela: Ponto → Aparelhos (cartão da catraca: Enviar sócios, Reenviar sócios, Tirar todos, contadores e últimas passagens — `soc_gate_status`).
+- Agendamento (`20261203480000_catracas_agendamento.sql`): com `site_settings.visit_enabled`, cada pessoa recebe na catraca uma JANELA
+  (`users.begin_time/end_time`) = dia da próxima visita marcada em que ela está na lista (`soc_visits.people[].id` = 'titular' ou id do dependente);
+  sem visita = janela vencida (01/01/2000) — fica cadastrada com o rosto, mas não passa. Remarcar/cancelar = `gate_modify` (modify_objects) na próxima
+  conferência; o rosto não é reenviado. Janela 00:00 (contado como UTC) até 23:59:59 + 5 h: cobre o dia do Acre com o aparelho em hora local ou UTC.

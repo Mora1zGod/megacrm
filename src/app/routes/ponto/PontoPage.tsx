@@ -548,6 +548,8 @@ function DeviceDialog({ lookups, onClose }: { lookups: PontoLookups; onClose: ()
 // ============================================================================ Catraca de sócios
 interface GateStatus {
   want: number;
+  today_ok?: number;
+  visit_required?: boolean;
   users: number;
   photos: number;
   queue: number;
@@ -612,7 +614,9 @@ function GatePanel({ device: d, onChanged }: { device: Device; onChanged: () => 
         <>
           <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
             {[
-              ['Podem entrar', st.want, 'em dia, contrato vigente e com foto'],
+              st.visit_required
+                ? ['Liberados hoje', st.today_ok ?? 0, `com visita marcada para hoje · ${st.want} em dia com foto`]
+                : ['Podem entrar', st.want, 'em dia, contrato vigente e com foto'],
               ['Cadastrados', st.users, 'na catraca'],
               ['Com rosto', st.photos, 'foto aceita pela catraca'],
               ['Entradas hoje', st.today, st.queue ? `${st.queue} envio(s) na fila` : 'fila vazia'],

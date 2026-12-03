@@ -370,7 +370,9 @@ async function handleResult(db: any, d: Device, body: { uuid?: string; endpoint?
       for (const v of values) {
         await db.from('ponto_device_cmds').insert({
           org_id: d.org_id, device_id: d.id, kind: 'raw', endpoint: 'modify_objects',
-          body: { object: 'users', values: { name: v.name, registration: v.registration ?? '' }, where: { users: { id: v.id } } },
+          body: { object: 'users', where: { users: { id: v.id } }, values: {
+            name: v.name, registration: v.registration ?? '',
+            ...(v.begin_time !== undefined ? { begin_time: v.begin_time, end_time: v.end_time } : {}) } },
         });
       }
     }
@@ -387,6 +389,9 @@ async function handleResult(db: any, d: Device, body: { uuid?: string; endpoint?
       for (const c of cmds) {
         await db.rpc('soc_gate_photo_result', { p_device: d.id, p_person: c.body?.person_id, p_path: c.body?.path, p_error: errText });
       }
+    } else if (cmds[0].kind === 'gate_modify') {
+      const id = Number(((cmds[0].body?.where as Record<string, Record<string, unknown>> | undefined)?.users ?? {}).id ?? 0);
+      if (id) await db.rpc('soc_gate_users_failed', { p_device: d.id, p_user_ids: [id] });
     } else if (['gate_users', 'gate_groups', 'gate_user_one', 'gate_group_one'].includes(cmds[0].kind)) {
       const ids = ((cmds[0].body?.values as Record<string, unknown>[]) ?? []).map((v) => Number(v.id ?? v.user_id)).filter(Boolean);
       if (ids.length) await db.rpc('soc_gate_users_failed', { p_device: d.id, p_user_ids: ids });
