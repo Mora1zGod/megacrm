@@ -19,7 +19,7 @@
 import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse } from '../_shared/cors.ts';
 import { getCredential } from '../_shared/credentials.ts';
-import { asaasToCents } from '../_shared/asaas.ts';
+import { asaasFetch, asaasToCents, loadAsaas } from '../_shared/asaas.ts';
 import { welcomeAfterSitePaid } from '../_shared/soc-welcome.ts';
 
 const UUID_RE = /^[0-9a-f-]{36}$/i;
@@ -32,6 +32,8 @@ function safeEqual(a: string, b: string): boolean {
   for (let i = 0; i < ea.length; i++) diff |= ea[i] ^ eb[i];
   return diff === 0;
 }
+
+const PAID_EVENTS = ['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED_IN_CASH'];
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return jsonResponse({ ok: false }, { status: 405 });
@@ -51,9 +53,25 @@ Deno.serve(async (req) => {
     return jsonResponse({ ok: true, ignored: 'json' });
   }
   const event = String(body.event ?? '');
-  const pay = body.payment ?? {};
+  let pay = body.payment ?? {};
   const providerId = typeof pay.id === 'string' ? pay.id : '';
   if (!event.startsWith('PAYMENT_') || !providerId) return jsonResponse({ ok: true, ignored: event });
+  // Pagamento: NÃO confia só no corpo do aviso (03/12/2026). Confere direto no ASAAS (GET /payments/{id}) e usa o que ele
+  // responder — valor, situação e referência. Aviso falso com o token certo não consegue dar baixa num pagamento que não existe.
+  if (PAID_EVENTS.includes(event)) {
+    try {
+      const real = await asaasFetch(await loadAsaas(org), `/payments/${encodeURIComponent(providerId)}`);
+      if (String(real.id ?? '') !== providerId) return jsonResponse({ ok: true, ignored: 'pagamento não confere' });
+      if (!['CONFIRMED', 'RECEIVED', 'RECEIVED_IN_CASH'].includes(String(real.status ?? ''))) {
+        console.warn(JSON.stringify({ event: 'asaas_webhook_status_diverge', asaas_event: event, status: real.status, id: providerId }));
+        return jsonResponse({ ok: true, ignored: 'no ASAAS o pagamento não está pago' });
+      }
+      pay = real;
+    } catch (err) {
+      console.error(JSON.stringify({ event: 'asaas_webhook_check_failed', id: providerId, message: err instanceof Error ? err.message.slice(0, 200) : String(err) }));
+      return jsonResponse({ ok: false }, { status: 500 });   // o ASAAS reenvia
+    }
+  }
 
   const db = getAdminClient();
   const ext = typeof pay.externalReference === 'string' ? pay.externalReference : '';

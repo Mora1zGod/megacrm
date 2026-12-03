@@ -8,6 +8,7 @@ import { CalendarPlus, Check, FileText, History, Pencil, Plus, RotateCcw, ScanFa
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { getSupabase } from '@/lib/supabase';
+import { usePermission } from '../../providers/PermissionsProvider';
 import { Card, Field, Notice, Select } from './formParts';
 import { NoteDialog } from './SociosListParts';
 import { addendumApplicability, ageOn, birthdayAt, firstChargeMonth, fmtMonth, isFreeChild, maintenanceCents, payingPeople } from './socRules';
@@ -160,7 +161,15 @@ export function ContractTab({ ctx, onChanged }: { ctx: Ctx; onChanged: (m: Membe
   const [saving, setSaving] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [migrate, setMigrate] = useState(false);
-  useEffect(() => { setF(pick(member)); }, [member]);
+  // contrato ativo: dados do instrumento travados (o banco também trava); vazio ainda pode preencher; corrigir = administrador com motivo
+  const perms = usePermission();
+  const canFix = perms.can('socios.addendum_approve');
+  const locked = !['rascunho', 'aguardando_documentos', 'aguardando_aceite'].includes(member.contract_status);
+  const [fixing, setFixing] = useState(false);
+  const [fixReason, setFixReason] = useState('');
+  const orig = pick(member);
+  const lock = (k: keyof typeof orig) => !canManage || (locked && !fixing && orig[k] !== '' && orig[k] !== 'a_validar');
+  useEffect(() => { setF(pick(member)); setFixing(false); setFixReason(''); }, [member]);
   useEffect(() => {
     if (!member.price_id) { setPrice(null); return; }
     void getSupabase().from('soc_plan_prices').select('id, plan_id, lote, people, price_cents, valid_from, valid_to, note, created_at').eq('id', member.price_id).maybeSingle()
@@ -172,6 +181,14 @@ export function ContractTab({ ctx, onChanged }: { ctx: Ctx; onChanged: (m: Membe
     if (f.start_date && f.renewal_date && f.renewal_date < f.start_date) { toast.error('Fim da vigência antes do início.'); return; }
     setSaving(true);
     const row = Object.fromEntries(changed.map((k) => [k, f[k] || null]));
+    if (fixing) {
+      if (fixReason.trim().length < 5) { setSaving(false); toast.error('Informe o motivo da correção (mínimo 5 letras).'); return; }
+      const { error: fe } = await getSupabase().rpc('soc_member_contract_fix', { p_member: member.id, p: Object.fromEntries(changed.map((k) => [k, f[k] || ''])), p_reason: fixReason.trim() });
+      setSaving(false);
+      if (fe) { toast.error('Não foi possível corrigir', { description: dbError(fe.message) }); return; }
+      toast.success('Dados do contrato corrigidos (com motivo no histórico)');
+      ctx.reload(); return;
+    }
     const { data, error } = await getSupabase().from('soc_members').update(row).eq('id', member.id).eq('updated_at', member.updated_at).select(MEMBER_SELECT).maybeSingle();
     setSaving(false);
     if (error) { toast.error('Não foi possível salvar', { description: dbError(error.message) }); return; }
@@ -209,20 +226,25 @@ export function ContractTab({ ctx, onChanged }: { ctx: Ctx; onChanged: (m: Membe
         <p className="mt-3 text-xs text-[var(--color-text-muted)]">Trocar o plano é migração (com motivo e histórico), nunca troca simples. O preço contratado fica guardado mesmo se a tabela mudar.</p>
       </Card>
 
-      <Card title="Dados do instrumento assinado" icon={<FileText className="h-4 w-4" />}>
+      <Card title="Dados do instrumento assinado" icon={<FileText className="h-4 w-4" />}
+        actions={locked && canManage && canFix && !fixing && <Button size="sm" variant="outline" onClick={() => setFixing(true)}><Pencil className="h-3.5 w-3.5" /> Corrigir dados do contrato</Button>}>
+        {locked && !fixing && <div className="mb-3"><Notice>Contrato ativo: os dados já preenchidos ficam travados. Campo vazio ainda pode ser preenchido. {canFix ? 'Para corrigir um erro, use "Corrigir dados do contrato" (fica no histórico com o motivo).' : 'Para corrigir um erro, peça a um administrador.'}</Notice></div>}
+        {fixing && <div className="mb-3"><Notice tone="warn">Correção de contrato ativo: altere o que estiver errado e informe o motivo. Fica no histórico do sócio.</Notice></div>}
         <div className="grid gap-3 @min-[700px]/mem:grid-cols-3">
-          <Field label="Nº do passaporte / contrato"><input className={inputCls} value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} disabled={!canManage} maxLength={40} /></Field>
-          <Field label="Data do contrato"><input className={inputCls} type="date" value={f.contract_date} onChange={(e) => setF({ ...f, contract_date: e.target.value })} disabled={!canManage} /></Field>
-          <Field label="Marco de início" help="Contratação ou inauguração, conforme o contrato."><Select value={(f.start_milestone || 'a_validar') as string} onChange={(v) => setF({ ...f, start_milestone: v })} options={MILESTONE as Record<string, string>} disabled={!canManage} /></Field>
-          <Field label="Início da vigência"><input className={inputCls} type="date" value={f.start_date} onChange={(e) => setF({ ...f, start_date: e.target.value })} disabled={!canManage} /></Field>
-          <Field label="Fim da vigência"><input className={inputCls} type="date" value={f.renewal_date} onChange={(e) => setF({ ...f, renewal_date: e.target.value })} disabled={!canManage} /></Field>
-          <Field label="Pessoas no contrato"><input className={inputCls} inputMode="numeric" value={f.people_count} onChange={(e) => setF({ ...f, people_count: onlyDigits(e.target.value).slice(0, 2) })} disabled={!canManage} /></Field>
-          <Field label="Versão contratual"><input className={inputCls} value={f.contract_version} onChange={(e) => setF({ ...f, contract_version: e.target.value })} disabled={!canManage} maxLength={80} /></Field>
-          <Field label="Cedente (conforme o instrumento)" help="O sistema nunca troca o cedente sozinho."><input className={inputCls} value={f.cedente_name} onChange={(e) => setF({ ...f, cedente_name: e.target.value })} disabled={!canManage} maxLength={160} /></Field>
-          <Field label="CNPJ do cedente"><input className={inputCls} inputMode="numeric" value={maskCnpj(f.cedente_cnpj)} onChange={(e) => setF({ ...f, cedente_cnpj: onlyDigits(e.target.value) })} disabled={!canManage} /></Field>
+          <Field label="Nº do passaporte / contrato"><input className={inputCls} value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} disabled={lock('titulo')} maxLength={40} /></Field>
+          <Field label="Data do contrato"><input className={inputCls} type="date" value={f.contract_date} onChange={(e) => setF({ ...f, contract_date: e.target.value })} disabled={lock('contract_date')} /></Field>
+          <Field label="Marco de início" help="Contratação ou inauguração, conforme o contrato."><Select value={(f.start_milestone || 'a_validar') as string} onChange={(v) => setF({ ...f, start_milestone: v })} options={MILESTONE as Record<string, string>} disabled={lock('start_milestone')} /></Field>
+          <Field label="Início da vigência"><input className={inputCls} type="date" value={f.start_date} onChange={(e) => setF({ ...f, start_date: e.target.value })} disabled={lock('start_date')} /></Field>
+          <Field label="Fim da vigência"><input className={inputCls} type="date" value={f.renewal_date} onChange={(e) => setF({ ...f, renewal_date: e.target.value })} disabled={lock('renewal_date')} /></Field>
+          <Field label="Pessoas no contrato"><input className={inputCls} inputMode="numeric" value={f.people_count} onChange={(e) => setF({ ...f, people_count: onlyDigits(e.target.value).slice(0, 2) })} disabled={lock('people_count')} /></Field>
+          <Field label="Versão contratual"><input className={inputCls} value={f.contract_version} onChange={(e) => setF({ ...f, contract_version: e.target.value })} disabled={lock('contract_version')} maxLength={80} /></Field>
+          <Field label="Cedente (conforme o instrumento)" help="O sistema nunca troca o cedente sozinho."><input className={inputCls} value={f.cedente_name} onChange={(e) => setF({ ...f, cedente_name: e.target.value })} disabled={lock('cedente_name')} maxLength={160} /></Field>
+          <Field label="CNPJ do cedente"><input className={inputCls} inputMode="numeric" value={maskCnpj(f.cedente_cnpj)} onChange={(e) => setF({ ...f, cedente_cnpj: onlyDigits(e.target.value) })} disabled={lock('cedente_cnpj')} /></Field>
         </div>
         {ced && <div className="mt-3"><Notice tone="warn">O CNPJ deste contrato ({fmtCnpj(f.cedente_cnpj)}) é diferente do cedente do plano ({fmtCnpj(plan?.cedente_cnpj ?? null)}). Confira com o documento assinado.</Notice></div>}
-        {canManage && changed.length > 0 && <div className="mt-3 flex justify-end gap-2"><Button variant="outline" onClick={() => setF(pick(member))}>Descartar</Button><Button onClick={() => void save()} loading={saving}>Salvar contrato</Button></div>}
+        {fixing && <label className="mt-3 flex flex-col gap-1 text-xs font-medium text-[var(--color-text-secondary)]">Motivo da correção (obrigatório)
+          <input className={inputCls} value={fixReason} maxLength={300} placeholder="Ex.: nº digitado errado, conferido com o contrato assinado" onChange={(e) => setFixReason(e.target.value)} /></label>}
+        {canManage && (changed.length > 0 || fixing) && <div className="mt-3 flex justify-end gap-2"><Button variant="outline" onClick={() => { setF(pick(member)); setFixing(false); setFixReason(''); }}>{fixing ? 'Cancelar correção' : 'Descartar'}</Button><Button onClick={() => void save()} loading={saving} disabled={!changed.length}>{fixing ? 'Salvar correção' : 'Salvar contrato'}</Button></div>}
       </Card>
       {statusOpen && <ContractStatusDialog member={member} plan={plan} onClose={() => setStatusOpen(false)} onDone={() => { setStatusOpen(false); ctx.reload(); }} />}
       {migrate && <MigratePlanDialog member={member} plans={ctx.plans} current={plan} onClose={() => setMigrate(false)} onDone={() => { setMigrate(false); ctx.reload(); }} />}

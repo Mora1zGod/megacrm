@@ -1,7 +1,7 @@
 -- Baixa do pedido do site (site_order_paid) — trecho final reescrito de um jeito só (03/12/2026).
 -- Motivo: rodar as atualizações cumulativas várias vezes aninhou o bloco do carnê (IF carnê … ELSE IF NOT v_created … IF carnê …).
 -- Funcionava, mas o sócio que JÁ existia e comprava pelo carnê não ganhava nº/vigente, e cada atualização aninhava de novo.
--- Também: passa a preencher início e vigência do plano (AMAI PRIME = 12 meses a partir da compra), só se estiverem vazios.
+-- Também: cada compra vira passaporte novo (mesmo CPF já sócio) e passa a preencher início e vigência do plano (AMAI PRIME = 12 meses a partir da compra), só se estiverem vazios.
 -- Troca o texto entre o fim do cadastro dos dependentes e o registro do histórico. Idempotente (marcador "amai: baixa v2").
 SET search_path TO whatsapp_hub, extensions, public;
 
@@ -41,6 +41,24 @@ BEGIN
 $n$;
   s := substr(d, 1, a - 1) || v_new || substr(d, b);
   EXECUTE s;
+END $do$;
+
+-- a mesma pessoa (CPF) pode ter mais de um passaporte: sai a trava de 1 sócio por CPF (fica o índice para busca)
+ALTER TABLE whatsapp_hub.soc_members DROP CONSTRAINT IF EXISTS soc_members_org_id_holder_cpf_key;
+CREATE INDEX IF NOT EXISTS soc_members_org_cpf_idx ON whatsapp_hub.soc_members (org_id, holder_cpf);
+
+-- Cada compra no site = um PASSAPORTE NOVO, mesmo que o CPF já seja sócio (Gabriel, 03/12/2026). Só reaproveita o cadastro
+-- que ainda não virou passaporte: sem nº e com o contrato em aberto (ex.: cadastro feito pela equipe esperando o pagamento).
+DO $do$
+DECLARE d text;
+  v_old text := 'SELECT id INTO v_member FROM soc_members WHERE org_id = o.org_id AND holder_cpf = o.holder_cpf;';
+  v_new text := 'SELECT id INTO v_member FROM soc_members WHERE org_id = o.org_id AND holder_cpf = o.holder_cpf AND titulo IS NULL'
+             || ' AND contract_status IN (''rascunho'', ''aguardando_documentos'', ''aguardando_aceite'') ORDER BY created_at DESC LIMIT 1;';
+BEGIN
+  d := pg_get_functiondef('whatsapp_hub.site_order_paid(uuid, date, bigint, text)'::regprocedure);
+  IF position(v_new in d) > 0 THEN RETURN; END IF;
+  IF position(v_old in d) = 0 THEN RAISE EXCEPTION 'baixa canonica: busca do sócio pelo CPF não encontrada em site_order_paid'; END IF;
+  EXECUTE replace(d, v_old, v_new);
 END $do$;
 
 -- sócios do site que ficaram sem início/vigência (com a regra do plano em meses)

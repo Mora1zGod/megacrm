@@ -60,10 +60,7 @@ BEGIN
   IF length(v_name) < 5 OR position(' ' in v_name) = 0 THEN RAISE EXCEPTION 'Informe o nome completo do novo titular.'; END IF;
   IF NOT _recad_cpf_ok(v_cpf) THEN RAISE EXCEPTION 'CPF do novo titular inválido.'; END IF;
   IF v_cpf = m.holder_cpf THEN RAISE EXCEPTION 'O novo titular é a mesma pessoa.'; END IF;
-  IF EXISTS (SELECT 1 FROM soc_members x WHERE x.org_id = m.org_id AND x.holder_cpf = v_cpf AND x.id <> m.id
-               AND x.contract_status NOT IN ('encerrado', 'rescindido', 'transferido')) THEN
-    RAISE EXCEPTION 'Esse CPF já é titular de outro passaporte ativo.';
-  END IF;
+  -- a mesma pessoa pode ter mais de um passaporte (cada compra é um passaporte)
   IF v_email IS NOT NULL AND v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' THEN RAISE EXCEPTION 'E-mail inválido.'; END IF;
   IF v_phone IS NOT NULL AND length(v_phone) NOT BETWEEN 10 AND 13 THEN RAISE EXCEPTION 'Celular inválido.'; END IF;
   BEGIN v_birth := nullif(p->>'birth', '')::date; EXCEPTION WHEN others THEN RAISE EXCEPTION 'Data de nascimento inválida.'; END;
