@@ -76,7 +76,9 @@ function Agenda({ canManage }: { canManage: boolean }) {
   };
   const active = (rows ?? []).filter((v) => v.status !== 'cancelada');
   return (
-    <Panel icon={<CalendarDays className="h-5 w-5" />} title="Visitas agendadas" subtitle="O associado agenda pelo portal. Marque quem chegou."
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(320px,420px)_1fr]">
+      <MonthCalendar day={day} onPick={setDay} version={rows} />
+    <Panel icon={<CalendarDays className="h-5 w-5" />} title={`Visitas de ${fmtD(day)}`} subtitle="O associado agenda pelo portal. Marque quem chegou."
       actions={<input type="date" className={`${fieldCls} !w-40 shrink-0`} value={day} onChange={(e) => setDay(e.target.value)} aria-label="Dia" />}>
       {err && <p className="mb-3 rounded-lg bg-[rgba(239,68,68,0.08)] px-3 py-2 text-sm text-[var(--color-error)]">{err}</p>}
       <p className="mb-3 text-sm text-[var(--color-text-secondary)]">{fmtD(day)}: <b>{active.length}</b> agendamento(s) · <b>{active.reduce((a, v) => a + v.people_count, 0)}</b> pessoa(s)</p>
@@ -101,6 +103,65 @@ function Agenda({ canManage }: { canManage: boolean }) {
           ))}
         </ul>
       )}
+    </Panel>
+    </div>
+  );
+}
+
+// Calendário do mês (03/12/2026): cada dia mostra quantos agendamentos e pessoas; clicar abre a lista do dia ao lado.
+// Conta só o que não foi cancelado. Hoje com borda; dia escolhido em azul.
+const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+function MonthCalendar({ day, onPick, version }: { day: string; onPick: (d: string) => void; version: unknown }) {
+  const [ym, setYm] = useState(day.slice(0, 7));
+  useEffect(() => { setYm(day.slice(0, 7)); }, [day]);
+  const [counts, setCounts] = useState<Record<string, { n: number; p: number }>>({});
+  const [y, m] = ym.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const first = `${ym}-01`, end = `${ym}-${String(last).padStart(2, '0')}`;
+  useEffect(() => {
+    let alive = true;
+    void getSupabase().from('soc_visits').select('visit_date, people_count, status').gte('visit_date', first).lte('visit_date', end).neq('status', 'cancelada')
+      .then(({ data }) => {
+        if (!alive) return;
+        const c: Record<string, { n: number; p: number }> = {};
+        for (const r of (data ?? []) as Array<{ visit_date: string; people_count: number }>) {
+          const k = r.visit_date.slice(0, 10); c[k] = c[k] ?? { n: 0, p: 0 }; c[k].n += 1; c[k].p += r.people_count ?? 0;
+        }
+        setCounts(c);
+      });
+    return () => { alive = false; };
+  }, [first, end, version]);
+  const lead = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const cells: Array<string | null> = [...Array(lead).fill(null), ...Array.from({ length: last }, (_, i) => `${ym}-${String(i + 1).padStart(2, '0')}`)];
+  const shift = (d: number) => { const t = new Date(Date.UTC(y, m - 1 + d, 1)); setYm(t.toISOString().slice(0, 7)); };
+  const today = todayAcre();
+  const totalN = Object.values(counts).reduce((a, c) => a + c.n, 0), totalP = Object.values(counts).reduce((a, c) => a + c.p, 0);
+  return (
+    <Panel icon={<CalendarDays className="h-5 w-5" />} title={`${MONTHS[m - 1]} de ${y}`} subtitle={`${totalN} agendamento(s) · ${totalP} pessoa(s) no mês`}
+      actions={<span className="flex gap-1">
+        <button type="button" className={btn} onClick={() => shift(-1)} aria-label="Mês anterior">‹</button>
+        <button type="button" className={btn} onClick={() => { onPick(today); }}>Hoje</button>
+        <button type="button" className={btn} onClick={() => shift(1)} aria-label="Próximo mês">›</button>
+      </span>}>
+      <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold uppercase text-[var(--color-text-muted)]">
+        {WD.map((w) => <span key={w} className="py-1">{w}</span>)}
+      </div>
+      <div className="grid grid-cols-7 gap-1">
+        {cells.map((d, i) => {
+          if (!d) return <span key={`v${i}`} />;
+          const c = counts[d]; const sel = d === day; const isToday = d === today;
+          return (
+            <button key={d} type="button" onClick={() => onPick(d)} aria-pressed={sel} aria-label={`${fmtD(d)}: ${c?.n ?? 0} agendamento(s)`}
+              className={`flex min-h-[58px] flex-col items-center justify-start gap-0.5 rounded-[var(--radius-control)] border p-1 text-xs transition-colors ${sel
+                ? 'border-[var(--accent-fill)] bg-[var(--accent-fill)] text-white'
+                : `${isToday ? 'border-[var(--accent-primary)]' : 'border-[var(--color-border-soft)]'} hover:bg-[var(--color-surface-hover)] ${c ? 'bg-[var(--color-accent-subtle)]' : ''}`}`}>
+              <span className={`text-sm font-semibold ${sel ? '' : 'text-[var(--color-text-primary)]'}`}>{Number(d.slice(8))}</span>
+              {c && <span className={`rounded-full px-1.5 text-[10px] font-bold leading-4 ${sel ? 'bg-white/25' : 'bg-[var(--accent-fill)] text-white'}`}>{c.n}</span>}
+              {c && <span className={`text-[10px] ${sel ? 'text-white/85' : 'text-[var(--color-text-secondary)]'}`}>{c.p} pess.</span>}
+            </button>
+          );
+        })}
+      </div>
     </Panel>
   );
 }
