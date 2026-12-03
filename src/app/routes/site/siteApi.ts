@@ -12,6 +12,7 @@ export interface Attraction { title: string; text?: string; image?: string }
 export interface Faq { q: string; a: string }
 export interface SiteData {
   org: { name: string; logo_url: string | null };
+  captcha?: string | null;   // chave pública do Turnstile (null = desligado)
   site: {
     sales_whatsapp: string | null; sales_email: string | null; address: string | null; hero_title: string | null;
     hero_subtitle: string | null; about: string | null; notice: string | null; attractions: Attraction[]; faq: Faq[];

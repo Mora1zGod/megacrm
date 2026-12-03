@@ -107,7 +107,7 @@ export default function SitePublic() {
         <Route path="comprar/confira" element={<ConfiraPage base={base} slug={slug} data={data} content={content} tokensFor={tokensFor} />} />
         <Route path="comprar/:planId" element={<Navigate to={`${base}#simular`} replace />} />
         <Route path="pedido/:code" element={<PedidoPage base={base} slug={slug} data={data} content={content} tokensFor={tokensFor} />} />
-        <Route path="minhas-compras" element={<MinhasComprasPage base={base} slug={slug} />} />
+        <Route path="minhas-compras" element={<MinhasComprasPage base={base} slug={slug} captchaKey={data.captcha} />} />
         <Route path="retorno" element={<RetornoPage base={base} />} />
         <Route path="o-parque" element={page('o_parque', <OParquePage base={base} c={content} />)} />
         <Route path="atracoes" element={page('atracoes', <AtracoesPage base={base} c={content} />)} />

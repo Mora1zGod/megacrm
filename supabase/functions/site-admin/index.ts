@@ -8,7 +8,8 @@
 import { AuthError, callerCan, requireOrgCaller, type Caller } from '../_shared/auth.ts';
 import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
-import { getCredential } from '../_shared/credentials.ts';
+import { getCredential, setCredential } from '../_shared/credentials.ts';
+import { turnstileCheck } from '../_shared/turnstile.ts';
 import { asaasFetch, asaasToCents, loadAsaas } from '../_shared/asaas.ts';
 import { getnetFetch, getnetPaymentInfo, intentPaid, loadGetnet } from '../_shared/getnet.ts';
 import { loadOrgZernioContext } from '../_shared/channels.ts';
@@ -52,6 +53,36 @@ Deno.serve(async (req) => {
         asaas: { configured: Boolean(ak), env: aenv === 'sandbox' ? 'sandbox' : 'production' },
         getnet: { configured: Boolean(gid), env: genv === 'homolog' ? 'homolog' : 'production', webhook_registered: Boolean(greg) && (!gerr || gerr === '-') },
       });
+    }
+
+    // Captcha (Cloudflare Turnstile) do site, do portal e do recadastramento — 03/12/2026.
+    // status: só diz se está ligado e a chave pública (a secreta nunca volta para a tela).
+    // save: confere a chave secreta na Cloudflare antes de gravar (token falso → "invalid-input-response" = secreta boa;
+    // "invalid-input-secret" = secreta errada). off: apaga as duas (grava vazio) e o captcha desliga.
+    if (action === 'turnstile_status' || action === 'turnstile_save' || action === 'turnstile_off') {
+      const need = action === 'turnstile_status' ? 'site.view' : 'site.manage';
+      if (!(await callerCan(caller, need))) throw new AuthError('Seu perfil não permite mexer no captcha do site.', 403);
+      if (action === 'turnstile_status') {
+        const [k, s] = await Promise.all([getCredential(org, 'turnstile_site_key').catch(() => null), getCredential(org, 'turnstile_secret').catch(() => null)]);
+        return jsonResponse({ ok: true, enabled: Boolean(k && s), site_key: k || null });
+      }
+      if (action === 'turnstile_off') {
+        await setCredential(org, 'turnstile_secret', '');
+        await setCredential(org, 'turnstile_site_key', '');
+        await db.from('site_audit').insert({ org_id: org, actor: caller.userId, action: 'captcha_desligado', detail: {} });
+        return jsonResponse({ ok: true, enabled: false });
+      }
+      const siteKey = String(body.site_key ?? '').trim();
+      const secret = String(body.secret ?? '').trim();
+      if (!/^[0-9A-Za-z_-]{10,100}$/.test(siteKey)) return fail('Site Key inválida. Copie de novo do painel da Cloudflare (Turnstile).');
+      if (!/^[0-9A-Za-z_-]{10,200}$/.test(secret)) return fail('Secret Key inválida. Copie de novo do painel da Cloudflare (Turnstile).');
+      const t = await turnstileCheck(secret, 'teste-do-crm');
+      if (t.down) return fail('A Cloudflare não respondeu agora. Tente de novo em alguns minutos.', 502);
+      if (t.codes.includes('invalid-input-secret')) return fail('A Cloudflare recusou a Secret Key. Confira se copiou a chave certa.');
+      await setCredential(org, 'turnstile_secret', secret);
+      await setCredential(org, 'turnstile_site_key', siteKey);
+      await db.from('site_audit').insert({ org_id: org, actor: caller.userId, action: 'captcha_ligado', detail: { site_key: siteKey } });
+      return jsonResponse({ ok: true, enabled: true, site_key: siteKey });
     }
 
     // Modelo de AUTENTICAÇÃO da Meta usado pelo Portal do Associado (código de acesso no WhatsApp oficial).

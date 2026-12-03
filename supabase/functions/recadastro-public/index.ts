@@ -25,6 +25,7 @@
 import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
 import { ImageRejected, reencodeImage } from '../_shared/safe-image.ts';
+import { CAPTCHA_FAIL, turnstileOk, turnstileSiteKey } from '../_shared/turnstile.ts';
 
 const TOKEN_RE = /^[0-9a-f]{20,64}$/i;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -184,7 +185,7 @@ Deno.serve(async (req) => {
 
     // ------------------------------------------------------------------ info
     if (body.action === 'info') {
-      return jsonResponse({ ok: true, org: { name: org.name, logo_url: org.logo_url } });
+      return jsonResponse({ ok: true, org: { name: org.name, logo_url: org.logo_url }, captcha: await turnstileSiteKey(org.id) });
     }
 
     // ------------------------------------------------------------ check_cpf
@@ -193,11 +194,13 @@ Deno.serve(async (req) => {
     if (body.action === 'check_cpf') {
       const cpf = digits((body as { cpf?: unknown }).cpf);
       if (!cpfValid(cpf)) return fail('CPF inválido.');
+      if (!(await turnstileOk(org.id, (body as { captcha?: unknown }).captcha, clientIp(req)))) return fail(CAPTCHA_FAIL, 403);
       return jsonResponse({ ok: true, exists: !!(await alreadySent(db, org.id, cpf)) });
     }
 
     // ---------------------------------------------------------------- submit
     if (body.action === 'submit') {
+      if (!(await turnstileOk(org.id, (body as { captcha?: unknown }).captcha, clientIp(req)))) return fail(CAPTCHA_FAIL, 403);
       if (body.consent !== true) return fail('É preciso aceitar o uso dos dados para o recadastramento.');
       const plan = body.plan;
       if (plan !== 'amai10' && plan !== 'infinity' && plan !== 'nao_sei') return fail('Escolha o seu passaporte.');

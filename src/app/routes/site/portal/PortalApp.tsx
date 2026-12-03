@@ -12,6 +12,7 @@ import {
 import { getSupabase } from '@/lib/supabase';
 import { brl, maskCpf, type SiteData } from '../siteApi';
 import { LogoBox } from '../public/SiteChrome';
+import { useCaptcha } from '@/components/Captcha';
 import { printHtml, renderDocHtml, renderPolicyHtml, type DocTemplate } from '../../socios/docTemplates';
 import type { Dependent } from '../../socios/sociosShared';
 
@@ -125,6 +126,11 @@ function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  // captcha (Turnstile) no login e no pedido de código — a chave pública vem do servidor (null = desligado). 03/12/2026
+  const [capKey, setCapKey] = useState<string | null>(null);
+  useEffect(() => { void callPortal<{ site_key: string | null }>(slug, { action: 'captcha' }).then((r) => { if (r.ok) setCapKey(r.site_key ?? null); }); }, [slug]);
+  const captcha = useCaptcha(capKey);
+  const withCap = async (body: Record<string, unknown>) => { const c = await captcha.get(); captcha.reset(); return { ...body, captcha: c }; };
   // "Reenviar código": liberado 5 min depois do último envio (o servidor devolve o mesmo código antes disso)
   const [sentAt, setSentAt] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -136,12 +142,12 @@ function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: 
     setErr(null); setBusy(true);
     try {
       if (mode === 'code') {
-        const r = await callPortal<{ token?: string; ticket?: string; channel?: string; reused?: boolean }>(slug, { action: 'login', cpf, password: pass, device: store.get(localStorage, DEVICE_KEY) });
+        const r = await callPortal<{ token?: string; ticket?: string; channel?: string; reused?: boolean }>(slug, await withCap({ action: 'login', cpf, password: pass, device: store.get(localStorage, DEVICE_KEY) }));
         if (!r.ok) return setErr(r.error);
         if (r.token) return onDone(r.token);
         setTicket(r.ticket ?? ''); setInfo(r.reused ? 'O último código ainda vale (10 minutos). Confira de novo o WhatsApp.' : `Código novo enviado. ${channelMsg(r.channel)}`);
       } else {
-        const r = await callPortal<{ ticket: string; message: string }>(slug, { action: 'request_code', cpf });
+        const r = await callPortal<{ ticket: string; message: string }>(slug, await withCap({ action: 'request_code', cpf }));
         if (!r.ok) return setErr(r.error);
         setTicket(r.ticket); setInfo(r.message);
       }
@@ -153,7 +159,7 @@ function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: 
     e.preventDefault(); setErr(null); setBusy(true);
     try {
       if (mode === 'login') {
-        const r = await callPortal<{ token?: string; next?: string; ticket?: string; channel?: string }>(slug, { action: 'login', cpf, password: pass, device: store.get(localStorage, DEVICE_KEY) });
+        const r = await callPortal<{ token?: string; next?: string; ticket?: string; channel?: string }>(slug, await withCap({ action: 'login', cpf, password: pass, device: store.get(localStorage, DEVICE_KEY) }));
         if (!r.ok) return setErr(r.error);
         if (r.token) return onDone(r.token);
         setTicket(r.ticket ?? ''); setMode('code'); setSentAt(Date.now());
@@ -163,7 +169,7 @@ function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: 
         if (!r.ok) return setErr(r.error);
         onDone(r.token, r.device);
       } else if (mode === 'first') {
-        const r = await callPortal<{ ticket: string; message: string }>(slug, { action: 'request_code', cpf });
+        const r = await callPortal<{ ticket: string; message: string }>(slug, await withCap({ action: 'request_code', cpf }));
         if (!r.ok) return setErr(r.error);
         setTicket(r.ticket); setInfo(r.message); setMode('first_code'); setSentAt(Date.now());
       } else {
@@ -232,6 +238,7 @@ function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: 
           </label>
         )}
         <Err m={err} />
+        {captcha.node}
         <button type="submit" className="flex h-[52px] [@media(max-height:820px)]:h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl bg-gradient-to-b from-[#1f6be0] to-[#0b4cc0] font-display text-lg font-bold text-white shadow-[0_8px_18px_rgba(11,76,192,0.35)] transition-opacity hover:opacity-95 disabled:opacity-60" disabled={busy}>{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <ArrowRight className="h-5 w-5" />}
           {{ login: 'Entrar', code: 'Confirmar', first: 'Enviar código', first_code: 'Salvar senha e entrar' }[mode]}
         </button>

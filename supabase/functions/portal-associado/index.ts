@@ -21,6 +21,7 @@ import { loadOrgZernioContext } from '../_shared/channels.ts';
 import { createInboxConversation, resolveInboxConversation, sendInboxTemplate, isConversationNotFoundError } from '../_shared/zernio.ts';
 import { brandMail, sendSystemMail } from '../_shared/system-mail.ts';
 import { ImageRejected, reencodeImage } from '../_shared/safe-image.ts';
+import { CAPTCHA_FAIL, turnstileOk, turnstileSiteKey } from '../_shared/turnstile.ts';
 
 type Db = ReturnType<typeof getAdminClient>;
 type Member = {
@@ -383,8 +384,12 @@ Deno.serve(async (req) => {
     if (!site) return fail('Portal indisponível no momento.', 404);
     const org = site.s.org_id;
 
+    // chave pública do captcha (Turnstile) da tela de entrada — null = desligado (03/12/2026)
+    if (action === 'captcha') return jsonResponse({ ok: true, site_key: await turnstileSiteKey(org) });
+
     // ------------------------------------------------------------ login (CPF + senha)
     if (action === 'login') {
+      if (!(await turnstileOk(org, body.captcha, ip))) return fail(CAPTCHA_FAIL, 403);
       const cpf = digits(body.cpf);
       const password = String(body.password ?? '');
       const cpfHash = cpfValid(cpf) ? await sha256hex(`cpf:${org}:${cpf}`) : null;
@@ -432,6 +437,7 @@ Deno.serve(async (req) => {
     if (action === 'request_code') {
       const cpf = digits(body.cpf);
       if (!cpfValid(cpf)) return fail('CPF inválido.');
+      if (!(await turnstileOk(org, body.captcha, ip))) return fail(CAPTCHA_FAIL, 403);
       const cpfHash = await sha256hex(`cpf:${org}:${cpf}`);
       if (await countEvents(db, 'cpf_hash', cpfHash, ['pedido_codigo'], 30, false) >= 3 || await countEvents(db, 'ip', ip, ['pedido_codigo'], 60, false) >= 10) {
         return fail('Muitos códigos pedidos. Espere 30 minutos.', 429);

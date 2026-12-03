@@ -7,6 +7,7 @@ import { SaveBar } from '../../socios/formParts';
 import { currentOrgId } from '../../socios/sociosShared';
 import { saveSettings, siteUrl, type Cms, type SiteSettingsRow } from './cms';
 import { areaCls, F, fieldCls, Panel, Toggle } from './ui';
+import { CaptchaPanel } from './CaptchaPanel';
 
 export function SettingsTab({ cms, canManage }: { cms: Cms; canManage: boolean }) {
   const ro = !canManage;
@@ -77,6 +78,7 @@ export function SettingsTab({ cms, canManage }: { cms: Cms; canManage: boolean }
             </div>
           </div>
         </Panel>
+        <CaptchaPanel canManage={canManage} />
       </div>
       {canManage && <SaveBar dirty={dirty || cms.dirty || !cms.settings} saving={saving} onSave={() => void save()} onDiscard={() => { setForm(cms.settings); cms.setDraft(cms.savedDraft); }} label={cms.settings ? 'Salvar configurações' : 'Criar site'} />}
       {canManage && cms.dirty && <p className="text-xs text-[var(--color-text-secondary)]">O SEO alterado está no rascunho: use <b>Publicar alterações</b> no topo.</p>}

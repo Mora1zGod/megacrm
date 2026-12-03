@@ -1,6 +1,7 @@
 // Etapas 2 (Seus dados) e 3 (Confira e assine), pedido (falta só o pagamento / confirmado), minhas compras e volta da Getnet.
 // O preço é refeito e conferido no servidor (site-public checkout); aqui só mostramos. Dados pessoais do rascunho ficam só na memória da página (siteApi saveDraft).
 import { maskDoc } from '@/lib/format';
+import { useCaptcha } from '@/components/Captcha';
 import { renderDocHtml, renderPolicyHtml } from '../../socios/docTemplates';
 
 // CEP mais rápido (03/12/2026): ViaCEP e BrasilAPI ao MESMO tempo (vale o 1º que responder), 3 s no máximo, e guarda na memória.
@@ -164,6 +165,7 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
     return m === 'card' && pay.card ? 'card' : pay.pix ? 'pix' : 'card';
   });
   const [accept, setAccept] = useState(false);
+  const captcha = useCaptcha(data.captcha);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [dlg, setDlg] = useState<'docs' | 'decl' | null>(null);
@@ -186,12 +188,14 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
     if (needAddr) { setErr('Complete o endereço de cobrança do cartão ou escolha Pix.'); return; }
     if (!accept) { setErr('Marque que leu e aceita os documentos para continuar.'); return; }
     setBusy(true); setErr(null);
+    const cap = await captcha.get();
     const toIso = (d: string) => { const m = d.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : d; };
     const r = await callSite<{ code: string; pay_url?: string; tok?: string }>({
       action: 'checkout', site: slug, plan_id: plan.id, price_id: price.id, method, carne: isCarne, accept_terms: true,
       holder: { name: h.name, cpf: h.cpf, email: h.email, phone: h.phone, birth: toIso(h.birth), cep: h.cep, street: h.street, number: h.number, district: h.district, complement: h.complement, city: h.city, uf: h.uf },
-      dependents: [],
+      dependents: [], captcha: cap,
     });
+    captcha.reset();
     if (!r.ok) { setBusy(false); setErr(r.error); return; }
     rememberOrder(r.code, h.cpf.replace(/\D/g, '')); rememberOrderTok(r.code, r.tok);
     saveDraft(null);
@@ -273,6 +277,7 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
             </label>
             {err && <p role="alert" className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm font-semibold text-[#b53a1d]">{err}</p>}
             <div>
+              {captcha.node}
               <button type="submit" disabled={!accept || busy} className={`mt-2 ${btnYellow}`}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{ck.pay_button}{!busy && <ArrowRight className="h-4 w-4" />}
               </button>
@@ -585,7 +590,7 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
             <span className="shrink-0 font-semibold tabular-nums text-[#12243d]/70">{brl(order.list_cents ?? order.amount_cents)}</span>
           </p>
           {isCard && (order.card_provider === 'asaas' || order.card_provider === 'getnet_api') ? (
-            <AsaasCardForm order={order} slug={slug} cpf={cpf.replace(/\D/g, '')} tok={orderTok(code) ?? ''} maxInst={data.payments?.card_max_installments ?? 1}
+            <AsaasCardForm captchaKey={data.captcha} order={order} slug={slug} cpf={cpf.replace(/\D/g, '')} tok={orderTok(code) ?? ''} maxInst={data.payments?.card_max_installments ?? 1}
               onDone={(paid) => { if (paid) setJustPaid(true); void fetchOrder(); }} />
           ) : isCard ? (
             <div className="rounded-[1.5rem] border-2 border-dashed border-[#1b5fc8]/40 bg-[#1b5fc8]/5 px-5 py-4 text-center">
@@ -645,7 +650,8 @@ function cnpjOk(v: string): boolean {
   return dv(12) === Number(c[12]) && dv(13) === Number(c[13]);
 }
 
-function AsaasCardForm({ order, slug, cpf, tok, maxInst, onDone }: { order: SiteOrder; slug: string; cpf: string; tok: string; maxInst: number; onDone: (paid: boolean) => void }) {
+function AsaasCardForm({ order, slug, cpf, tok, maxInst, onDone, captchaKey }: { order: SiteOrder; slug: string; cpf: string; tok: string; maxInst: number; onDone: (paid: boolean) => void; captchaKey?: string | null }) {
+  const captcha = useCaptcha(captchaKey);
   const [name, setName] = useState('');
   const [doc, setDoc] = useState(() => maskCpf(cpf));   // CPF ou CNPJ (cartão empresarial)
   const [num, setNum] = useState('');
@@ -672,11 +678,13 @@ function AsaasCardForm({ order, slug, cpf, tok, maxInst, onDone }: { order: Site
     if (!/^\d{2}$|^\d{4}$/.test(yy)) { setErr('Ano de validade inválido.'); return; }
     if (!/^\d{3,4}$/.test(cvv)) { setErr('CVV inválido.'); return; }
     setBusy(true);
+    const cap = await captcha.get();
     const r = await callSite<{ paid: boolean; pending?: boolean }>({
-      action: 'card_charge', site: slug, code: order.code, ...(cpf.length === 11 ? { cpf } : { tok }), installments: inst,
+      action: 'card_charge', site: slug, code: order.code, ...(cpf.length === 11 ? { cpf } : { tok }), installments: inst, captcha: cap,
       card: { holder_name: name, holder_cpf: doc.replace(/\D/g, ''), number: num.replace(/\D/g, ''), exp_month: mm, exp_year: yy, ccv: cvv },
     });
     setCvv('');
+    captcha.reset();
     setBusy(false);
     if (!r.ok) { setErr(r.error); return; }
     if (r.paid) { setNum(''); setName(''); onDone(true); return; }
@@ -707,6 +715,7 @@ function AsaasCardForm({ order, slug, cpf, tok, maxInst, onDone }: { order: Site
       </div>
       {err && <p role="alert" className="mt-3 rounded-[1rem] bg-[#ef5b35]/10 px-4 py-2.5 text-center text-sm font-semibold text-[#b53a1d]">{err}</p>}
       {pending && <p className="mt-3 rounded-[1rem] bg-[#f6c60e]/15 px-4 py-2.5 text-center text-sm font-semibold text-[#0a2350]">Pagamento em análise pelo processador. A confirmação aparece aqui sozinha.</p>}
+      {captcha.node && <div className="mt-3">{captcha.node}</div>}
       <button type="submit" disabled={busy || pending} className="mt-3.5 flex w-full items-center justify-center gap-2 rounded-full bg-[#f6c60e] px-4 py-3.5 font-display text-sm font-bold text-[#0a2350] transition-colors hover:bg-[#ffdf6b] disabled:opacity-60">
         {busy ? <><Loader2 className="h-4 w-4 animate-spin" />Processando…</> : <><Lock className="h-4 w-4" />A pagar {brl(amount)}</>}
       </button>
@@ -776,7 +785,8 @@ function AllSetModal({ onClose }: { onClose: () => void }) {
 }
 
 // ---------------------------------------------------------------- minhas compras ("Entrar")
-export function MinhasComprasPage({ base, slug }: { base: string; slug: string }) {
+export function MinhasComprasPage({ base, slug, captchaKey }: { base: string; slug: string; captchaKey?: string | null }) {
+  const captcha = useCaptcha(captchaKey);
   const nav = useNavigate();
   const [cpf, setCpf] = useState('');
   const [email, setEmail] = useState('');
@@ -785,7 +795,9 @@ export function MinhasComprasPage({ base, slug }: { base: string; slug: string }
   const [err, setErr] = useState<string | null>(null);
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setBusy(true); setErr(null);
-    const r = await callSite<{ orders: SiteOrder[] }>({ action: 'my_orders', site: slug, cpf, email });
+    const cap = await captcha.get();
+    const r = await callSite<{ orders: SiteOrder[] }>({ action: 'my_orders', site: slug, cpf, email, captcha: cap });
+    captcha.reset();
     setBusy(false);
     if (r.ok) setRows(r.orders); else setErr(r.error);
   };
@@ -797,6 +809,7 @@ export function MinhasComprasPage({ base, slug }: { base: string; slug: string }
         <form onSubmit={submit} className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2">
           <Field id="mc-cpf" label="CPF" required><input id="mc-cpf" className={inputCls} inputMode="numeric" value={cpf} onChange={(e) => setCpf(maskCpf(e.target.value))} /></Field>
           <Field id="mc-email" label="E-mail" required><input id="mc-email" type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+          {captcha.node && <div className="sm:col-span-2">{captcha.node}</div>}
           <button type="submit" disabled={busy} className={`sm:col-span-2 ${btnYellow}`}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Buscar'}</button>
         </form>
         {err && <p role="alert" className="mt-4 rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm font-semibold text-[#b53a1d]">{err}</p>}

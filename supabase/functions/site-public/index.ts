@@ -26,6 +26,7 @@ import { jsonResponse, preflight } from '../_shared/cors.ts';
 import { AsaasError, asaasDue, asaasFetch, centsToAsaas, loadAsaas } from '../_shared/asaas.ts';
 import { getCredential } from '../_shared/credentials.ts';
 import { GetnetError, getnetCardPay, getnetFetch, loadGetnet } from '../_shared/getnet.ts';
+import { CAPTCHA_FAIL, turnstileOk, turnstileSiteKey } from '../_shared/turnstile.ts';
 import { welcomeAfterSitePaid } from '../_shared/soc-welcome.ts';
 
 const SLUG_RE = /^[a-z0-9-]{2,40}$/;
@@ -153,6 +154,17 @@ function tooManyLookups(ip: string | null): boolean {
   lookups.set(k, arr);
   if (lookups.size > 5000) lookups.clear();
   return arr.length > 20;
+}
+
+const cardTries = new Map<string, number[]>();
+function tooManyCardTries(ip: string | null): boolean {
+  const k = ip ?? '?';
+  const now = Date.now();
+  const arr = (cardTries.get(k) ?? []).filter((t) => now - t < 10 * 60_000);
+  arr.push(now);
+  cardTries.set(k, arr);
+  if (cardTries.size > 5000) cardTries.clear();
+  return arr.length > 12;
 }
 
 async function loadSite(db: Db, slug: string) {
@@ -364,6 +376,7 @@ Deno.serve(async (req) => {
         payments: { pix, card, card_provider: cardAsaas ? 'asaas' : 'getnet', card_max_installments: cardMax, pix_discount_pct: pix ? Number(s.pix_discount_pct) || 0 : 0,
           carne: carne ? { entry_pct: Number(s.carne_entry_pct), installments: Number(s.carne_installments) } : null },
         portal: !!s.portal_enabled,
+        captcha: await turnstileSiteKey(orgId),   // chave pública do Turnstile (null = captcha desligado)
         plans: plans.map((p) => ({ ...p, prices: currentPrices(p), contract: contracts[p.id] ?? null, contract_template: templates[p.id] ?? null })),
       });
     }
@@ -440,6 +453,7 @@ Deno.serve(async (req) => {
       }
 
       const ip = clientIp(req);
+      if (!(await turnstileOk(orgId, body.captcha, ip))) return fail(CAPTCHA_FAIL, 403);
       const since30 = new Date(Date.now() - 30 * 60_000).toISOString();
       const since24 = new Date(Date.now() - 24 * 3600_000).toISOString();
       const since60 = new Date(Date.now() - 3600_000).toISOString();
@@ -600,7 +614,9 @@ Deno.serve(async (req) => {
       const cpf = digits(body.cpf); const tok = String(body.tok ?? '');
       if (!CODE_RE.test(code) || (cpf.length !== 11 && !tok)) return fail('Pedido não encontrado.', 404);
       const ip = clientIp(req);
-      if (tooManyLookups(ip)) return fail('Muitas tentativas seguidas. Espere alguns minutos.', 429);
+      // contagem própria do cartão (abrir/atualizar a página não gasta tentativa de cartão) — 03/12/2026
+      if (tooManyCardTries(ip)) return fail('Muitas tentativas de cartão seguidas. Espere alguns minutos.', 429);
+      if (!(await turnstileOk(orgId, body.captcha, ip))) return fail(CAPTCHA_FAIL, 403);
       const { data } = await db.from('site_orders').select('*').eq('org_id', orgId).eq('code', code).maybeSingle();
       let o = data as Record<string, unknown> | null;
       if (!o || !(await canSeeOrder(o, cpf, tok))) return fail('Pedido não encontrado.', 404);
@@ -748,6 +764,7 @@ Deno.serve(async (req) => {
       const email = clean(body.email, 254)?.toLowerCase() ?? '';
       if (!cpfValid(cpf) || !EMAIL_RE.test(email)) return fail('Informe o CPF e o e-mail usados na compra.');
       if (tooManyLookups(clientIp(req))) return fail('Muitas consultas seguidas. Espere alguns minutos.', 429);
+      if (!(await turnstileOk(orgId, body.captcha, clientIp(req)))) return fail(CAPTCHA_FAIL, 403);
       const { data } = await db.from('site_orders').select(ORDER_COLS)
         .eq('org_id', orgId).eq('holder_cpf', cpf).eq('holder_email', email).order('created_at', { ascending: false }).limit(20);
       const rows: Record<string, unknown>[] = [];

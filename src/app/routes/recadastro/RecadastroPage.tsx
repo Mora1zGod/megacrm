@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCaptcha } from '@/components/Captcha';
 import { useParams } from 'react-router-dom';
 import { Camera, Check, CheckCircle2, ChevronLeft, ChevronRight, FileText, Info, Loader2, Pencil, Plus, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -366,6 +367,9 @@ export default function RecadastroPage() {
   const pending = useRef<{ submissionId: string; uploadKey: string; queue: UploadItem[] } | null>(null);
   const nextKey = useRef(1);
   const openedRef = useRef<number | null>(null);
+  // captcha (Turnstile) na conferência do CPF e no envio — chave pública vem no 'info' (null = desligado). 03/12/2026
+  const [capKey, setCapKey] = useState<string | null>(null);
+  const captcha = useCaptcha(capKey);
 
   useEffect(() => {
     let cancelled = false;
@@ -374,7 +378,7 @@ export default function RecadastroPage() {
       if (cancelled) return;
       if (!r.ok) { setInvalidMsg(r.error ?? 'Link inválido.'); setPhase('invalid'); return; }
       const org = r.org as { name: string; logo_url: string | null };
-      setOrgName(org.name); setLogo(org.logo_url); setPhase('form');
+      setOrgName(org.name); setLogo(org.logo_url); setCapKey((r.captcha as string | null | undefined) ?? null); setPhase('form');
     })();
     return () => { cancelled = true; };
   }, [token]);
@@ -451,7 +455,8 @@ export default function RecadastroPage() {
     if (step === 1) {
       // Bloqueio de repetição: CPF que já enviou o recadastramento não envia de novo (o servidor confere de novo no envio).
       setChecking(true);
-      const r = await callFn({ action: 'check_cpf', token, cpf: holder.cpf });
+      const cap = await captcha.get(); captcha.reset();
+      const r = await callFn({ action: 'check_cpf', token, cpf: holder.cpf, captcha: cap });
       setChecking(false);
       if (r.ok && r.exists) { setPhase('dup'); window.scrollTo({ top: 0 }); return; }
     }
@@ -500,8 +505,9 @@ export default function RecadastroPage() {
       if (pr) { setError(pr); if (s !== 4) setStep(s); return; }
     }
     setPhase('sending');
+    const cap = await captcha.get(); captcha.reset();
     const r = await callFn({
-      action: 'submit', token, consent: true, plan, no_proof: noProof,
+      action: 'submit', token, consent: true, plan, no_proof: noProof, captcha: cap,
       people_count: plan === 'amai10' ? Number(peopleCount) : null,
       passport_number: passportNumber.trim() || null,
       portal_access: 'whatsapp', // login vai pelos dois (WhatsApp e e-mail); campo mantido por compatibilidade
@@ -795,6 +801,7 @@ export default function RecadastroPage() {
 
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-[var(--color-border-card)] bg-[var(--color-surface)] px-4 py-3">
         {error && <p role="alert" className="mx-auto mb-2 max-w-xl rounded-[var(--radius-control)] border border-[var(--color-error)] bg-[rgba(220,38,38,0.08)] p-2.5 text-sm text-[var(--color-error)]">{error}</p>}
+        {captcha.node && <div className="mx-auto mb-2 max-w-xl">{captcha.node}</div>}
         <div className="mx-auto flex max-w-xl gap-2">
           {step > 0 && (
             <Button type="button" variant="outline" className="h-12 px-4" disabled={sending} onClick={() => goTo(step - 1)}>
