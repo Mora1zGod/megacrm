@@ -139,8 +139,8 @@ function AppVersion({ collapsed }: { collapsed: boolean }) {
     : '';
   const title = `Versão ${COMMIT}${when ? ` · publicada em ${when}` : ''}${COMMIT_MSG ? `\n${COMMIT_MSG}` : ''}`;
   return (
-    <div title={title} className={cn('mt-1 select-all truncate font-mono text-[10px] text-[var(--color-text-muted)]', collapsed ? 'text-center' : 'px-2')}>
-      {collapsed ? COMMIT.slice(0, 7) : `v ${COMMIT}${when ? ` · ${when}` : ''}`}
+    <div title={title} className={cn('mt-1 select-all font-mono text-[10px] leading-tight text-[var(--color-text-muted)]', collapsed ? 'text-center' : 'px-2')}>
+      {collapsed ? <>{COMMIT.slice(0, 7)}{when && <span className="block">{when}</span>}</> : `v ${COMMIT}${when ? ` · ${when}` : ''}`}
     </div>
   );
 }
