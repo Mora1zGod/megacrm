@@ -1416,3 +1416,7 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   o modelo (não chamar `sendInboxTemplate` depois). Já ajustado em `wa-template.ts` (boas-vindas/lembretes), OTP do portal e
   `send-operator-template`. PENDENTE: dispatch-campaign, check-follow-ups, send-birthday-messages, repurchase-dispatch, funnel-automation,
   visit-messaging e inbox-delivery ainda criam sem conteúdo (só quebra com número que nunca teve conversa).
+- Portal no celular em modelo de app (03/12/2026, `PortalApp.tsx`, abaixo de 640 px): Início com herói (foto do parque, logo, "Olá, Nome! 👋", sino →
+  Pagamentos com bolinha se houver parcela vencida, perfil → folha "Mais"), cartão do plano (Título, Válido até + Ativo, Pessoas), botão verde
+  "Agendar Visita", 6 atalhos (Estacionamento/Suporte "Em breve" se desligado/sem WhatsApp) e faixa do plano; outras páginas com barra azul no topo;
+  barra fixa embaixo (Início · Agenda · Integrantes · Pagamentos · Mais). Computador continua como era (`Shell bareMobile`).

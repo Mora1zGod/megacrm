@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import qrcode from 'qrcode-generator';
 import {
-  ArrowRight, CalendarDays, Camera, Car, ChevronRight, CircleAlert, Copy, Eye, EyeOff, FileCheck2, FileText, FolderOpen, Home, Loader2, Lock, LogOut,
+  ArrowLeftRight, ArrowRight, Bell, CalendarCheck, CalendarDays, CircleCheck, CreditCard, Headset, Menu, Camera, Car, ChevronRight, CircleAlert, Copy, Eye, EyeOff, FileCheck2, FileText, FolderOpen, Home, Loader2, Lock, LogOut,
   IdCard, Printer, RefreshCw, ShieldCheck, Star, UserPlus, UserRound, Users, X,
 } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
@@ -93,16 +93,16 @@ export function PortalApp({ base, slug, data }: { base: string; slug: string; da
     onToken={(t) => { store.set(sessionStorage, TOKEN_KEY, t); setToken(t); }} />;
 }
 
-function Shell({ logo, base, children, right }: { logo: string; base: string; children: ReactNode; right?: ReactNode }) {
+function Shell({ logo, base, children, right, bareMobile }: { logo: string; base: string; children: ReactNode; right?: ReactNode; bareMobile?: boolean }) {
   return (
     <div className="amai-site amai-portal min-h-dvh bg-[#f6f7fb]">
-      <header className="sticky top-0 z-40 border-b border-[#e6ebf2] bg-white">
+      <header className={`sticky top-0 z-40 border-b border-[#e6ebf2] bg-white ${bareMobile ? 'hidden sm:block' : ''}`}>
         <div className="mx-auto flex h-16 w-full max-w-[1600px] items-center gap-3 px-3 sm:gap-4 sm:px-6">
           <Link to={publicHost()?.area === 'portal' ? '/portal' : (base || '/')} aria-label="Ir para o site"><LogoBox src={logo} className="h-11" /></Link>
           <div className="ml-auto flex min-w-0 items-center gap-2 sm:gap-3">{right}</div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-[1600px] px-3 py-5 sm:px-6">{children}</main>
+      <main className={`mx-auto w-full max-w-[1600px] px-3 sm:px-6 sm:py-5 ${bareMobile ? 'pb-28 pt-0' : 'py-5'}`}>{children}</main>
     </div>
   );
 }
@@ -291,8 +291,11 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
   };
   const logout = async () => { await api({ action: 'logout' }); onSignOut(); };
   const active = loc.pathname.split('/portal/')[1]?.split('/')[0] || 'inicio';
+  // celular: topo próprio (herói no Início, barra azul nas outras) + barra de navegação embaixo, no modelo de app
+  const mobileActions = <MobileActions me={me} portalBase={portalBase} passports={passports} current={current} switching={switching} onSwitch={switchTo} onLogout={logout} />;
+  const title = MENU.find((m) => m.to === active)?.t ?? '';
   return (
-    <Shell logo={logo} base={base} right={
+    <Shell logo={logo} base={base} bareMobile right={
       <>
         {passports.length > 1 ? (
           <label className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-[#0a2350]"><span className="hidden sm:inline">Passaporte</span>
@@ -309,8 +312,15 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
           <ShieldCheck className="h-4 w-4 shrink-0" />Modo equipe: você está vendo o portal como {me.member.name}. Tudo o que fizer aqui fica registrado com o seu usuário.
         </p>
       )}
-      <p className="mb-2.5 flex items-center gap-2 text-[15px] text-[#0a2350]"><UserRound className="h-4 w-4" />Minha Conta</p>
-      <nav aria-label="Menu do portal" className="rounded-2xl border border-[#e6ebf2] bg-[#f2f6fb] p-3">
+      {active !== 'inicio' && (
+        <div className="sticky top-0 z-30 -mx-3 mb-4 flex items-center gap-3 bg-gradient-to-r from-[#0a3a8c] to-[#1b5fc8] px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white shadow-md sm:hidden">
+          <Link to={`${portalBase}/inicio`} aria-label="Voltar ao início" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/95"><LogoBox src={logo} className="h-7" /></Link>
+          <p className="min-w-0 flex-1 truncate font-display text-lg font-bold">{title}</p>
+          {mobileActions}
+        </div>
+      )}
+      <p className="mb-2.5 hidden items-center gap-2 text-[15px] text-[#0a2350] sm:flex"><UserRound className="h-4 w-4" />Minha Conta</p>
+      <nav aria-label="Menu do portal" className="hidden rounded-2xl border border-[#e6ebf2] bg-[#f2f6fb] p-3 sm:block">
         {/* celular: 3 por linha, ícone em cima e o nome inteiro embaixo (antes cortava "Agenda…"/"Estacion…"); a partir de 640 px, lado a lado */}
         <ul className="grid grid-cols-3 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
           {MENU.map((m) => {
@@ -332,10 +342,10 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
           })}
         </ul>
       </nav>
-      <div className="mt-4">
+      <div className="sm:mt-4">
         <Routes>
           <Route index element={<Navigate to="inicio" replace />} />
-          <Route path="inicio" element={<Inicio me={me} api={api} />} />
+          <Route path="inicio" element={<Inicio me={me} api={api} logo={logo} actions={mobileActions} />} />
           <Route path="agendamento" element={<Agendamento api={api} me={me} />} />
           <Route path="integrantes" element={<Integrantes api={api} me={me} />} />
           <Route path="estacionamento" element={<Estacionamento api={api} me={me} />} />
@@ -344,22 +354,176 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
           <Route path="*" element={<Navigate to="inicio" replace />} />
         </Routes>
       </div>
+      <BottomNav portalBase={portalBase} active={active} me={me} passports={passports} current={current} switching={switching} onSwitch={switchTo} onLogout={logout} />
     </Shell>
+  );
+}
+
+// ---------------------------------------------------------------- celular: perfil, barra de baixo e "Mais"
+type PassportOpt = { id: string; titulo: string | null; plan: string | null };
+type NavProps = { me: Me | null; portalBase: string; passports: PassportOpt[]; current: string; switching: boolean; onSwitch: (id: string) => void; onLogout: () => void };
+function supportHref(me: Me | null) {
+  const d = (me?.whatsapp ?? '').replace(/\D/g, '');
+  return d.length >= 10 ? `https://wa.me/${d.startsWith('55') ? d : `55${d}`}` : null;
+}
+function MobileActions({ me, portalBase, ...rest }: NavProps) {
+  const [open, setOpen] = useState(false);
+  const overdue = (me?.member.overdue_installments ?? 0) > 0;
+  return (
+    <div className="flex shrink-0 items-center gap-2 sm:hidden">
+      <Link to={`${portalBase}/pagamentos`} aria-label={overdue ? 'Avisos: parcela vencida' : 'Avisos'} className="relative grid h-11 w-11 place-items-center rounded-full bg-white text-[#0a2350] shadow-md">
+        <Bell className="h-5 w-5" />{overdue && <span className="absolute right-2.5 top-2.5 h-2.5 w-2.5 rounded-full bg-[#ef3b30] ring-2 ring-white" />}
+      </Link>
+      <button type="button" aria-label="Minha conta" onClick={() => setOpen(true)} className="grid h-11 w-11 place-items-center rounded-full bg-white text-[#0a2350] shadow-md"><UserRound className="h-5 w-5" /></button>
+      {open && <MoreSheet me={me} portalBase={portalBase} {...rest} onClose={() => setOpen(false)} />}
+    </div>
+  );
+}
+function MoreSheet({ me, portalBase, passports, current, switching, onSwitch, onLogout, onClose }: NavProps & { onClose: () => void }) {
+  const wa = supportHref(me);
+  const item = 'flex items-center gap-3 rounded-xl px-3 py-3 text-[15px] font-semibold text-[#0a2350] active:bg-[#eef4fc]';
+  return (
+    <div className="fixed inset-0 z-[60] flex items-end bg-[#0a2350]/50 sm:hidden" onClick={onClose} role="dialog" aria-modal="true" aria-label="Mais opções">
+      <div className="w-full rounded-t-3xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-[#d3e2f0]" />
+        {me && <p className="px-3 pb-2 text-sm text-[#12243d]/60">{me.member.name}{me.member.titulo ? ` · nº ${me.member.titulo}` : ''}</p>}
+        {passports.length > 1 && (
+          <label className="mx-3 mb-2 flex items-center gap-2 rounded-xl border border-[#d3e2f0] px-3 py-2 text-sm font-semibold text-[#0a2350]"><ArrowLeftRight className="h-4 w-4 shrink-0" />
+            <select aria-label="Trocar de passaporte" value={current} disabled={switching} onChange={(e) => { onSwitch(e.target.value); onClose(); }} className="min-w-0 flex-1 bg-transparent">
+              {passports.map((p) => <option key={p.id} value={p.id}>Passaporte nº {p.titulo ?? '—'}{p.plan ? ` · ${p.plan}` : ''}</option>)}
+            </select></label>
+        )}
+        <Link to={`${portalBase}/estacionamento`} onClick={onClose} className={item}><Car className="h-5 w-5 text-[#1b5fc8]" />Estacionamento</Link>
+        <Link to={`${portalBase}/documentos`} onClick={onClose} className={item}><FileText className="h-5 w-5 text-[#1b5fc8]" />Meus documentos</Link>
+        {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className={item}><Headset className="h-5 w-5 text-[#1b5fc8]" />Suporte e ajuda (WhatsApp)</a>}
+        <button type="button" onClick={() => { onClose(); onLogout(); }} className={`${item} w-full text-[#b53a1d]`}><LogOut className="h-5 w-5" />Sair</button>
+      </div>
+    </div>
+  );
+}
+function BottomNav({ active, ...p }: NavProps & { active: string }) {
+  const [more, setMore] = useState(false);
+  const tabs = [
+    { to: 'inicio', t: 'Início', icon: Home },
+    { to: 'agendamento', t: 'Agenda', icon: CalendarDays },
+    { to: 'integrantes', t: 'Integrantes', icon: Users },
+    { to: 'pagamentos', t: 'Pagamentos', icon: CreditCard },
+  ] as const;
+  const inMore = !tabs.some((t) => t.to === active);
+  return (
+    <>
+      <nav aria-label="Navegação" className="fixed inset-x-0 bottom-0 z-50 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:hidden">
+        <ul className="mx-auto grid max-w-md grid-cols-5 gap-0.5 rounded-3xl border border-[#e1e8f1] bg-white/95 p-1.5 shadow-[0_-4px_24px_rgba(10,35,80,.12)] backdrop-blur">
+          {tabs.map((t) => {
+            const on = active === t.to; const Icon = t.icon;
+            return (
+              <li key={t.to}>
+                <Link to={`${p.portalBase}/${t.to}`} aria-current={on ? 'page' : undefined}
+                  className={`flex flex-col items-center gap-0.5 rounded-2xl px-0.5 py-2 text-[10px] font-semibold leading-tight tracking-tight ${on ? 'bg-[#1b5fc8] text-white' : 'text-[#0a2350]'}`}>
+                  <Icon className="h-5 w-5" strokeWidth={on ? 2.2 : 1.8} /><span className="w-full overflow-hidden text-clip whitespace-nowrap text-center">{t.t}</span>
+                </Link>
+              </li>
+            );
+          })}
+          <li>
+            <button type="button" onClick={() => setMore(true)} className={`flex w-full flex-col items-center gap-0.5 rounded-2xl px-0.5 py-2 text-[10px] font-semibold leading-tight tracking-tight ${inMore ? 'bg-[#1b5fc8] text-white' : 'text-[#0a2350]'}`}>
+              <Menu className="h-5 w-5" /><span>Mais</span>
+            </button>
+          </li>
+        </ul>
+      </nav>
+      {more && <MoreSheet {...p} onClose={() => setMore(false)} />}
+    </>
   );
 }
 type Api = <T>(body: Record<string, unknown>) => Promise<Resp<T>>;
 const Loading = () => <div className="grid h-40 place-items-center"><Loader2 className="h-7 w-7 animate-spin text-[#1b5fc8]" /></div>;
 
 // ---------------------------------------------------------------- início
-function Inicio({ me, api }: { me: Me | null; api: Api }) {
+function Inicio({ me, api, logo, actions }: { me: Me | null; api: Api; logo: string; actions: ReactNode }) {
   const nav = useNavigate();
   const [photo, setPhoto] = useState<string | null>(null);
   useEffect(() => { void api<{ people: Array<{ id: string; photo: { url: string | null; status: string } | null }> }>({ action: 'people' }).then((r) => { if (r.ok) setPhoto(r.people.find((p) => p.id === 'titular')?.photo?.url ?? null); }); }, [api]);
-  if (!me) return <Panel><Loading /></Panel>;
+  if (!me) return <div className="pt-4 sm:pt-0"><Panel><Loading /></Panel></div>;
   const m = me.member;
   const valid = !!m.valid_until && m.valid_until >= new Date().toISOString().slice(0, 10) && !['encerrado'].includes(m.contract_status);
+  const wa = supportHref(me);
+  const tiles: Array<{ t: string; icon: typeof Home; to?: string; href?: string | null; off?: string }> = [
+    { t: 'Meus Agendamentos', icon: CalendarDays, to: 'agendamento' },
+    { t: 'Integrantes do Plano', icon: Users, to: 'integrantes' },
+    { t: 'Pagamentos e Faturas', icon: CreditCard, to: 'pagamentos' },
+    { t: 'Meus Documentos', icon: FileText, to: 'documentos' },
+    { t: 'Estacionamento', icon: Car, to: 'estacionamento', off: me.features.parking ? undefined : 'Em breve' },
+    { t: 'Suporte e Ajuda', icon: Headset, href: wa, off: wa ? undefined : 'Em breve' },
+  ];
   return (
-    <Panel>
+    <>
+    {/* ------------------------------ celular: no modelo de app (herói com foto do parque, cartão do plano, atalhos, barra embaixo) */}
+    <div className="sm:hidden">
+      <div className="relative -mx-3 overflow-hidden px-4 pb-16 pt-[max(1rem,env(safe-area-inset-top))] text-white">
+        <img src="/site/img/complexo-toboaguas-p.jpg" alt="" className="absolute inset-0 h-full w-full object-cover object-[70%_center]" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#0a3a8c]/95 via-[#1b5fc8]/70 to-transparent" />
+        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#f6f7fb] to-transparent" />
+        <div className="relative flex items-start justify-between gap-3">
+          <LogoBox src={logo} className="h-14 drop-shadow-lg" />
+          {actions}
+        </div>
+        <p className="relative mt-4 font-display text-[28px] font-bold leading-tight drop-shadow">Olá, {m.first_name}! 👋</p>
+        <p className="relative text-[15px] text-white/90">Bem-vindo ao Portal do Associado</p>
+      </div>
+      <div className="relative -mt-12 overflow-hidden rounded-3xl bg-gradient-to-br from-[#0a3a8c] to-[#1b5fc8] p-4 text-white shadow-xl">
+        <div className="flex items-center gap-3">
+          <span className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-2xl border border-white/40 bg-white/10">
+            {photo ? <img src={photo} alt="" className="h-full w-full object-cover" /> : <UserRound className="h-8 w-8" strokeWidth={1.5} />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="line-clamp-2 font-display text-lg font-bold leading-tight">{m.name}</p>
+            <p className="mt-0.5 flex items-start gap-1.5 text-sm font-bold leading-tight text-[#f6c60e]"><Star className="h-4 w-4 shrink-0 fill-[#f6c60e]" /><span>{m.plan ?? 'AMAI'}</span></p>
+          </div>
+          {m.titulo && <span className="shrink-0 self-start whitespace-nowrap rounded-full border-2 border-[#f6c60e] px-2 py-0.5 text-xs font-bold text-[#f6c60e]">Título: {m.titulo}</span>}
+        </div>
+        <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-2xl bg-white px-3 py-3 text-[#0a2350]">
+          <div className="flex min-w-0 items-center gap-2">
+            <CalendarDays className="h-6 w-6 shrink-0 text-[#1b5fc8]" />
+            <div className="min-w-0"><p className="text-xs text-[#12243d]/60">Válido até</p><p className="font-bold">{fmtD(m.valid_until)}</p>
+              <span className={`mt-0.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold text-white ${valid ? 'bg-[#27b24a]' : 'bg-[#8a9dc4]'}`}><span className="h-1.5 w-1.5 rounded-full bg-white" />{valid ? 'Ativo' : 'Inativo'}</span></div>
+          </div>
+          <span className="h-10 w-px bg-[#e1e8f1]" />
+          <div className="flex min-w-0 items-center gap-2">
+            <Users className="h-6 w-6 shrink-0 text-[#1b5fc8]" />
+            <div className="min-w-0"><p className="text-xs text-[#12243d]/60">Pessoas no plano</p><p className="font-bold">{m.people ?? 1} {(m.people ?? 1) === 1 ? 'pessoa' : 'pessoas'}</p></div>
+          </div>
+        </div>
+      </div>
+      {m.overdue_installments > 0 && (
+        <button type="button" onClick={() => nav('../pagamentos')} className="mt-4 flex w-full items-center gap-2 rounded-2xl border border-[#ef5b35]/30 bg-[#ef5b35]/10 px-4 py-3 text-left text-sm font-semibold text-[#b53a1d]">
+          <CircleAlert className="h-4 w-4 shrink-0" />Você tem {m.overdue_installments} parcela(s) vencida(s). Toque para pagar.
+        </button>
+      )}
+      {me.features.visits && (
+        <button type="button" onClick={() => nav('../agendamento')} className="mt-4 flex h-16 w-full items-center gap-3 rounded-2xl bg-gradient-to-b from-[#2fbf4f] to-[#1f9a3c] px-5 font-display text-xl font-bold text-white shadow-lg active:scale-[.99]">
+          <CalendarCheck className="h-7 w-7" /><span className="flex-1 text-center">Agendar Visita</span><ChevronRight className="h-6 w-6" />
+        </button>
+      )}
+      <ul className="mt-4 grid grid-cols-3 gap-2.5">
+        {tiles.map((t) => {
+          const Icon = t.icon;
+          const body = (<><Icon className={`h-8 w-8 ${t.off ? 'text-[#8a9dc4]' : 'text-[#1b5fc8]'}`} strokeWidth={1.6} />
+            <span className={`text-[13px] font-bold leading-tight ${t.off ? 'text-[#12243d]/55' : 'text-[#0a2350]'}`}>{t.t}</span>
+            {t.off && <span className="text-[11px] text-[#12243d]/50">({t.off})</span>}</>);
+          const cls = `flex h-full flex-col items-center justify-center gap-1.5 rounded-2xl border border-[#e6ebf2] px-1.5 py-3.5 text-center shadow-sm ${t.off ? 'bg-[#f2f4f8]' : 'bg-white active:bg-[#eef4fc]'}`;
+          return (
+            <li key={t.t}>
+              {t.off ? <div className={cls} aria-disabled="true">{body}</div>
+                : t.href ? <a href={t.href} target="_blank" rel="noopener noreferrer" className={cls}>{body}</a>
+                  : <Link to={`../${t.to}`} className={cls}>{body}</Link>}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+    {/* ------------------------------ computador: como era */}
+    <Panel className="hidden sm:block">
       <Title t={`Olá, ${m.first_name}!`} s="Confira o resumo do seu plano AMAI Park." />
       {m.overdue_installments > 0 && (
         <button type="button" onClick={() => nav('../pagamentos')} className="mb-4 flex w-full items-center gap-2 rounded-xl border border-[#ef5b35]/30 bg-[#ef5b35]/10 px-4 py-3 text-left text-sm font-semibold text-[#b53a1d]">
@@ -384,8 +548,19 @@ function Inicio({ me, api }: { me: Me | null; api: Api }) {
           <div><p className="text-xs text-[#12243d]/55">Pessoas no plano</p><p className="font-semibold text-[#0a2350]">{m.people ?? 1} {(m.people ?? 1) === 1 ? 'pessoa' : 'pessoas'}</p></div>
         </div>
       </div>
-      <EntryQr api={api} />
     </Panel>
+    <EntryQr api={api} />
+    <div className="relative mt-4 overflow-hidden rounded-3xl bg-[#0a3a8c] p-5 text-white shadow-lg sm:hidden">
+      <img src="/site/img/piscina-rampa-p.jpg" alt="" className="absolute inset-y-0 right-0 h-full w-3/5 object-cover" />
+      <div className="absolute inset-0 bg-gradient-to-r from-[#0a3a8c] via-[#0a3a8c]/90 to-transparent" />
+      <div className="relative max-w-[70%]">
+        <p className="font-display text-xl font-bold leading-tight">Aproveite ao máximo o seu <span className="text-[#f6c60e]">{m.plan ?? 'AMAI'}</span>!</p>
+        <ul className="mt-2 space-y-1.5 text-sm">
+          {['Agendamento online', 'QR Code de entrada', 'Pagamento pelo Pix'].map((x) => <li key={x} className="flex items-center gap-2"><CircleCheck className="h-5 w-5 shrink-0 fill-[#27b24a] text-white" />{x}</li>)}
+        </ul>
+      </div>
+    </div>
+    </>
   );
 }
 
