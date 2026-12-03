@@ -16,6 +16,7 @@ import {
   brl, cardCode, db, fmtD, fmtT, METHOD_LABEL, POINT_LABEL, rpc, tef, todayAcre,
   type CardInfo, type PayMethod, type Point, type Product, type SaleResult, type Session, type Settings, type Summary,
 } from './pdvApi';
+import { printCashMove, printClosing, printPrefs, printSale } from './receipts';
 
 const field = 'h-10 w-full rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] px-3 text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--accent-primary)] focus:outline-none';
 const POINT_KEY = 'megacrm_pdv_point';
@@ -94,7 +95,7 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
   const [customer, setCustomer] = useState('');
   const [recarga, setRecarga] = useState<Product | null>(null);
   const [pay, setPay] = useState(false);
-  const [result, setResult] = useState<SaleResult | null>(null);
+  const [result, setResult] = useState<{ r: SaleResult; m: string[] } | null>(null);
   const [dlg, setDlg] = useState<null | 'card' | 'move' | 'ticket' | 'close'>(null);
   const shown = list.filter((p) => (!cat || (p.category ?? 'Outros') === cat) && (!q || p.name.toLowerCase().includes(q.toLowerCase())));
   const subtotal = cart.reduce((s, l) => s + (l.product.kind === 'recarga' ? l.amount_cents ?? 0 : l.product.price_cents * l.qty), 0);
@@ -107,10 +108,30 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
   };
   const setQty = (key: string, d: number) => setCart((c) => c.flatMap((l) => (l.key !== key ? [l] : l.qty + d <= 0 ? [] : [{ ...l, qty: Math.min(l.qty + d, 999) }])));
   const clear = () => { setCart([]); setDiscount(''); setCustomer(''); setVisitDate(todayAcre()); };
+  // TEF aprovado que ficou sem confirmar (queda de energia, aba fechada): o operador decide — nunca o sistema sozinho
+  const [tefPending, setTefPending] = useState<{ nsu: string; amount_cents: number; reference: string } | null>(null);
+  useEffect(() => {
+    if (!settings?.tef_enabled) return;
+    void tef.status(settings.tef_agent_url).then((r) => setTefPending(r.pending ?? null)).catch(() => null);
+  }, [settings?.tef_enabled, settings?.tef_agent_url]);
+  const resolvePending = async (ok: boolean) => {
+    if (!settings || !tefPending) return;
+    try {
+      if (ok) await tef.confirm(settings.tef_agent_url, { nsu: tefPending.nsu });
+      else await tef.cancel(settings.tef_agent_url, { nsu: tefPending.nsu, amount_cents: tefPending.amount_cents, reference: tefPending.reference });
+      toast.success(ok ? 'TEF confirmado.' : 'TEF desfeito.'); setTefPending(null);
+    } catch (e) { toast.error((e as Error).message); }
+  };
   const maxDate = (() => { const d = new Date(`${todayAcre()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + (settings?.dayuse_days_ahead ?? 60)); return d.toISOString().slice(0, 10); })();
 
   return (
     <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">
+      {tefPending && (
+        <div role="alert" className="col-span-full flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-[#f59e0b] bg-[rgba(245,158,11,0.12)] p-3 text-sm">
+          <b>Há um TEF aprovado sem confirmação</b> (NSU {tefPending.nsu}, {brl(tefPending.amount_cents)}). Confira se a venda dele foi gravada em "Vendas e caixas":
+          <span className="ml-auto flex gap-2"><Button size="sm" onClick={() => void resolvePending(true)}>A venda existe — confirmar</Button><Button size="sm" variant="destructive" onClick={() => void resolvePending(false)}>Não existe — desfazer</Button></span>
+        </div>
+      )}
       {/* produtos */}
       <section className="flex min-h-0 flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)] p-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -197,12 +218,12 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
               ...(l.product.kind === 'day_use' || l.product.kind === 'estacionamento' ? { visit_date: visitDate } : {}) })),
             payments, discount_cents: disc, customer_name: customer || null,
           })}
-          onDone={(r) => { setPay(false); setResult(r); clear(); }} />
+          onDone={(r, m) => { setPay(false); setResult({ r, m }); clear(); }} />
       )}
-      {result && <ResultDialog r={result} point={point} footer={settings?.receipt_footer ?? null} onClose={() => setResult(null)} />}
+      {result && <ResultDialog r={result.r} tefMerchant={result.m} settings={settings} onClose={() => setResult(null)} />}
       {dlg === 'card' && <CardDialog onClose={() => setDlg(null)} />}
       {dlg === 'ticket' && <TicketCheckDialog onClose={() => setDlg(null)} />}
-      {dlg === 'move' && <CashMoveDialog session={session} onClose={() => setDlg(null)} />}
+      {dlg === 'move' && <CashMoveDialog session={session} point={point} onClose={() => setDlg(null)} />}
       {dlg === 'close' && <CloseDialog session={session} point={point} onClose={() => setDlg(null)} onClosed={onClosed} />}
     </div>
   );
@@ -249,10 +270,10 @@ function RecargaDialog({ product, onClose, onAdd }: { product: Product; onClose:
   );
 }
 
-interface PayLine { method: PayMethod; amount_cents: number; received_cents?: number; card_code?: string; tef?: { nsu: string; auth?: string; brand?: string; installments?: number; receipt?: string } }
+interface PayLine { method: PayMethod; amount_cents: number; received_cents?: number; card_code?: string; tef?: { nsu: string; auth?: string; brand?: string; installments?: number; receipt?: string; merchant?: string } }
 function PaymentDialog({ total, hasRecarga, settings, session, onClose, buildPayload, onDone }: {
   total: number; hasRecarga: boolean; settings: Settings | null; session: Session; onClose: () => void;
-  buildPayload: (payments: PayLine[]) => Record<string, unknown>; onDone: (r: SaleResult) => void;
+  buildPayload: (payments: PayLine[]) => Record<string, unknown>; onDone: (r: SaleResult, tefMerchant: string[]) => void;
 }) {
   const [lines, setLines] = useState<PayLine[]>([]);
   const [method, setMethod] = useState<PayMethod>('dinheiro');
@@ -290,7 +311,7 @@ function PaymentDialog({ total, hasRecarga, settings, session, onClose, buildPay
       try {
         const r = await tef.pay(settings.tef_agent_url, { amount_cents: amt, type: method === 'tef_debito' ? 'debito' : 'credito', installments: method === 'tef_credito' ? Math.max(1, Number(installments) || 1) : 1, reference: ref });
         if (!r.approved || !r.nsu) { toast.error(r.message ?? 'Transação negada no pinpad.'); return; }
-        setLines((l) => [...l, { method, amount_cents: amt, tef: { nsu: r.nsu!, auth: r.auth, brand: r.brand, installments: r.installments, receipt: r.receipt_customer } }]);
+        setLines((l) => [...l, { method, amount_cents: amt, tef: { nsu: r.nsu!, auth: r.auth, brand: r.brand, installments: r.installments, receipt: r.receipt_customer, merchant: r.receipt_merchant } }]);
         toast.success(`Aprovado${r.brand ? ` · ${r.brand}` : ''} · NSU ${r.nsu}`);
       } catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }
     } else {
@@ -310,8 +331,12 @@ function PaymentDialog({ total, hasRecarga, settings, session, onClose, buildPay
   const finish = async () => {
     setBusy('save');
     try {
-      const r = await rpc<SaleResult>('pdv_sale_create', { p_session: session.id, p: buildPayload(lines) });
-      onDone(r);
+      const r = await rpc<SaleResult>('pdv_sale_create', { p_session: session.id, p: buildPayload(lines.map(({ tef: t, ...l }) => (t ? { ...l, tef: { nsu: t.nsu, auth: t.auth, brand: t.brand, installments: t.installments, receipt: t.receipt } } : l))) });
+      // venda gravada → confirma o TEF (CNF) no agente; se falhar, o agente avisa na próxima consulta (transação pendente)
+      if (settings) for (const l of lines.filter((x) => x.tef)) {
+        await tef.confirm(settings.tef_agent_url, { nsu: l.tef!.nsu }).catch(() => toast.error(`Não confirmei o TEF NSU ${l.tef!.nsu} no agente: confira o pinpad.`, { duration: 15000 }));
+      }
+      onDone(r, lines.map((l) => l.tef?.merchant ?? '').filter(Boolean));
     } catch (e) {
       toast.error((e as Error).message);
       // venda não gravou: devolve o TEF aprovado
@@ -393,19 +418,14 @@ function QrSvg({ code, size = 140 }: { code: string; size?: number }) {
   return <div style={{ width: size, height: size }} className="rounded-lg bg-white p-1 [&_svg]:h-full [&_svg]:w-full" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-function ResultDialog({ r, point, footer, onClose }: { r: SaleResult; point: Point; footer: string | null; onClose: () => void }) {
-  const print = () => {
-    const qr = (c: string) => { const q = qrcode(0, 'M'); q.addData(c); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2 }); };
-    const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!));
-    const w = window.open('', '_blank', 'width=380,height=640');
-    if (!w) { toast.error('Libere as janelas do navegador para imprimir.'); return; }
-    w.document.write(`<!doctype html><meta charset="utf-8"><title>Venda ${r.number}</title><style>body{font:13px system-ui;margin:8px;width:72mm}h1{font-size:15px;margin:0 0 4px}.t{border-top:1px dashed #000;margin-top:8px;padding-top:8px;text-align:center}svg{width:46mm;height:46mm}p{margin:2px 0}</style>
-      <h1>AMAI Park — ${esc(point.name)}</h1><p>Venda nº ${r.number} · ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Rio_Branco' })}</p><p><b>Total: ${brl(r.total_cents)}</b>${r.change_cents ? ` · Troco ${brl(r.change_cents)}` : ''}</p>
-      ${r.cards.map((c) => `<p>Cartão ${esc(c.code)}: ${c.kind === 'carga' ? 'recarga' : 'consumo'} ${brl(c.amount_cents)} · saldo ${brl(c.balance_cents)}</p>`).join('')}
-      ${r.tickets.map((t) => `<div class="t"><b>${esc(t.name)}</b><br>${qr(t.code)}<br>${t.code}<br>Vale em ${fmtD(t.visit_date)} · uso único</div>`).join('')}
-      ${footer ? `<p class="t">${esc(footer)}</p>` : ''}<script>window.onload=()=>{window.print();setTimeout(()=>window.close(),400)}</script>`);
-    w.document.close();
+function ResultDialog({ r, tefMerchant, settings, onClose }: { r: SaleResult; tefMerchant: string[]; settings: Settings | null; onClose: () => void }) {
+  const [printing, setPrinting] = useState(false);
+  const print = async () => {
+    setPrinting(true);
+    try { await printSale(r.sale_id, settings, { tefMerchant }); } catch (e) { toast.error((e as Error).message); } finally { setPrinting(false); }
   };
+  // imprime sozinho ao concluir (desligável por computador em PDV → Configurações)
+  useEffect(() => { if (printPrefs.auto()) void print(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Dialog open onClose={onClose} title={`Venda nº ${r.number} concluída`} widthClass="max-w-xl">
       <div className="grid gap-3 text-sm">
@@ -424,7 +444,11 @@ function ResultDialog({ r, point, footer, onClose }: { r: SaleResult; point: Poi
             ))}
           </ul>
         )}
-        <div className="flex gap-2"><Button variant="outline" onClick={print}><Printer className="h-4 w-4" />Imprimir</Button><Button className="flex-1" onClick={onClose} autoFocus>Nova venda</Button></div>
+        <div className="flex gap-2">
+          <Button variant="outline" loading={printing} onClick={() => void print()}><Printer className="h-4 w-4" />Imprimir</Button>
+          <Button className="flex-1" onClick={onClose} autoFocus>Nova venda</Button>
+        </div>
+        <p className="text-xs text-[var(--color-text-muted)]">Comprovante, ingressos (um por corte), recarga e vias do TEF saem na térmica. Reimprimir depois sai como "2ª VIA".</p>
       </div>
     </Dialog>
   );
@@ -470,14 +494,20 @@ function TicketCheckDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function CashMoveDialog({ session, onClose }: { session: Session; onClose: () => void }) {
+function CashMoveDialog({ session, point, onClose }: { session: Session; point: Point; onClose: () => void }) {
   const [kind, setKind] = useState<'sangria' | 'suprimento'>('sangria');
   const [v, setV] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
-    try { await rpc('pdv_cash_move', { p_session: session.id, p_kind: kind, p_amount: parseBRL(v) ?? 0, p_reason: reason }); toast.success(kind === 'sangria' ? 'Sangria registrada.' : 'Suprimento registrado.'); onClose(); }
+    try {
+      const amount = parseBRL(v) ?? 0;
+      await rpc('pdv_cash_move', { p_session: session.id, p_kind: kind, p_amount: amount, p_reason: reason });
+      toast.success(kind === 'sangria' ? 'Sangria registrada.' : 'Suprimento registrado.');
+      void printCashMove({ kind, amount_cents: amount, reason, session_id: session.id, point: point.name }).catch((e) => toast.error((e as Error).message));
+      onClose();
+    }
     catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   };
   return (
@@ -504,7 +534,10 @@ function CloseDialog({ session, point, onClose, onClosed }: { session: Session; 
   useEffect(() => { void rpc<Summary>('pdv_session_summary', { p_session: session.id }).then(setSum).catch((e) => toast.error((e as Error).message)); }, [session.id]);
   const close = async () => {
     setBusy(true);
-    try { setDone(await rpc<Summary>('pdv_session_close', { p_session: session.id, p_counted_cents: parseBRL(counted) ?? 0, p_notes: notes })); }
+    try {
+      setDone(await rpc<Summary>('pdv_session_close', { p_session: session.id, p_counted_cents: parseBRL(counted) ?? 0, p_notes: notes }));
+      void printClosing(session.id).catch((e) => toast.error((e as Error).message));
+    }
     catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   };
   const s = done ?? sum;
@@ -535,7 +568,9 @@ function CloseDialog({ session, point, onClose, onClosed }: { session: Session; 
               <input className={`${field} mt-1 h-12 text-center text-xl font-bold`} inputMode="numeric" placeholder="R$ 0,00" value={counted} onChange={(e) => setCounted(maskMoney(e.target.value))} autoFocus /></label>
             <input className={field} placeholder="Observação (opcional)" maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />
             <Button size="lg" loading={busy} disabled={!counted} onClick={() => void close()}>Fechar caixa</Button>
+            <Button variant="outline" onClick={() => void printClosing(session.id).catch((e) => toast.error((e as Error).message))}><Printer className="h-4 w-4" />Imprimir parcial do caixa</Button>
           </>)}
+          {done && <Button variant="outline" onClick={() => void printClosing(session.id).catch((e) => toast.error((e as Error).message))}><Printer className="h-4 w-4" />Imprimir fechamento de novo</Button>}
         </div>
       )}
     </Dialog>

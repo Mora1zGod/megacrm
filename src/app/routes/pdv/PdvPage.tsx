@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Ban, CreditCard, Loader2, Nfc, Plus, Receipt, Settings2, ShoppingBasket, Store, Wifi } from 'lucide-react';
+import { Ban, CreditCard, Loader2, Nfc, Plus, Printer, Receipt, Settings2, ShoppingBasket, Store, Wifi } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { usePermission } from '@/app/providers/PermissionsProvider';
@@ -14,6 +14,7 @@ import {
   brl, cardCode, db, fmtD, fmtT, KIND_LABEL, METHOD_LABEL, POINT_LABEL, rpc, tef, tefToken, todayAcre,
   type CardInfo, type PayMethod, type Point, type PointKind, type Product, type ProductKind, type Sale, type Session, type Settings,
 } from './pdvApi';
+import { DEFAULT_TERMS, printCancel, printClosing, printPrefs, printSale } from './receipts';
 
 const field = 'h-10 w-full rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] px-3 text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--accent-primary)] focus:outline-none disabled:opacity-60';
 type Tab = 'caixa' | 'vendas' | 'cartoes' | 'cadastros' | 'config';
@@ -110,6 +111,7 @@ function SalesTab({ points, canManage }: { points: Point[]; canManage: boolean }
                 <li key={s.id} className="rounded-xl border border-[var(--color-border-card)] p-3 text-sm">
                   <p className="flex items-center justify-between font-medium">{pName(s.point_id)}<span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${s.status === 'aberto' ? 'bg-[rgba(34,197,94,0.14)] text-[var(--color-success)]' : 'bg-[var(--color-surface-hover)] text-[var(--color-text-secondary)]'}`}>{s.status === 'aberto' ? 'Aberto' : 'Fechado'}</span></p>
                   <p className="text-xs text-[var(--color-text-secondary)]">{fmtT(s.opened_at)}{s.closed_at ? ` – ${fmtT(s.closed_at)}` : ''} · fundo {brl(s.opening_cents)}</p>
+                  <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-primary)] hover:underline" onClick={() => void printClosing(s.id).catch((e) => toast.error((e as Error).message))}><Printer className="h-3.5 w-3.5" />{s.status === 'aberto' ? 'Imprimir parcial' : 'Imprimir fechamento'}</button>
                   {s.summary && <p className="mt-1 text-xs">Vendido {brl(s.summary.total_cents)} · esperado {brl(s.expected_cents ?? 0)} · contado {brl(s.counted_cents ?? 0)}
                     {diff !== null && <b className={diff === 0 ? 'ml-1 text-[var(--color-success)]' : 'ml-1 text-[var(--color-error)]'}>{diff === 0 ? 'OK' : `${diff > 0 ? '+' : '−'}${brl(Math.abs(diff))}`}</b>}</p>}
                 </li>
@@ -153,7 +155,12 @@ function SaleDialog({ sale, canManage, onClose, onChanged }: { sale: Sale; canMa
   const cancel = async () => {
     if (!window.confirm(`Cancelar a venda nº ${sale.number}? Ingressos não usados deixam de valer e o cartão é estornado.`)) return;
     setBusy(true);
-    try { await rpc('pdv_sale_cancel', { p_sale: sale.id, p_reason: reason }); toast.success('Venda cancelada. Devolva o dinheiro/estorne o cartão de crédito se for o caso.'); onChanged(); }
+    try {
+      await rpc('pdv_sale_cancel', { p_sale: sale.id, p_reason: reason });
+      toast.success('Venda cancelada. Devolva o dinheiro/estorne o cartão de crédito se for o caso.');
+      void printCancel(sale.id).catch((e) => toast.error((e as Error).message));
+      onChanged();
+    }
     catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   };
   return (
@@ -167,6 +174,7 @@ function SaleDialog({ sale, canManage, onClose, onChanged }: { sale: Sale; canMa
           </ul>
           <ul className="grid gap-1">{d.pays.map((p, k) => <li key={k} className="flex justify-between"><span>{METHOD_LABEL[p.method]}{p.tef_nsu ? ` · NSU ${p.tef_nsu}${p.tef_brand ? ` · ${p.tef_brand}` : ''}` : ''}{p.change_cents ? ` · troco ${brl(p.change_cents)}` : ''}</span><b className="tabular-nums">{brl(p.amount_cents)}</b></li>)}</ul>
           {d.tickets.length > 0 && <ul className="grid gap-1 text-xs">{d.tickets.map((t) => <li key={t.code} className="flex justify-between font-mono"><span>{t.code} · {t.kind === 'day_use' ? 'Day Use' : 'Estacionamento'} · {fmtD(t.visit_date)}</span><span>{t.status}</span></li>)}</ul>}
+          <Button variant="outline" onClick={() => void printSale(sale.id, null).catch((e) => toast.error((e as Error).message))}><Printer className="h-4 w-4" />Reimprimir (2ª via)</Button>
           {sale.status === 'cancelada' ? <p className="rounded-xl bg-[rgba(239,68,68,0.1)] p-3 text-[var(--color-error)]">Cancelada em {fmtD(sale.canceled_at)}: {sale.cancel_reason}</p>
             : canManage && (
               <div className="grid gap-2 rounded-xl border border-[var(--color-border-card)] p-3">
@@ -325,9 +333,15 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
   const [url, setUrl] = useState(settings?.tef_agent_url ?? 'http://127.0.0.1:7171');
   const [footer, setFooter] = useState(settings?.receipt_footer ?? '');
   const [token, setToken] = useState(tefToken.get());
+  const [paper, setPaper] = useState(printPrefs.paper());
+  const [auto, setAuto] = useState(printPrefs.auto());
+  const [tSale, setTSale] = useState(settings?.terms_sale ?? DEFAULT_TERMS.sale);
+  const [tDay, setTDay] = useState(settings?.terms_dayuse ?? DEFAULT_TERMS.dayuse);
+  const [tPark, setTPark] = useState(settings?.terms_parking ?? DEFAULT_TERMS.parking);
+  const [tCard, setTCard] = useState(settings?.terms_card ?? DEFAULT_TERMS.card);
   const [test, setTest] = useState<string | null>(null);
   const save = async () => {
-    try { await rpc('pdv_settings_save', { p: { dayuse_daily_capacity: cap, dayuse_days_ahead: Number(ahead) || 60, tef_enabled: tefOn, tef_agent_url: url, receipt_footer: footer } }); toast.success('Configurações salvas.'); reload(); }
+    try { await rpc('pdv_settings_save', { p: { dayuse_daily_capacity: cap, dayuse_days_ahead: Number(ahead) || 60, tef_enabled: tefOn, tef_agent_url: url, receipt_footer: footer, terms_sale: tSale, terms_dayuse: tDay, terms_parking: tPark, terms_card: tCard } }); toast.success('Configurações salvas.'); reload(); }
     catch (e) { toast.error((e as Error).message); }
   };
   const ping = async () => {
@@ -353,6 +367,23 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
           <input className={`${field} mt-1 font-mono`} value={token} onChange={(e) => setToken(e.target.value)} /></label>
         <div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={() => void ping()}>Salvar token e testar agente</Button>{test && <span className="text-xs">{test}</span>}</div>
         <p className="text-xs text-[var(--color-text-muted)]">O agente fala com o pinpad e com a adquirente/TEF (ex.: SiTef, PayGo). Contrato da integração: docs/TEF-agente.md no repositório.</p>
+      </section>
+      <section className="grid gap-3 rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)] p-4 text-sm">
+        <p className="flex items-center gap-2 font-semibold"><Printer className="h-4 w-4" />Impressora térmica DESTE computador (Elgin i9)</p>
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="flex items-center gap-2">Bobina
+            <select className={`${field} w-32`} value={paper} onChange={(e) => { const v = Number(e.target.value) as 80 | 58; setPaper(v); printPrefs.setPaper(v); }}><option value={80}>80 mm</option><option value={58}>58 mm</option></select></label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={auto} onChange={(e) => { setAuto(e.target.checked); printPrefs.setAuto(e.target.checked); }} />Imprimir sozinho ao concluir a venda</label>
+        </div>
+        <p className="text-xs text-[var(--color-text-muted)]">No Windows: deixe a Elgin i9 como impressora padrão, papel 80 × 297 mm (ou "Roll Paper 80 mm"), margens zero e, no driver, corte de papel <b>ao fim de cada página</b> — assim cada ingresso sai destacado. No Chrome, para não abrir a janela de impressão, o atalho do caixa pode usar <code>--kiosk-printing</code>.</p>
+      </section>
+      <section className="grid gap-3 rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)] p-4 text-sm">
+        <p className="font-semibold">Textos dos comprovantes</p>
+        <p className="text-xs text-[var(--color-text-muted)]">Saem no rodapé de cada comprovante. Texto inicial sugerido — revise com o jurídico antes de usar.</p>
+        {([['Comprovante de venda', tSale, setTSale], ['Ingresso Day Use', tDay, setTDay], ['Ticket de estacionamento', tPark, setTPark], ['Recarga do cartão do parque', tCard, setTCard]] as const).map(([l, v, set]) => (
+          <label key={l} className="text-xs text-[var(--color-text-secondary)]">{l}
+            <textarea className={`${field} mt-1 h-24 py-2`} maxLength={1500} value={v} onChange={(e) => set(e.target.value)} /></label>
+        ))}
       </section>
       <div><Button onClick={() => void save()}>Salvar configurações</Button></div>
     </div>

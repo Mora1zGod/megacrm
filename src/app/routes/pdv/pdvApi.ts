@@ -8,7 +8,8 @@ export type PayMethod = 'dinheiro' | 'pix' | 'maquininha_debito' | 'maquininha_c
 
 export interface Point { id: string; name: string; kind: PointKind; is_active: boolean; position: number }
 export interface Product { id: string; name: string; kind: ProductKind; category: string | null; price_cents: number; point_kinds: PointKind[]; is_active: boolean; position: number }
-export interface Settings { org_id: string; dayuse_daily_capacity: number | null; dayuse_days_ahead: number; tef_enabled: boolean; tef_agent_url: string; receipt_footer: string | null; updated_at?: string }
+export interface Settings { org_id: string; dayuse_daily_capacity: number | null; dayuse_days_ahead: number; tef_enabled: boolean; tef_agent_url: string; receipt_footer: string | null; updated_at?: string;
+  terms_sale?: string | null; terms_dayuse?: string | null; terms_parking?: string | null; terms_card?: string | null }
 export interface Session { id: string; point_id: string; status: 'aberto' | 'fechado'; opened_by: string; opened_at: string; opening_cents: number; closed_at: string | null;
   expected_cents: number | null; counted_cents: number | null; summary: Summary | null; notes: string | null }
 export interface Summary { opening_cents: number; cash_sales_cents: number; suprimento_cents: number; sangria_cents: number; expected_cash_cents: number;
@@ -69,7 +70,9 @@ async function tefCall<T>(base: string, path: string, body?: unknown, timeoutMs 
   } finally { window.clearTimeout(t); }
 }
 export const tef = {
-  status: (base: string) => tefCall<{ ok: boolean; pinpad?: string; version?: string; acquirer?: string }>(base, '/v1/status', undefined, 8000),
-  pay: (base: string, p: { amount_cents: number; type: 'debito' | 'credito'; installments: number; reference: string }) => tefCall<TefResult>(base, '/v1/payment', p),
-  cancel: (base: string, p: { nsu: string; amount_cents: number; reference: string }) => tefCall<{ ok: boolean; message?: string }>(base, '/v1/cancel', p),
+  status: (base: string) => tefCall<{ ok: boolean; pinpad?: string; version?: string; acquirer?: string; message?: string; pending?: { nsu: string; amount_cents: number; reference: string } | null }>(base, '/v1/status', undefined, 8000),
+  // o pinpad não tem tempo máximo (manual Getcard 5.2): espera até 15 min
+  pay: (base: string, p: { amount_cents: number; type: 'debito' | 'credito'; installments: number; reference: string }) => tefCall<TefResult>(base, '/v1/payment', p, 15 * 60_000),
+  confirm: (base: string, p: { nsu: string }) => tefCall<{ ok: boolean }>(base, '/v1/confirm', p, 30_000),
+  cancel: (base: string, p: { nsu: string; amount_cents: number; reference: string }) => tefCall<{ ok: boolean; message?: string }>(base, '/v1/cancel', p, 15 * 60_000),
 };
