@@ -72,6 +72,16 @@ function cpfValid(cpf: string): boolean {
   return calc(9) === Number(cpf[9]) && calc(10) === Number(cpf[10]);
 }
 
+function cnpjValid(c: string): boolean {
+  if (!/^\d{14}$/.test(c) || /^(\d)\1{13}$/.test(c)) return false;
+  const dv = (len: number) => {
+    const w = len === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const s = w.reduce((a, x, i) => a + x * Number(c[i]), 0) % 11;
+    return s < 2 ? 0 : 11 - s;
+  };
+  return dv(12) === Number(c[12]) && dv(13) === Number(c[13]);
+}
+
 // AAAA-MM-DD ou DD/MM/AAAA → AAAA-MM-DD (data real, não futura).
 function parseDate(v: unknown): string | null {
   if (typeof v !== 'string') return null;
@@ -612,7 +622,8 @@ Deno.serve(async (req) => {
       const ccv = digits(c.ccv);
       if (year.length === 2) year = `20${year}`;
       if (holder.length < 3 || !holder.includes(' ')) return fail('Informe o nome como está impresso no cartão.');
-      if (!cpfValid(holderCpf)) return fail('CPF do dono do cartão inválido.');
+      // dono do cartão: CPF ou CNPJ (cartão empresarial) — 03/12/2026
+      if (!cpfValid(holderCpf) && !cnpjValid(holderCpf)) return fail('CPF ou CNPJ do dono do cartão inválido.');
       if (number.length < 13 || number.length > 19 || !luhn(number)) return fail('Número do cartão inválido. Confira os números.');
       const mm = Number(month), yy = Number(year);
       const nowYm = Number(dayInAcre().slice(0, 4)) * 12 + Number(dayInAcre().slice(5, 7));

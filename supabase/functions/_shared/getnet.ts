@@ -130,7 +130,7 @@ export async function getnetCardPay(ctx: GetnetCtx, p: GetnetCardInput): Promise
         },
         additional_data: {
           customer: {
-            document_type: 'CPF', document_number: p.customer.cpf, email: p.customer.email, name: p.customer.name, phone_number: p.customer.phone,
+            document_type: p.customer.cpf.length === 14 ? 'CNPJ' : 'CPF', document_number: p.customer.cpf, email: p.customer.email, name: p.customer.name, phone_number: p.customer.phone,
             billing_address: {
               street: p.billing.street, number: p.billing.number, district: p.billing.district, city: p.billing.city, state: p.billing.state,
               country: 'BRA', postal_code: p.billing.postal, ...(p.billing.complement ? { complement: p.billing.complement } : {}),

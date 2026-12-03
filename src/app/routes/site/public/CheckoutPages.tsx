@@ -1,5 +1,6 @@
 // Etapas 2 (Seus dados) e 3 (Confira e assine), pedido (falta só o pagamento / confirmado), minhas compras e volta da Getnet.
 // O preço é refeito e conferido no servidor (site-public checkout); aqui só mostramos. Dados pessoais do rascunho ficam só na memória da página (siteApi saveDraft).
+import { maskDoc } from '@/lib/format';
 import { renderDocHtml, renderPolicyHtml } from '../../socios/docTemplates';
 
 // CEP mais rápido (03/12/2026): ViaCEP e BrasilAPI ao MESMO tempo (vale o 1º que responder), 3 s no máximo, e guarda na memória.
@@ -631,9 +632,20 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
 // Os dados do cartão ficam só nesta tela (estado do formulário) e vão uma vez para o servidor (site-public card_charge), que repassa
 // ao ASAAS. Nada do cartão é guardado no navegador nem no nosso banco. O CVV é apagado depois de cada tentativa.
 const ccInput = 'h-11 w-full rounded-full border border-[#d3e2f0] bg-white px-4 text-sm text-[#0a2350] outline-none transition-colors placeholder:text-[#12243d]/35 focus:border-[#1b5fc8] tabular-nums';
+function cnpjOk(v: string): boolean {
+  const c = v.replace(/\D/g, '');
+  if (!/^\d{14}$/.test(c) || /^(\d)\1{13}$/.test(c)) return false;
+  const dv = (len: number) => {
+    const w = len === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const s = w.reduce((a, x, i) => a + x * Number(c[i]), 0) % 11;
+    return s < 2 ? 0 : 11 - s;
+  };
+  return dv(12) === Number(c[12]) && dv(13) === Number(c[13]);
+}
+
 function AsaasCardForm({ order, slug, cpf, tok, maxInst, onDone }: { order: SiteOrder; slug: string; cpf: string; tok: string; maxInst: number; onDone: (paid: boolean) => void }) {
   const [name, setName] = useState('');
-  const [doc, setDoc] = useState(() => maskCpf(cpf));
+  const [doc, setDoc] = useState(() => maskCpf(cpf));   // CPF ou CNPJ (cartão empresarial)
   const [num, setNum] = useState('');
   const [mm, setMm] = useState('');
   const [yy, setYy] = useState('');
@@ -652,7 +664,7 @@ function AsaasCardForm({ order, slug, cpf, tok, maxInst, onDone }: { order: Site
     if (busy) return;
     setErr(null);
     if (name.trim().split(/\s+/).length < 2) { setErr('Informe o nome como está impresso no cartão.'); return; }
-    if (!cpfOk(doc)) { setErr('CPF do dono do cartão inválido.'); return; }
+    if (!cpfOk(doc) && !cnpjOk(doc)) { setErr('CPF ou CNPJ do dono do cartão inválido.'); return; }
     if (num.replace(/\D/g, '').length < 13) { setErr('Número do cartão incompleto.'); return; }
     if (!/^\d{1,2}$/.test(mm) || +mm < 1 || +mm > 12) { setErr('Mês de validade inválido.'); return; }
     if (!/^\d{2}$|^\d{4}$/.test(yy)) { setErr('Ano de validade inválido.'); return; }
@@ -674,8 +686,8 @@ function AsaasCardForm({ order, slug, cpf, tok, maxInst, onDone }: { order: Site
       <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5">
         <label className="col-span-2 flex flex-col gap-1 text-xs font-semibold text-[#12243d]/70 sm:col-span-1">Nome impresso no cartão
           <input className={ccInput} autoComplete="cc-name" value={name} onChange={(e) => setName(e.target.value.toUpperCase().slice(0, 60))} /></label>
-        <label className="col-span-2 flex flex-col gap-1 text-xs font-semibold text-[#12243d]/70 sm:col-span-1">CPF cartão
-          <input className={ccInput} inputMode="numeric" value={doc} onChange={(e) => setDoc(maskCpf(e.target.value))} /></label>
+        <label className="col-span-2 flex flex-col gap-1 text-xs font-semibold text-[#12243d]/70 sm:col-span-1">CPF ou CNPJ do cartão
+          <input className={ccInput} inputMode="numeric" maxLength={18} value={doc} onChange={(e) => setDoc(maskDoc(e.target.value))} /></label>
         <label className="col-span-2 flex flex-col gap-1 text-xs font-semibold text-[#12243d]/70 sm:col-span-1">Parcelas
           <select className={`${ccInput} cursor-pointer`} value={inst} onChange={(e) => setInst(Number(e.target.value))}>
             {opts.map((n) => <option key={n} value={n}>{n} x {brl(each(n))}</option>)}
