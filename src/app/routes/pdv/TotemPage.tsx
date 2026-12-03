@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Car, Check, CreditCard, Delete, Loader2, Minus, Nfc, Plus, QrCode, ShoppingCart, Ticket, Trash2, UtensilsCrossed, X } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
+import { usePermission } from '@/app/providers/PermissionsProvider';
 import { brl, cardCode, db, fmtD, rpc, tef, todayAcre, type Point, type Product, type SaleResult, type Settings } from './pdvApi';
 import { downloadCashierShortcut, printSale } from './receipts';
 
@@ -52,6 +53,10 @@ function sourceOf(p: Product, totem: Point, points: Point[]): Point | null {
 
 export default function TotemPage() {
   const navigate = useNavigate();
+  const perms = usePermission();
+  // usuário do totem (perfil "Totem") não tem o CRM: "sair" = trocar de usuário
+  const kiosk = !perms.isAdmin && perms.can('pdv.kiosk');
+  const leave = () => { if (kiosk) void getSupabase().auth.signOut().then(() => { location.href = '/auth/login'; }); else navigate('/pdv'); };
   const [points, setPoints] = useState<Point[] | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -106,7 +111,7 @@ export default function TotemPage() {
             {list.map((p) => <button key={p.id} type="button" className="rounded-2xl bg-white px-6 py-4 text-xl font-bold text-[#0a2350]" onClick={() => { ls.set(TOTEM_KEY, p.id); setTotemId(p.id); }}>{p.name}</button>)}
             {!list.length && <p className="rounded-2xl bg-white/15 p-4">Nenhum totem cadastrado.</p>}
             <button type="button" className="mt-4 rounded-2xl border border-white/40 px-6 py-3 font-semibold" onClick={() => downloadCashierShortcut(`${location.origin}/totem`, { kiosk: true, file: 'Totem AMAI.bat' })}>Baixar atalho do totem (Windows, tela cheia)</button>
-            <button type="button" className="rounded-2xl border border-white/40 px-6 py-3 font-semibold" onClick={() => navigate('/pdv')}>Voltar ao CRM</button>
+            <button type="button" className="rounded-2xl border border-white/40 px-6 py-3 font-semibold" onClick={leave}>{kiosk ? 'Sair (trocar usuário)' : 'Voltar ao CRM'}</button>
           </div>
         </Center>
       </Shell>
@@ -114,11 +119,11 @@ export default function TotemPage() {
   }
   if (!sessionId) return <Shell><Center><Loader2 className="h-12 w-12 animate-spin" /><p className="mt-3">Abrindo o caixa do totem…</p></Center></Shell>;
   return <Kiosk totem={totem} points={points} products={products} settings={settings} sessionId={sessionId}
-    onExit={() => navigate('/pdv')} onSwitch={() => { ls.set(TOTEM_KEY, ''); setTotemId(null); setSessionId(null); }} />;
+    exitLabel={kiosk ? 'Sair (trocar usuário)' : 'Sair para o CRM'} onExit={leave} onSwitch={() => { ls.set(TOTEM_KEY, ''); setTotemId(null); setSessionId(null); }} />;
 }
 
-function Kiosk({ totem, points, products, settings, sessionId, onExit, onSwitch }: {
-  totem: Point; points: Point[]; products: Product[]; settings: Settings | null; sessionId: string; onExit: () => void; onSwitch: () => void;
+function Kiosk({ totem, points, products, settings, sessionId, exitLabel, onExit, onSwitch }: {
+  totem: Point; points: Point[]; products: Product[]; settings: Settings | null; sessionId: string; exitLabel: string; onExit: () => void; onSwitch: () => void;
 }) {
   const today = todayAcre();
   const [step, setStep] = useState<Step>('idle');
@@ -280,7 +285,7 @@ function Kiosk({ totem, points, products, settings, sessionId, onExit, onSwitch 
             <p className="font-display text-xl font-bold">Equipe · {totem.name}</p>
             <button type="button" className="rounded-xl border px-4 py-3 font-semibold" onClick={() => location.reload()}>Recarregar</button>
             <button type="button" className="rounded-xl border px-4 py-3 font-semibold" onClick={onSwitch}>Trocar totem</button>
-            <button type="button" className="rounded-xl border px-4 py-3 font-semibold" onClick={onExit}>Sair para o CRM</button>
+            <button type="button" className="rounded-xl border px-4 py-3 font-semibold" onClick={onExit}>{exitLabel}</button>
             <button type="button" className="rounded-xl bg-[#0057D6] px-4 py-3 font-semibold text-white" onClick={() => setMenu(false)}>Fechar</button>
           </div>
         </div>

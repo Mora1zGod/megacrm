@@ -1,7 +1,8 @@
 import { Suspense, useEffect, useState } from 'react';
 import { preloadScreens } from '@/lib/lazyRetry';
 import { DocViewerHost } from '@/components/doc-viewer/DocViewerHost';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { usePermission } from '@/app/providers/PermissionsProvider';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { PageLoading } from '@/components/PageLoading';
 import { Header } from './Header';
@@ -17,6 +18,9 @@ export function AppLayout() {
   const { pathname } = useLocation();
   const mobile = useIsMobile();
   useEffect(() => { preloadScreens(); }, []);
+  // Usuário de totem (perfil "Totem": pdv.kiosk sem ser administrador) não usa o CRM: vai direto para o autoatendimento.
+  const perms = usePermission();
+  if (!perms.loading && !perms.isAdmin && perms.can('pdv.kiosk')) return <Navigate to="/totem" replace />;
 
   return (
     // h-screen + overflow-hidden: a altura da janela é a referência e o scroll

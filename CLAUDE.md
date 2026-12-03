@@ -1508,3 +1508,7 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   'pago' do mesmo caixa/valor, uma vez). `pdv_sale_items.pickup_point_id` → comprovante "RETIRE NO <quiosque>" + página de comanda por
   quiosque. Totem abre o próprio caixa com fundo 0; escolha do totem por computador (`megacrm_totem_point`); menu da equipe = segurar o logo 2 s;
   volta ao início após 90 s parado. Pix pago sem venda (totem reiniciou) termina sozinho ao abrir. Teste: `pw_totem.js` (1080×1920/1920×1080, TEF=1).
+- Perfil Totem (03/12/2026, `20261203820000_perfil_totem.sql`): permissão `pdv.kiosk` + perfil de sistema "Totem" (pdv.sell + pdv.kiosk). Quem tem
+  pdv.kiosk e não é admin cai direto em `/totem` (`AppLayout` redireciona); no totem "Sair" = trocar de usuário. Usuários dos totens:
+  `tools/totem_usuarios.py` na VPS (`--de 1 --ate 28 --aplicar`; senha digitada na hora com getpass, nunca em arquivo; cria pelo Auth admin com
+  `invited_org_id`, põe perfil Totem, `display_name` "Totem NN"; quem já existe não tem a senha trocada).
