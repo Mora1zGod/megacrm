@@ -15,11 +15,14 @@
 //   3. senão, corpo vazio.
 // Batida = access_logs com event 7 (acesso liberado) e user_id > 0 → ponto_register_mark (NSR + SHA-256,
 // imutável). Todo log recebido fica em ponto_device_logs (diagnóstico: não identificado, negado…).
+// Catraca de sócios (purpose 'catraca', 03/12/2026): com a fila vazia, no máx. 1x a cada 2 min, soc_gate_reconcile põe na fila quem
+// entra/sai (gate_users + gate_groups, gate_photo, gate_delete); access_logs com pessoa viram soc_gate_passages (nunca batida de ponto).
 // ASSUMIDO (confirmar no 1º teste com o aparelho): caminho do endereço com o token no fim; filtro "where"
 // do load_objects; fuso do campo time (decidimos por lote: UTC ou hora local, o que der mais perto de agora).
 // ============================================================================
 
 import { getAdminClient } from '../_shared/supabase-admin.ts';
+import { reencodeImage } from '../_shared/safe-image.ts';
 
 type Device = {
   id: string;
@@ -31,6 +34,9 @@ type Device = {
   last_log_id: number;
   last_logs_poll_at: string | null;
   is_active: boolean;
+  purpose?: string | null;       // 'ponto' | 'catraca' (sem a coluna = ponto)
+  gate_sync?: boolean | null;
+  gate_synced_at?: string | null;
 };
 
 type Cmd = {
@@ -51,6 +57,9 @@ const LOGS_EVERY_MS = 30_000;
 const SENT_RETRY_MS = 3 * 60_000; // comando entregue sem resultado → manda de novo
 const MAX_ATTEMPTS = 5;
 const PHOTOS_PER_CMD = 4; // ~4 fotos de até 1 MB em base64 por pedido
+const GATE_EVERY_MS = 2 * 60_000; // catraca: confere quem entra/sai no máx. a cada 2 min
+const SOC_BUCKET = 'whatsapp-hub-socios';
+const isGate = (d: Device) => d.purpose === 'catraca';
 
 const empty = () => new Response(null, { status: 200 });
 const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -106,9 +115,8 @@ Deno.serve(async (req) => {
   if (!TOKEN_RE.test(token)) return new Response('not found', { status: 404 });
 
   const db = getAdminClient();
-  const { data: dev } = await db.from('ponto_devices')
-    .select('id, org_id, company_id, name, timezone, device_serial, last_log_id, last_logs_poll_at, is_active')
-    .eq('push_token', token).maybeSingle();
+  // select('*'): funciona antes e depois da migração das catracas (colunas purpose/gate_*)
+  const { data: dev } = await db.from('ponto_devices').select('*').eq('push_token', token).maybeSingle();
   const d = dev as Device | null;
   if (!d || !d.is_active) return new Response('not found', { status: 404 });
 
@@ -170,18 +178,30 @@ async function nextCommand(db: any, d: Device, uuid: string, touch: Record<strin
     .eq('device_id', d.id).eq('status', 'sent').neq('kind', 'load_logs')
     .lt('sent_at', new Date(now - SENT_RETRY_MS).toISOString()).gte('attempts', MAX_ATTEMPTS);
 
-  const { data: firstRows } = await db.from('ponto_device_cmds')
-    .select('id, kind, employee_id, verb, endpoint, body, query_string, content_type, status, attempts')
-    .eq('device_id', d.id).eq('status', 'pending').order('id').limit(1);
-  const first = (firstRows ?? [])[0] as Cmd | undefined;
+  const pick = async () => {
+    const { data: firstRows } = await db.from('ponto_device_cmds')
+      .select('id, kind, employee_id, verb, endpoint, body, query_string, content_type, status, attempts')
+      .eq('device_id', d.id).eq('status', 'pending').order('id').limit(1);
+    return (firstRows ?? [])[0] as Cmd | undefined;
+  };
+  let first = await pick();
+  // Catraca com fila vazia: confere quem deve entrar/sair (a função não faz nada se a fila ainda anda ou se a chave está desligada).
+  if (!first && isGate(d) && d.gate_sync) {
+    const last = d.gate_synced_at ? Date.parse(d.gate_synced_at) : 0;
+    if (now - last >= GATE_EVERY_MS) {
+      const { data: n, error } = await db.rpc('soc_gate_reconcile', { p_device: d.id, p_limit: 200 });
+      if (error) log('gate_reconcile_error', { device: d.id, message: error.message });
+      else if (n) { log('gate_reconcile', { device: d.id, queued: n }); first = await pick(); }
+    }
+  }
   if (!first) return null;
 
   // Comandos do mesmo tipo em sequência vão juntos num pedido só.
   let batch: Cmd[] = [first];
-  if (first.kind === 'user_upsert' || first.kind === 'user_photo') {
+  if (first.kind === 'user_upsert' || first.kind === 'user_photo' || first.kind === 'gate_photo') {
     const { data: more } = await db.from('ponto_device_cmds')
       .select('id, kind, employee_id, verb, endpoint, body, query_string, content_type, status, attempts')
-      .eq('device_id', d.id).eq('status', 'pending').order('id').limit(first.kind === 'user_photo' ? PHOTOS_PER_CMD : 50);
+      .eq('device_id', d.id).eq('status', 'pending').order('id').limit(first.kind === 'user_upsert' ? 50 : PHOTOS_PER_CMD);
     batch = [];
     for (const c of (more ?? []) as Cmd[]) {
       if (c.kind !== first.kind) break; // mantém a ordem da fila
@@ -216,6 +236,31 @@ async function nextCommand(db: any, d: Device, uuid: string, touch: Record<strin
     if (images.length) {
       out = { verb: 'POST', endpoint: 'user_set_image_list', contentType: 'application/json', body: { user_images: images } };
     }
+  } else if (first.kind === 'gate_photo') {
+    // foto do sócio: bucket dos sócios (já refeita do zero no portal); reduz para 720 px — o aparelho não precisa de mais
+    const images: { user_id: number; image: string }[] = [];
+    for (const c of batch) {
+      const userId = Number(c.body?.user_id ?? 0);
+      const path = String(c.body?.path ?? '');
+      const fail = async (error: string) => {
+        failed.push({ id: c.id, error });
+        await db.rpc('soc_gate_photo_result', { p_device: d.id, p_person: c.body?.person_id, p_path: path, p_error: error });
+      };
+      if (!userId || !path) { await fail('pedido sem foto'); continue; }
+      const { data: file, error } = await db.storage.from(SOC_BUCKET).download(path);
+      if (error || !file) { await fail('foto não encontrada no armazenamento'); continue; }
+      let bytes = new Uint8Array(await file.arrayBuffer());
+      try { bytes = reencodeImage(bytes, 'image/jpeg', 720, 85); } catch { await fail('não foi possível preparar a foto'); continue; }
+      if (bytes.length > 1_000_000) { await fail('foto maior que 1 MB'); continue; }
+      images.push({ user_id: userId, image: bytesToBase64(bytes) });
+    }
+    if (images.length) {
+      out = { verb: 'POST', endpoint: 'user_set_image_list', contentType: 'application/json', body: { user_images: images } };
+    }
+  } else if (first.kind === 'gate_delete') {
+    // person_id/member_id ficam só no CRM
+    out = { verb: 'POST', endpoint: 'destroy_objects', contentType: 'application/json',
+            body: { object: 'users', where: first.body?.where ?? {} } };
   } else if (first.kind === 'set_time') {
     out = { verb: 'POST', endpoint: 'set_system_time', contentType: 'application/json', body: localParts(d.timezone, new Date()) };
   } else {
@@ -251,6 +296,12 @@ async function handleResult(db: any, d: Device, body: { uuid?: string; endpoint?
   const errText = body.error ? (typeof body.error === 'string' ? body.error : JSON.stringify(body.error)).slice(0, 500) : null;
   const resp = parseResponse(body.response);
   const done = new Date().toISOString();
+  // a lista de fotos devolve resultado POR foto: {results:[{user_id, success, errors:[…]}]} — formato ASSUMIDO
+  const photoResults = new Map<number, string | null>();
+  for (const r of ((resp?.results as Record<string, unknown>[]) ?? [])) {
+    const ok = r.success !== false && !(Array.isArray(r.errors) && r.errors.length);
+    photoResults.set(Number(r.user_id), ok ? null : JSON.stringify(r.errors ?? 'recusada').slice(0, 300));
+  }
 
   if (cmds[0].kind === 'load_logs') {
     if (errText) {
@@ -272,11 +323,24 @@ async function handleResult(db: any, d: Device, body: { uuid?: string; endpoint?
   if (errText) {
     await db.from('ponto_device_cmds').update({ status: 'error', error: errText, result: resp, done_at: done }).in('id', cmds.map((c) => c.id));
     log('cmd_error', { device: d.id, kind: cmds[0].kind, error: errText });
+    if (cmds[0].kind === 'gate_photo') {
+      for (const c of cmds) {
+        await db.rpc('soc_gate_photo_result', { p_device: d.id, p_person: c.body?.person_id, p_path: c.body?.path, p_error: errText });
+      }
+    } else if (cmds[0].kind === 'gate_users' || cmds[0].kind === 'gate_groups') {
+      const ids = ((cmds[0].body?.values as Record<string, unknown>[]) ?? []).map((v) => Number(v.id ?? v.user_id)).filter(Boolean);
+      if (ids.length) await db.rpc('soc_gate_users_failed', { p_device: d.id, p_user_ids: ids });
+    }
     return;
   }
   await db.from('ponto_device_cmds').update({ status: 'done', result: resp, done_at: done }).in('id', cmds.map((c) => c.id));
 
-  if (cmds[0].kind === 'user_photo') {
+  if (cmds[0].kind === 'gate_photo') {
+    for (const c of cmds) {
+      const perPhoto = photoResults.get(Number(c.body?.user_id));
+      await db.rpc('soc_gate_photo_result', { p_device: d.id, p_person: c.body?.person_id, p_path: c.body?.path, p_error: perPhoto ?? null });
+    }
+  } else if (cmds[0].kind === 'user_photo') {
     const ids = cmds.map((c) => c.employee_id).filter(Boolean);
     if (ids.length) await db.from('ponto_employees').update({ photo_synced_at: done }).in('id', ids);
   } else if (cmds[0].kind === 'set_time') {
@@ -303,7 +367,19 @@ async function ingestLogs(db: any, d: Device, logs: Record<string, unknown>[]): 
     const userId = Number(l.user_id ?? 0);
     let markId: string | null = null;
     let note: string | null = null;
-    if (event === 7 && userId > 0 && markedAt) {
+    if (isGate(d)) {
+      // catraca: passagem de sócio (nunca batida de ponto)
+      if (userId > 0) {
+        const { data: who } = await db.from('soc_gate_ids').select('member_id, dependent_id').eq('device_user_id', userId).maybeSingle();
+        const w = who as { member_id: string; dependent_id: string | null } | null;
+        note = w ? (event === 7 ? 'Passagem de sócio' : null) : 'pessoa do aparelho sem cadastro no CRM';
+        await db.from('soc_gate_passages').upsert({
+          org_id: d.org_id, device_id: d.id, device_log_id: Number(l.id), member_id: w?.member_id ?? null,
+          dependent_id: w?.dependent_id ?? null, device_user_id: userId, event, passed_at: markedAt?.toISOString() ?? null,
+        }, { onConflict: 'device_id,device_log_id', ignoreDuplicates: true });
+        if (w && event === 7) marks++;
+      }
+    } else if (event === 7 && userId > 0 && markedAt) {
       // "online" = chegou logo (até 5 min); batida guardada no aparelho sem internet vira offline
       const online = now - markedAt.getTime() <= 5 * 60_000;
       const { data, error } = await db.rpc('ponto_register_mark', {

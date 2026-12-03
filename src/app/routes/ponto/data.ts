@@ -33,7 +33,13 @@ export interface Device {
   last_seen_at: string | null;
   last_log_id: number;
   is_active: boolean;
+  /** 'ponto' (funcionários) | 'catraca' (sócios) — sem a migração 20261203460000 vem undefined = ponto */
+  purpose?: 'ponto' | 'catraca';
+  gate_sync?: boolean;
+  gate_synced_at?: string | null;
 }
+
+export const isGate = (d: Pick<Device, 'purpose'>) => d.purpose === 'catraca';
 
 export interface Mark {
   id: string;
@@ -84,6 +90,7 @@ export const EVENT_LABEL: Record<number, string> = {
 export const CMD_LABEL: Record<string, string> = {
   user_upsert: 'Cadastro do funcionário', user_photo: 'Foto do rosto', user_delete: 'Remover funcionário',
   set_time: 'Acertar hora', load_logs: 'Buscar batidas', raw: 'Comando',
+  gate_users: 'Cadastro de sócios', gate_groups: 'Liberação dos sócios', gate_photo: 'Foto do sócio', gate_delete: 'Retirar sócio',
 };
 
 export function pushUrl(token: string): string {
@@ -147,7 +154,7 @@ export function usePontoLookups(): PontoLookups {
     const [c, e, d] = await Promise.all([
       sb.from('fin_companies').select('*').order('is_default', { ascending: false }).order('name'),
       sb.from('ponto_employees').select('*').order('name').limit(5000),
-      sb.from('ponto_devices').select('id, company_id, name, model, push_token, timezone, device_serial, last_seen_at, last_log_id, is_active').order('name'),
+      sb.from('ponto_devices').select('*').order('name'),
     ]);
     const err = c.error ?? e.error ?? d.error;
     const missing = !!err && /does not exist|could not find|schema cache/i.test(err.message ?? '') && /ponto_/i.test(err.message ?? '');
