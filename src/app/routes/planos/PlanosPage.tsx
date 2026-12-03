@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, Archive, Box, CheckCircle2, Copy, Crown, Download, FileText, Layers, Loader2, Pencil, RefreshCw, Search,
+  AlertTriangle, Archive, Box, CheckCircle2, Copy, Download, Info, Layers, Loader2, Pencil, RefreshCw, Search,
   ShieldCheck, Users, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -10,8 +10,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { getSupabase } from '@/lib/supabase';
 import { exportExcel } from '@/lib/table-export';
 import { usePermission } from '../../providers/PermissionsProvider';
-import { ChipsBar, type Chip } from '../socios/SociosListParts';
-import { ActionBar, AdvancedFilter, type BarAction, RowButtons, StatusDot, StatusLegend, advMatch, type AdvField, type AdvValue } from '../socios/ActionBar';
+import { ActionBar, AdvancedFilter, type BarAction, RowButtons, StatusDot, advMatch, type AdvField, type AdvValue } from '../socios/ActionBar';
 import {
   ADDENDUM_DOC, CHANNEL, COMMERCIAL, DEPRULE, FAMILY, Pill, TERM, TRI, boxCls, brl, dbError, inputCls, labelCls,
   type AddendumDocStatus, type CommercialStatus, type Plan, type PlanFamily,
@@ -110,18 +109,6 @@ export default function PlanosPage() {
   const all = rows ?? [];
   const visible = all.filter((r) => quick === 'arquivados' || r.commercial_status !== 'arquivado');
   const count = (f: (r: PlanRow) => boolean) => all.filter(f).length;
-  const chips: Chip[] = [
-    { key: 'todos', label: 'Todos', count: rows ? visible.length : null },
-    { key: 'prime', label: 'AMAI PRIME', count: rows ? count((r) => r.family === 'prime' && r.commercial_status !== 'arquivado') : null },
-    { key: 'amai10', label: 'AMAI 10', count: rows ? count((r) => r.family === 'amai10' && r.commercial_status !== 'arquivado') : null },
-    { key: 'infinity', label: 'AMAI Infinity', count: rows ? count((r) => r.family === 'infinity' && r.commercial_status !== 'arquivado') : null },
-    { key: 'legados', label: 'Vitalício / legados', count: rows ? count((r) => r.commercial_status === 'legado' || r.family === 'vitalicio') : null, dot: '#8B5CF6' },
-    { key: 'ativos', label: 'Ativos para venda', count: rows ? count((r) => r.commercial_status === 'ativo') : null, dot: '#22C55E' },
-    { key: 'site', label: 'No site', count: rows ? count((r) => (r.sale_channels ?? []).includes('site')) : null, dot: '#0057D6' },
-    { key: 'inativos', label: 'Inativos', count: rows ? count((r) => r.commercial_status === 'inativo') : null, dot: '#F59E0B' },
-    { key: 'rascunhos', label: 'Rascunhos', count: rows ? count((r) => r.commercial_status === 'rascunho') : null, dot: '#94A3B8' },
-    { key: 'arquivados', label: 'Arquivados', count: rows ? count((r) => r.commercial_status === 'arquivado') : null },
-  ];
   const filtered = useMemo(() => {
     const n = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     let list = all.filter((r) => {
@@ -130,7 +117,7 @@ export default function PlanosPage() {
         case 'legados': return r.commercial_status === 'legado' || (r.family === 'vitalicio' && r.commercial_status !== 'arquivado');
         case 'ativos': return r.commercial_status === 'ativo';
         case 'site': return (r.sale_channels ?? []).includes('site');
-        case 'inativos': return r.commercial_status === 'inativo';
+        case 'inativos': return r.commercial_status === 'inativo' || r.commercial_status === 'rascunho';
         case 'rascunhos': return r.commercial_status === 'rascunho';
         case 'arquivados': return r.commercial_status === 'arquivado';
         default: return r.family === quick && r.commercial_status !== 'arquivado';
@@ -158,12 +145,13 @@ export default function PlanosPage() {
     ...(canExport ? [{ key: 'exportar', label: 'Exportar lista (Excel)', icon: <Download className="h-4 w-4" />, onClick: () => void doExport(), disabled: filtered.length ? false as const : 'Nada para exportar' }] : []),
   ];
 
-  const kpis = [
-    { label: 'Produtos cadastrados', value: rows ? count((r) => r.commercial_status !== 'arquivado') : null, icon: <Layers className="h-5 w-5" />, tone: 'text-[var(--accent-primary)] bg-[var(--color-accent-subtle)]' },
-    { label: 'Ativos para venda', value: rows ? count((r) => r.commercial_status === 'ativo') : null, icon: <CheckCircle2 className="h-5 w-5" />, tone: 'text-[var(--color-success)] bg-[rgba(34,197,94,0.12)]' },
-    { label: 'Legados', value: rows ? count((r) => r.commercial_status === 'legado') : null, icon: <Box className="h-5 w-5" />, tone: 'text-[#B45309] bg-[rgba(245,158,11,0.14)] [[data-theme=dark]_&]:text-[#FBBF24]' },
-    { label: 'Lotes com preço vigente', value: rows ? new Set(all.flatMap((r) => r.lotes.map((l) => `${r.family}:${l}`))).size : null, icon: <Crown className="h-5 w-5" />, tone: 'text-[#7C3AED] bg-[rgba(139,92,246,0.14)] [[data-theme=dark]_&]:text-[#C4B5FD]' },
-    { label: 'Com aditivo', value: rows ? count((r) => !!r.addendum) : null, icon: <FileText className="h-5 w-5" />, tone: 'text-[var(--accent-primary)] bg-[var(--color-accent-subtle)]' },
+  // cartões = filtros (03/12/2026: sem faixa de chips nem legenda — a bolinha do cartão é a cor da linha)
+  const kpis: { key: Quick; label: string; value: number | null; dot?: string; icon: React.ReactNode; tone: string }[] = [
+    { key: 'todos', label: 'Produtos cadastrados', value: rows ? count((r) => r.commercial_status !== 'arquivado') : null, icon: <Layers className="h-5 w-5" />, tone: 'text-[var(--accent-primary)] bg-[var(--color-accent-subtle)]' },
+    { key: 'ativos', label: 'Ativos para venda', value: rows ? count((r) => r.commercial_status === 'ativo') : null, dot: STATUS_DOT.ativo, icon: <CheckCircle2 className="h-5 w-5" />, tone: 'text-[var(--color-success)] bg-[rgba(34,197,94,0.12)]' },
+    { key: 'legados', label: 'Legados (não vendem)', value: rows ? count((r) => r.commercial_status === 'legado' || (r.family === 'vitalicio' && r.commercial_status !== 'arquivado')) : null, dot: STATUS_DOT.legado, icon: <Box className="h-5 w-5" />, tone: 'text-[#7C3AED] bg-[rgba(139,92,246,0.14)] [[data-theme=dark]_&]:text-[#C4B5FD]' },
+    { key: 'inativos', label: 'Fora de venda', value: rows ? count((r) => r.commercial_status === 'inativo' || r.commercial_status === 'rascunho') : null, dot: STATUS_DOT.inativo, icon: <X className="h-5 w-5" />, tone: 'text-[#B45309] bg-[rgba(245,158,11,0.14)] [[data-theme=dark]_&]:text-[#FBBF24]' },
+    { key: 'arquivados', label: 'Arquivados', value: rows ? count((r) => r.commercial_status === 'arquivado') : null, dot: STATUS_DOT.arquivado, icon: <Archive className="h-5 w-5" />, tone: 'text-[var(--color-text-secondary)] bg-[var(--color-surface-hover)]' },
   ];
 
   async function doExport() {
@@ -192,42 +180,31 @@ export default function PlanosPage() {
   }
 
   return (
-    <div ref={rootRef} className="@container/pl flex min-h-full flex-col gap-4">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-3">
-          <span className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-[var(--color-accent-subtle)] text-[var(--accent-primary)] @min-[520px]/pl:inline-flex"><Layers className="h-6 w-6" /></span>
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold text-[var(--color-text-primary)] @min-[700px]/pl:text-2xl">Planos</h1>
-            <p className="text-sm text-[var(--color-text-secondary)]">Produtos, versões, lotes, preços e regras de contrato. Preço vem da tabela com vigência — preço já contratado nunca muda.</p>
-          </div>
-        </div>
-        <div className="flex max-w-full flex-wrap gap-2">
-          <Link to="/socios" className="inline-flex h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--color-border-card)] px-3 text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]"><Users className="h-4 w-4" /> Sócios</Link>
-        </div>
-      </header>
-
+    <div ref={rootRef} className="@container/pl flex h-full min-h-0 flex-col gap-2 [&>*]:shrink-0">
       <ActionBar actions={barActions}
+        left={<h1 className="mr-1 flex items-center gap-1.5 pl-1 text-lg font-bold text-[var(--color-text-primary)]"><Layers className="h-5 w-5 text-[var(--accent-primary)]" />Planos
+          <span className="inline-flex cursor-help text-[var(--accent-primary)]" title="Produtos, versões, lotes, preços e regras de contrato. Preço vem da tabela com vigência — preço já contratado nunca muda. “Ativo para venda” é o estado comercial do produto; contrato vigente é de cada sócio (coluna Sócios)."><Info className="h-3.5 w-3.5" /><span className="sr-only">Sobre esta tela</span></span>
+          <Link to="/socios" className="ml-1 inline-flex h-8 items-center gap-1 rounded-full border border-[var(--color-border-card)] px-2.5 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]"><Users className="h-3.5 w-3.5" /> Sócios</Link></h1>}
         onNew={canPlans ? () => setNewOpen(true) : undefined} newLabel="Novo"
         onEdit={() => marked && navigate(`/planos/${marked.id}`)} editDisabled={marked ? false : 'Marque um plano na lista'}
         onDelete={canPlans ? () => marked && setConfirm({ plan: marked, to: 'arquivado' }) : undefined} deleteLabel="Arquivar"
         deleteDisabled={!marked ? 'Marque um plano na lista' : marked.commercial_status === 'arquivado' ? 'Já está arquivado' : false}
         right={<AdvancedFilter fields={ADV_FIELDS} active={adv} onApply={setAdv} onClear={() => setAdv(null)} />} />
 
-      <div className="grid grid-cols-2 gap-3 @min-[760px]/pl:grid-cols-3 @min-[1100px]/pl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2 @min-[760px]/pl:grid-cols-3 @min-[1100px]/pl:grid-cols-5">
         {kpis.map((k, i) => (
-          <div key={k.label} className={`${boxCls} flex min-w-0 items-center gap-3 p-3 ${i === 0 ? 'col-span-2 @min-[760px]/pl:col-span-1' : ''}`}>
-            <span className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${k.tone}`}>{k.icon}</span>
-            <span className="min-w-0"><span className="block truncate text-xs text-[var(--color-text-secondary)]">{k.label}</span>
-              <span className="text-xl font-bold tabular-nums text-[var(--color-text-primary)]">{k.value == null ? '—' : k.value}</span></span>
-          </div>
+          <button key={k.key} type="button" onClick={() => setQuick(k.key)} aria-pressed={quick === k.key}
+            className={`${boxCls} flex min-w-0 items-center gap-2.5 px-3 py-1.5 text-left transition-colors hover:bg-[var(--color-surface-hover)] ${quick === k.key ? 'ring-2 ring-[var(--accent-primary)]' : ''} ${i === 0 ? 'col-span-2 @min-[760px]/pl:col-span-1' : ''}`}>
+            <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${k.tone} [&>svg]:h-4 [&>svg]:w-4`}>{k.icon}</span>
+            <span className="min-w-0"><span className="flex items-center gap-1.5 truncate text-xs text-[var(--color-text-secondary)]">{k.dot && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: k.dot }} aria-hidden />}{k.label}</span>
+              <span className="text-lg font-bold leading-tight tabular-nums text-[var(--color-text-primary)]">{k.value == null ? '—' : k.value}</span></span>
+          </button>
         ))}
       </div>
 
-      <div className={`grid min-h-0 flex-1 gap-4 ${sel && wide ? 'grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
-        <section className={`${boxCls} flex min-w-0 flex-col`}>
-          <div className="flex flex-col gap-3 border-b border-[var(--color-border-soft)] p-3">
-            <StatusLegend items={(['ativo', 'legado', 'inativo', 'rascunho', 'arquivado'] as CommercialStatus[]).map((k) => ({ label: COMMERCIAL[k].label, color: STATUS_DOT[k] }))} />
-            <ChipsBar chips={chips} value={quick} onChange={(k) => setQuick(k as Quick)} />
+      <div className={`grid min-h-[320px] flex-1 !shrink gap-2 ${sel && wide ? 'grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
+        <section className={`${boxCls} flex min-h-0 min-w-0 flex-col overflow-hidden`}>
+          <div className="flex flex-col gap-2 border-b border-[var(--color-border-soft)] p-2">
             {adv && <p className="text-xs font-medium text-[var(--accent-primary)]">Filtro avançado ligado: {ADV_FIELDS.find((f) => f.key === adv.field)?.label} · {adv.value}</p>}
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-1.5 text-sm text-[var(--color-text-secondary)]">Exibir
@@ -247,7 +224,6 @@ export default function PlanosPage() {
                 <option value="familia">Família</option><option value="nome">Nome (A–Z)</option><option value="socios">Mais sócios</option>
               </select>
             </div>
-            <p className="text-xs text-[var(--color-text-muted)]">“Ativo para venda” é o estado comercial do produto. Contrato vigente é de cada sócio (coluna Sócios).</p>
           </div>
           {rows === null ? (
             <div className="flex items-center justify-center gap-2 p-10 text-sm text-[var(--color-text-muted)]"><Loader2 className="h-4 w-4 animate-spin" /> Carregando planos…</div>
@@ -261,10 +237,10 @@ export default function PlanosPage() {
           ) : filtered.length === 0 ? (
             <div className="p-10 text-center text-sm text-[var(--color-text-muted)]">Nenhum plano neste filtro.</div>
           ) : (
-            <>
+            <div className="relative min-h-[200px] flex-1 overflow-auto overscroll-contain">
               <div className="hidden @min-[960px]/pl:block">
                 <table className="w-full table-fixed text-sm">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-[var(--color-surface)] shadow-[0_1px_0_var(--color-border-soft)]">
                     <tr className="border-b border-[var(--color-border-soft)] text-left text-xs text-[var(--color-text-muted)]">
                       <th className="w-[70px] px-1.5 py-2.5"><span className="sr-only">Editar / ver</span></th>
                       <th className="w-8 px-1 py-2.5"><span className="sr-only">Marcar</span></th>
@@ -325,8 +301,8 @@ export default function PlanosPage() {
                   </li>
                 ))}
               </ul>
-              <footer className="border-t border-[var(--color-border-soft)] px-3 py-2.5 text-sm text-[var(--color-text-secondary)]">Mostrando {shown.length} de {filtered.length} plano(s){filtered.length !== visible.length ? ` (${visible.length} no total)` : ''}</footer>
-            </>
+              <footer className="sticky bottom-0 border-t border-[var(--color-border-soft)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">Mostrando {shown.length} de {filtered.length} plano(s){filtered.length !== visible.length ? ` (${visible.length} no total)` : ''}</footer>
+            </div>
           )}
         </section>
 

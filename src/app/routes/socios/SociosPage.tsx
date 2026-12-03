@@ -21,6 +21,8 @@ import {
 // Situação em 4 grupos (03/12/2026, pedido do Gabriel): Ativo · Inativo · Inadimplente · Cancelado — mesma regra do banco
 // (20261203220000_socios_situacao_simples.sql). Contrato decidido no CRM vence; o Pocket só conta enquanto o contrato no CRM está em aberto.
 const DOTS = { ativo: '#2E7D32', inativo: '#B0B7C3', inadimplente: '#E53935', cancelado: '#7F1D1D' };
+// a bolinha de cada cartão é a legenda da cor da linha na lista
+const KPI_DOT: Partial<Record<string, string>> = { ativos: DOTS.ativo, inativos: DOTS.inativo, inadimplentes: DOTS.inadimplente, cancelados: DOTS.cancelado };
 const OPEN = ['rascunho', 'aguardando_documentos', 'aguardando_aceite'];
 function memberSit(r: MemberRow): 'ativo' | 'inativo' | 'inadimplente' | 'cancelado' {
   const open = OPEN.includes(r.contract_status);
@@ -361,7 +363,7 @@ export default function SociosPage() {
             className={`${boxCls} flex min-w-0 items-center gap-2.5 px-3 py-1.5 text-left transition-colors hover:bg-[var(--color-surface-hover)] ${quick === k.key ? 'ring-2 ring-[var(--accent-primary)]' : ''} ${k.key === 'todos' ? 'col-span-2 @min-[760px]/soc:col-span-1' : ''}`}>
             <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${k.tone}`}>{k.icon}</span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-xs text-[var(--color-text-secondary)]">{k.label}</span>
+              <span className="flex items-center gap-1.5 truncate text-xs text-[var(--color-text-secondary)]">{KPI_DOT[k.key] && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: KPI_DOT[k.key] }} aria-hidden />}{k.label}</span>
               <span className="flex items-baseline gap-2">
                 <span className="text-lg font-bold leading-tight tabular-nums text-[var(--color-text-primary)]">{k.value == null ? '—' : k.value.toLocaleString('pt-BR')}</span>
                 {k.key !== 'todos' && <span className="text-xs font-semibold text-[var(--color-text-muted)]">{pct(k.value)}</span>}

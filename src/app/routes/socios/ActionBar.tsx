@@ -74,34 +74,52 @@ export interface AdvValue { field: string; cond: Cond; value: string }
 
 const defConds = (f: AdvField): Cond[] => f.conds ?? (f.kind === 'number' ? ['igual', 'maior', 'menor'] : f.kind === 'select' ? ['igual', 'diferente'] : ['contem', 'igual', 'comeca']);
 
+// Filtro avançado fica recolhido num botão (03/12/2026, Gabriel: "isso pra quê?" — só abre quando alguém for usar).
 export function AdvancedFilter({ fields, active, onApply, onClear }: { fields: AdvField[]; active: AdvValue | null; onApply: (v: AdvValue) => void; onClear: () => void }) {
+  const [open, setOpen] = useState(false);
   const [field, setField] = useState(active?.field ?? '');
   const f = fields.find((x) => x.key === field);
   const [cond, setCond] = useState<Cond | ''>(active?.cond ?? '');
   const [value, setValue] = useState(active?.value ?? '');
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (!active) { setField(''); setCond(''); setValue(''); } }, [active]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
+  }, [open]);
   const conds = f ? defConds(f) : [];
   const ok = !!f && !!cond && value.trim() !== '';
-  const base = inputCls.replace('w-full', '');
-  const sel = `${base} w-[150px]`;
+  const fl = active ? fields.find((x) => x.key === active.field) : null;
   return (
-    <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (ok) onApply({ field, cond: cond as Cond, value: value.trim() }); }}>
-      <select aria-label="Campo" className={sel} value={field} onChange={(e) => { const nf = fields.find((x) => x.key === e.target.value); setField(e.target.value); setCond(nf ? defConds(nf)[0] : ''); setValue(''); }}>
-        <option value="">Campo</option>{fields.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
-      </select>
-      <select aria-label="Condição" className={sel} value={cond} disabled={!f} onChange={(e) => setCond(e.target.value as Cond)}>
-        <option value="">Condição</option>{conds.map((c) => <option key={c} value={c}>{COND_LABEL[c]}</option>)}
-      </select>
-      {f?.kind === 'select' ? (
-        <select aria-label="Valor" className={sel} value={value} onChange={(e) => setValue(e.target.value)}>
-          <option value="">Valor</option>{f.options!.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
-      ) : (
-        <input aria-label="Valor" className={`${base} w-[160px]`} placeholder="Valor" inputMode={f?.kind === 'number' ? 'decimal' : undefined} value={value} disabled={!f} onChange={(e) => setValue(e.target.value)} />
+    <div ref={box} className="relative flex items-center gap-2">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+        className={`${BTN} border ${active ? 'border-[var(--accent-primary)] bg-[var(--color-accent-subtle)] text-[var(--accent-primary)]' : 'border-[var(--color-border-card)] bg-[var(--color-surface)] text-[var(--color-text-primary)]'} shadow-none`}>
+        <Filter className="h-4 w-4" /><span className="max-w-[220px] truncate">{active && fl ? `${fl.label}: ${active.value}` : 'Filtro avançado'}</span>
+      </button>
+      {active && <button type="button" onClick={onClear} aria-label="Limpar filtro avançado" title="Limpar filtro avançado" className="grid h-8 w-8 place-items-center rounded-full text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)]"><X className="h-4 w-4" /></button>}
+      {open && (
+        <form className="absolute right-0 top-[calc(100%+6px)] z-40 flex w-[300px] flex-col gap-2 rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)] p-3 shadow-xl"
+          onSubmit={(e) => { e.preventDefault(); if (ok) { onApply({ field, cond: cond as Cond, value: value.trim() }); setOpen(false); } }}>
+          <select aria-label="Campo" className={inputCls} value={field} autoFocus onChange={(e) => { const nf = fields.find((x) => x.key === e.target.value); setField(e.target.value); setCond(nf ? defConds(nf)[0] : ''); setValue(''); }}>
+            <option value="">Campo</option>{fields.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+          </select>
+          <select aria-label="Condição" className={inputCls} value={cond} disabled={!f} onChange={(e) => setCond(e.target.value as Cond)}>
+            <option value="">Condição</option>{conds.map((c) => <option key={c} value={c}>{COND_LABEL[c]}</option>)}
+          </select>
+          {f?.kind === 'select' ? (
+            <select aria-label="Valor" className={inputCls} value={value} onChange={(e) => setValue(e.target.value)}>
+              <option value="">Valor</option>{f.options!.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          ) : (
+            <input aria-label="Valor" className={inputCls} placeholder="Valor" inputMode={f?.kind === 'number' ? 'decimal' : undefined} value={value} disabled={!f} onChange={(e) => setValue(e.target.value)} />
+          )}
+          <button type="submit" disabled={!ok} className={`${BTN} justify-center bg-[#0B2A6E] text-white hover:bg-[#08205A]`}><Filter className="h-4 w-4" /> Aplicar filtro</button>
+        </form>
       )}
-      <button type="submit" disabled={!ok} className={`${BTN} bg-[#0B2A6E] text-white hover:bg-[#08205A]`}><Filter className="h-4 w-4" /> Filtro avançado</button>
-      {active && <button type="button" onClick={onClear} aria-label="Limpar filtro avançado" className={`${BTN} border border-[var(--color-border-card)] bg-[var(--color-surface)] text-[var(--color-text-primary)] shadow-none`}><X className="h-4 w-4" /> Limpar</button>}
-    </form>
+    </div>
   );
 }
 
