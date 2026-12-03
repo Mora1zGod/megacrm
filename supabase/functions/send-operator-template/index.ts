@@ -122,16 +122,15 @@ Deno.serve(async (req) => {
       const { data: contactRow } = await admin.from('contacts').select('phone').eq('id', convRow.contact_id).maybeSingle();
       const phone = (contactRow as { phone?: string } | null)?.phone ?? null;
       if (!phone) return jsonResponse({ ok: false, error: 'Contato sem telefone.' }, { status: 400 });
-      const created = await createInboxConversation({ apiKey: ctx.apiKey, accountId: ctx.accountId, participantId: phone });
+      // a criação já envia o modelo (o Zernio não cria conversa vazia — 03/12/2026)
+      const created = await createInboxConversation({
+        apiKey: ctx.apiKey, accountId: ctx.accountId, participantId: phone,
+        templateName: template.name, templateLanguage: template.language,
+        templateParams: varCount > 0 ? Array.from({ length: varCount }, (_, i) => params[i] ?? '') : undefined,
+      });
       zConvId = created.conversationId;
-      if (zConvId) {
-        await admin.from('conversations').update({ zernio_conversation_id: zConvId }).eq('id', conversationId);
-        const sent = await sendInboxTemplate({
-          apiKey: ctx.apiKey, accountId: ctx.accountId, conversationId: zConvId,
-          name: template.name, language: template.language, components,
-        });
-        zernioMessageId = sent.messageId;
-      }
+      zernioMessageId = created.messageId;
+      if (zConvId) await admin.from('conversations').update({ zernio_conversation_id: zConvId }).eq('id', conversationId);
     }
 
     // Persiste a mensagem (preview renderizado) e reabre como atendimento humano.

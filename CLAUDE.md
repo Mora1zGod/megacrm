@@ -1411,3 +1411,8 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   fila de todos os aparelhos; o `controlid-push` entrega `gate_qr_del`/`park_qr_del` NA FRENTE de tudo e, em catraca/estacionamento, lê as
   passagens a cada 6 s (`GATE_LOGS_EVERY_MS`) com o aparelho consultando a cada 3 s (`push_request_period` "3"). Janela de reuso ≈ 10 s.
 - Portal no celular: `.amai-portal .grid > *, li, main { min-width: 0 }` (site.css) — sem isso nome comprido empurrava o cartão para fora da tela.
+- Zernio (03/12/2026): `POST /inbox/conversations` não cria mais conversa vazia ("Message, attachment, or template is required"). Conversa
+  nova no WhatsApp = `createInboxConversation({..., templateName, templateLanguage, templateParams, templateButtonParams})` — a criação JÁ ENVIA
+  o modelo (não chamar `sendInboxTemplate` depois). Já ajustado em `wa-template.ts` (boas-vindas/lembretes), OTP do portal e
+  `send-operator-template`. PENDENTE: dispatch-campaign, check-follow-ups, send-birthday-messages, repurchase-dispatch, funnel-automation,
+  visit-messaging e inbox-delivery ainda criam sem conteúdo (só quebra com número que nunca teve conversa).

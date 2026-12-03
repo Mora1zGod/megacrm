@@ -140,8 +140,15 @@ async function sendCode(db: Db, site: Site, m: Member, code: string): Promise<'w
         const found = await resolveInboxConversation({ apiKey: zctx.apiKey, accountId: zctx.accountId, participantId: pid }).catch(() => null);
         if (found?.id) { convId = found.id; break; }
       }
-      if (!convId) convId = (await createInboxConversation({ apiKey: zctx.apiKey, accountId: zctx.accountId, participantId: `+${wa}` })).conversationId;
-      if (!convId) throw new Error('conversa não criada');
+      // conversa nova: a criação já manda o modelo do código (o Zernio não cria conversa vazia — 03/12/2026)
+      const otpCreate = () => createInboxConversation({ apiKey: zctx.apiKey, accountId: zctx.accountId, participantId: `+${wa}`,
+        templateName: site.s.portal_otp_template, templateLanguage: 'pt_BR', templateParams: [code],
+        templateButtonParams: [{ index: 0, subType: 'url', value: code }] });
+      if (!convId) {
+        const c = await otpCreate();
+        if (!c.conversationId && !c.messageId) throw new Error('conversa não criada');
+        return 'whatsapp';
+      }
       // Modelo de AUTENTICAÇÃO da Meta: o código vai no corpo e no botão "Copiar código" (ASSUMIDO: o Zernio repassa os components como a Meta).
       const components = [
         { type: 'body', parameters: [{ type: 'text', text: code }] },
@@ -151,9 +158,8 @@ async function sendCode(db: Db, site: Site, m: Member, code: string): Promise<'w
         await sendInboxTemplate({ apiKey: zctx.apiKey, accountId: zctx.accountId, conversationId: convId, name: site.s.portal_otp_template, language: 'pt_BR', components });
       } catch (e) {
         if (!isConversationNotFoundError(e)) throw e;
-        const created = await createInboxConversation({ apiKey: zctx.apiKey, accountId: zctx.accountId, participantId: `+${wa}` });
-        if (!created.conversationId) throw e;
-        await sendInboxTemplate({ apiKey: zctx.apiKey, accountId: zctx.accountId, conversationId: created.conversationId, name: site.s.portal_otp_template, language: 'pt_BR', components });
+        const created = await otpCreate();
+        if (!created.conversationId && !created.messageId) throw e;
       }
       return 'whatsapp';
     } catch (e) {

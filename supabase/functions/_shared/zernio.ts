@@ -243,18 +243,32 @@ function pickStringFromData(body: unknown): string | null {
 }
 
 // POST /inbox/conversations — cria (ou reusa) a conversa 1:1 a partir do
-// telefone (participantId). Corpo real: { accountId, participantId, message }.
+// telefone (participantId). Corpo: { accountId, participantId, message | templateName… }.
+// 03/12/2026: o Zernio passou a EXIGIR conteúdo na criação ("Message, attachment, or template is required"). No WhatsApp,
+// conversa nova = modelo aprovado: templateName + templateLanguage + templateParams (valores na ordem: header, corpo, sufixo de
+// cada botão URL dinâmico) + templateButtonParams (copy_code/flow/url por índice) — doc CreateInboxConversationRequest.
+// Com template, a criação JÁ ENVIA o modelo: não chame sendInboxTemplate de novo.
 export async function createInboxConversation(input: {
   apiKey: string;
   accountId: string;
   participantId: string; // telefone E.164 / wa_id
   message?: string;
+  templateName?: string;
+  templateLanguage?: string;
+  templateParams?: string[];
+  templateButtonParams?: Array<{ index: number; subType: 'url' | 'copy_code' | 'flow'; value: string }>;
 }): Promise<{ conversationId: string | null; messageId: string | null }> {
   const body: Record<string, unknown> = {
     accountId: input.accountId,
     participantId: input.participantId,
   };
   if (input.message) body.message = input.message;
+  if (input.templateName) {
+    body.templateName = input.templateName;
+    body.templateLanguage = input.templateLanguage ?? 'pt_BR';
+    if (input.templateParams?.length) body.templateParams = input.templateParams;
+    if (input.templateButtonParams?.length) body.templateButtonParams = input.templateButtonParams;
+  }
   const res = await zfetch(input.apiKey, '/inbox/conversations', {
     method: 'POST',
     body: JSON.stringify(body),

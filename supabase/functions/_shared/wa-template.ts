@@ -31,15 +31,18 @@ export async function sendWaTemplate(db: Db, org: string, phone: string, name: s
     const f = await resolveInboxConversation({ apiKey: z.apiKey, accountId: z.accountId, participantId: pid }).catch(() => null);
     if (f?.id) { conv = f.id; break; }
   }
-  if (!conv) conv = (await createInboxConversation({ apiKey: z.apiKey, accountId: z.accountId, participantId: `+${wa}` })).conversationId;
-  if (!conv) throw new Error('conversa não criada');
+  // sem conversa no Zernio: a criação já manda o modelo (o Zernio não cria conversa vazia)
+  if (!conv) {
+    const c = await createInboxConversation({ apiKey: z.apiKey, accountId: z.accountId, participantId: `+${wa}`, templateName: name, templateLanguage: 'pt_BR', templateParams: params });
+    if (!c.conversationId && !c.messageId) throw new Error('conversa não criada');
+    return;
+  }
   const components = [{ type: 'body', parameters: params.map((text) => ({ type: 'text', text })) }];
   try {
     await sendInboxTemplate({ apiKey: z.apiKey, accountId: z.accountId, conversationId: conv, name, language: 'pt_BR', components });
   } catch (e) {
     if (!isConversationNotFoundError(e)) throw e;
-    const c = await createInboxConversation({ apiKey: z.apiKey, accountId: z.accountId, participantId: `+${wa}` });
-    if (!c.conversationId) throw e;
-    await sendInboxTemplate({ apiKey: z.apiKey, accountId: z.accountId, conversationId: c.conversationId, name, language: 'pt_BR', components });
+    const c = await createInboxConversation({ apiKey: z.apiKey, accountId: z.accountId, participantId: `+${wa}`, templateName: name, templateLanguage: 'pt_BR', templateParams: params });
+    if (!c.conversationId && !c.messageId) throw e;
   }
 }
