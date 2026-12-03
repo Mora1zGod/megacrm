@@ -311,17 +311,18 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
       )}
       <p className="mb-2.5 flex items-center gap-2 text-[15px] text-[#0a2350]"><UserRound className="h-4 w-4" />Minha Conta</p>
       <nav aria-label="Menu do portal" className="rounded-2xl border border-[#e6ebf2] bg-[#f2f6fb] p-3">
-        <ul className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
+        {/* celular: 3 por linha, ícone em cima e o nome inteiro embaixo (antes cortava "Agenda…"/"Estacion…"); a partir de 640 px, lado a lado */}
+        <ul className="grid grid-cols-3 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
           {MENU.map((m) => {
             const on = active === m.to;
             const Icon = m.icon;
             return (
               <li key={m.to}>
                 <Link to={`${portalBase}/${m.to}`} aria-current={on ? 'page' : undefined}
-                  className={`flex h-full items-center gap-3 rounded-xl border bg-white px-3 py-3 transition-colors sm:px-4 sm:py-4 ${on ? 'border-[#1b5fc8] shadow-[0_0_0_1px_#1b5fc8]' : 'border-[#e1e8f1] hover:border-[#1b5fc8]/50'}`}>
-                  <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${on ? 'bg-[#1b5fc8] text-white' : 'bg-[#eaf1fb] text-[#1b5fc8]'}`}><Icon className="h-5 w-5" strokeWidth={1.75} /></span>
-                  <span className="min-w-0 flex-1">
-                    <span className={`block truncate text-sm font-bold ${on ? 'text-[#1b5fc8]' : 'text-[#0a2350]'}`}>{m.t}</span>
+                  className={`flex h-full flex-col items-center gap-1.5 rounded-xl border bg-white px-1.5 py-2.5 text-center transition-colors sm:flex-row sm:gap-3 sm:px-4 sm:py-4 sm:text-left ${on ? 'border-[#1b5fc8] shadow-[0_0_0_1px_#1b5fc8]' : 'border-[#e1e8f1] hover:border-[#1b5fc8]/50'}`}>
+                  <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl sm:h-10 sm:w-10 ${on ? 'bg-[#1b5fc8] text-white' : 'bg-[#eaf1fb] text-[#1b5fc8]'}`}><Icon className="h-5 w-5" strokeWidth={1.75} /></span>
+                  <span className="w-full min-w-0 sm:flex-1">
+                    <span className={`block truncate text-[11.5px] font-bold leading-tight tracking-tight min-[380px]:text-xs sm:text-sm sm:tracking-normal ${on ? 'text-[#1b5fc8]' : 'text-[#0a2350]'}`}>{m.t}</span>
                     <span className="hidden truncate text-xs text-[#12243d]/55 sm:block">{m.s}</span>
                   </span>
                   <ChevronRight className="hidden h-4 w-4 shrink-0 text-[#12243d]/35 sm:block" />
@@ -383,8 +384,55 @@ function Inicio({ me, api }: { me: Me | null; api: Api }) {
           <div><p className="text-xs text-[#12243d]/55">Pessoas no plano</p><p className="font-semibold text-[#0a2350]">{m.people ?? 1} {(m.people ?? 1) === 1 ? 'pessoa' : 'pessoas'}</p></div>
         </div>
       </div>
+      <EntryQr api={api} />
     </Panel>
   );
+}
+
+// QR de entrada na catraca (só aparece com "Entrada por QR Code" ligado no CRM)
+type EntryPerson = { id: string; name: string; qr: string | null; when: string };
+function EntryQr({ api }: { api: Api }) {
+  const [list, setList] = useState<EntryPerson[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => { void api<{ enabled: boolean; people: EntryPerson[] }>({ action: 'entry_qr' }).then((r) => { if (r.ok && r.enabled) setList(r.people); }); }, [api]);
+  if (!list?.length) return null;
+  const sel = list.find((p) => p.id === open) ?? null;
+  const whenTxt = (w: string) => w === 'free' ? 'Liberado' : w === 'no_visit' ? 'Marque uma visita para usar' : w === 'blocked' ? 'Bloqueado — fale com o parque'
+    : `Vale no dia ${w.split('-').reverse().join('/')}`;
+  return (
+    <div className="mt-4 rounded-2xl border border-[#e1e8f1] bg-white p-4 sm:p-5">
+      <p className="font-display text-lg font-bold text-[#0a2350]">QR Code de entrada</p>
+      <p className="mt-0.5 text-sm text-[#12243d]/60">Cada pessoa tem o seu. Mostre na catraca. Não compartilhe: o QR é a sua entrada.</p>
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+        {list.map((p) => (
+          <li key={p.id}>
+            <button type="button" onClick={() => setOpen(p.id)} disabled={!p.qr}
+              className="flex w-full items-center gap-3 rounded-xl border border-[#e1e8f1] px-3 py-2.5 text-left hover:border-[#1b5fc8]/50 disabled:opacity-60">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#eaf1fb] text-[#1b5fc8]"><IdCard className="h-5 w-5" /></span>
+              <span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold text-[#0a2350]">{p.name}</span>
+                <span className={`block text-xs ${p.when === 'free' || /^\d/.test(p.when) ? 'text-[#2f8a2a]' : 'text-[#b53a1d]'}`}>{whenTxt(p.when)}</span></span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-[#12243d]/35" />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {sel?.qr && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-[#0a2350]/70 p-4" onClick={() => setOpen(null)} role="dialog" aria-modal="true" aria-label={`QR de ${sel.name}`}>
+          <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center" onClick={(e) => e.stopPropagation()}>
+            <p className="font-display text-lg font-bold text-[#0a2350]">{sel.name}</p>
+            <p className="text-sm text-[#12243d]/60">{whenTxt(sel.when)}</p>
+            <EntryQrCode code={sel.qr} />
+            <p className="text-xs text-[#12243d]/55">Aumente o brilho da tela e aproxime da câmera da catraca.</p>
+            <button type="button" onClick={() => setOpen(null)} className="mt-4 h-11 w-full rounded-full bg-[#1b5fc8] font-bold text-white">Fechar</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+function EntryQrCode({ code }: { code: string }) {
+  const svg = useMemo(() => { const q = qrcode(0, 'M'); q.addData(code); q.make(); return q.createSvgTag({ cellSize: 8, margin: 2, scalable: true }); }, [code]);
+  return <div className="mx-auto my-4 w-64 max-w-full [&>svg]:h-auto [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
 // ---------------------------------------------------------------- agendamento

@@ -478,7 +478,7 @@ Deno.serve(async (req) => {
     // ============================================================ daqui para baixo: com sessão
     const m = await requireSession(db, site, body.token);
     // equipe vendo como o associado: toda ação fica registrada com quem foi (menos as leituras de tela)
-    if (m.staff && !['me', 'payments', 'people', 'docs', 'visits', 'passports'].includes(action)) await event(db, org, m.id, 'equipe_acao', true, ip, null, { by: m.staff, action });
+    if (m.staff && !['me', 'payments', 'people', 'docs', 'visits', 'passports', 'entry_qr'].includes(action)) await event(db, org, m.id, 'equipe_acao', true, ip, null, { by: m.staff, action });
 
     if (action === 'logout') {
       await db.from('portal_sessions').update({ revoked_at: new Date().toISOString() }).eq('token_hash', await sha256hex(String(body.token)));
@@ -563,6 +563,27 @@ Deno.serve(async (req) => {
       if (!signed?.signedUrl) return fail('Não foi possível abrir o documento agora.', 502);
       await event(db, org, m.id, 'documento_aberto', true, ip, null, { kind });
       return jsonResponse({ ok: true, url: signed.signedUrl, title: d.title });
+    }
+
+    // QR de entrada na catraca (teste; Portal do associado → "Entrada por QR Code"). Desligado = nada aparece.
+    // Mesma regra da catraca: contrato vigente, em dia e — com agendamento — só no dia da visita de cada pessoa.
+    if (action === 'entry_qr') {
+      const { data: st } = await db.from('site_settings').select('gate_qr_enabled').eq('org_id', org).maybeSingle();
+      if (!(st as { gate_qr_enabled?: boolean } | null)?.gate_qr_enabled) return jsonResponse({ ok: true, enabled: false, people: [] });
+      const list = await people(db, m);
+      const { data: want } = await db.rpc('_soc_gate_desired', { p_org: org });
+      const rows = ((want ?? []) as Array<{ member_id: string; dependent_id: string | null; begin_at: number }>).filter((w) => w.member_id === m.id);
+      const out = [];
+      for (const p of list) {
+        const dep = p.id === 'titular' ? null : p.id;
+        const w = rows.find((x) => (x.dependent_id ?? null) === dep);
+        let when = 'blocked';
+        if (w) when = w.begin_at === 0 ? 'free' : w.begin_at === 946684800 ? 'no_visit' : new Date(w.begin_at * 1000).toISOString().slice(0, 10);
+        const { data: qr } = await db.rpc('soc_gate_person_qr', { p_member: m.id, p_dependent: dep });
+        out.push({ id: p.id, name: p.name, qr: (qr as string | null) ?? null, when });
+      }
+      await event(db, org, m.id, 'qr_entrada_aberto', true, ip);
+      return jsonResponse({ ok: true, enabled: true, people: out });
     }
 
     if (action === 'people') {

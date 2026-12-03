@@ -610,6 +610,7 @@ function GatePanel({ device: d, onChanged }: { device: Device; onChanged: () => 
         </div>
       </div>
       {err && <p className="text-xs text-[var(--color-error)]">{err}</p>}
+      <GateMessages device={d} onChanged={onChanged} />
       {st && (
         <>
           <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
@@ -663,6 +664,52 @@ export function DevicesSettings() {
     <div className="space-y-4">
       {lookups.error && <p className="text-sm text-[var(--color-error)]">{lookups.error}</p>}
       <DevicesTab lookups={lookups} />
+    </div>
+  );
+}
+
+// Mensagens que aparecem na tela da catraca (iDFace: set_configuration → identifier.custom_*_message)
+const MSG_DEFAULT = { auth: 'Bem-vindo ao AMAI Park!', deny: 'Acesso nao liberado. Procure a recepcao.', unknown: 'Rosto nao reconhecido. Procure a recepcao.' };
+function GateMessages({ device: d, onChanged }: { device: Device; onChanged: () => void }) {
+  const cur = d.gate_messages ?? null;
+  const [open, setOpen] = useState(false);
+  const [auth, setAuth] = useState(cur?.auth ?? MSG_DEFAULT.auth);
+  const [deny, setDeny] = useState(cur?.deny ?? MSG_DEFAULT.deny);
+  const [unknown, setUnknown] = useState(cur?.unknown ?? MSG_DEFAULT.unknown);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    const { error } = await getSupabase().rpc('soc_gate_set_messages', { p_device: d.id, p_auth: auth, p_deny: deny, p_unknown: unknown });
+    setBusy(false);
+    if (error) return toast.error('Não foi possível', { description: friendlyError(error) });
+    toast.success('Mensagens na fila: a catraca troca em até 30 segundos.');
+    onChanged();
+  };
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="text-xs font-semibold text-[var(--accent-primary)] hover:underline">
+        Mensagens da tela da catraca{cur?.at ? ` (enviadas ${fmtDateTime(cur.at)})` : ''}
+      </button>
+    );
+  }
+  const field = (id: string, label: string, v: string, set: (x: string) => void) => (
+    <Field label={label} htmlFor={id}>
+      <input id={id} value={v} maxLength={60} onChange={(e) => set(e.target.value)} className={inputCls} placeholder="Vazio = mensagem de fábrica" />
+    </Field>
+  );
+  return (
+    <div className="space-y-2 rounded-[var(--radius-control)] bg-[var(--color-bg-primary)] p-3">
+      <p className="text-xs text-[var(--color-text-secondary)]">
+        A catraca mostra a mesma mensagem para qualquer bloqueio (sem agendamento, parcela em atraso…) — ela não sabe o motivo. Até 60 letras; telas pequenas
+        podem cortar. Evite acentos se a catraca mostrar caracteres estranhos.
+      </p>
+      {field(`gm-a-${d.id}`, 'Liberado', auth, setAuth)}
+      {field(`gm-d-${d.id}`, 'Não autorizado', deny, setDeny)}
+      {field(`gm-u-${d.id}`, 'Não reconhecido', unknown, setUnknown)}
+      <div className="flex gap-2">
+        <Button size="sm" disabled={busy} onClick={() => void save()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />} Enviar para a catraca</Button>
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Fechar</Button>
+      </div>
     </div>
   );
 }

@@ -264,6 +264,9 @@
 /* -----------------------------------------------------------------------------
    Base body
    ----------------------------------------------------------------------------- */
+/* celular: o navegador (Outlook/WhatsApp/iOS) não aumenta o texto sozinho — quem manda no tamanho é o layout */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
 html, body, #root {
   min-height: 100vh;
   min-height: 100dvh;
