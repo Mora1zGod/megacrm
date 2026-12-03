@@ -28,6 +28,7 @@ import { requireServiceRole } from '../_shared/auth.ts';
 import {
   ZernioError,
   createInboxConversation,
+  templateCreateFields,
   sendInboxTemplate,
   type ZernioContext,
 } from '../_shared/zernio.ts';
@@ -226,22 +227,26 @@ async function processOrg(
       }
 
       let zConvId = conv.zernio;
+      let createdSent: { messageId: string | null } | null = null;
       if (!zConvId) {
+        // conversa nova: a criação já envia o modelo (o Zernio não cria conversa vazia)
         const created = await createInboxConversation({
           apiKey: ctx.apiKey, accountId: ctx.accountId, participantId: phone,
+          ...templateCreateFields(templateName, cfg.template_language || 'pt_BR', components),
         });
         zConvId = created.conversationId;
+        createdSent = { messageId: created.messageId };
         if (zConvId) {
           await admin.from('conversations').update({ zernio_conversation_id: zConvId }).eq('id', conv.id);
         }
       }
-      if (!zConvId) {
+      if (!zConvId && !createdSent?.messageId) {
         errors.push(`${c.id}: Zernio não retornou conversationId`);
         continue;
       }
 
-      const result = await sendInboxTemplate({
-        apiKey: ctx.apiKey, accountId: ctx.accountId, conversationId: zConvId,
+      const result = createdSent ?? await sendInboxTemplate({
+        apiKey: ctx.apiKey, accountId: ctx.accountId, conversationId: zConvId!,
         name: templateName, language: cfg.template_language || 'pt_BR', components,
       });
 

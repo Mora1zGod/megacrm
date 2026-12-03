@@ -70,7 +70,9 @@ export async function sendVisitMessage(
     }
   };
 
-  // Resolve pela lista → cria como último recurso.
+  // Resolve pela lista → cria como último recurso. O Zernio não cria conversa
+  // vazia: a criação já leva o texto (e já envia) — aí não manda de novo.
+  let createdSent: { messageId: string | null } | null = null;
   const resolveFresh = async (): Promise<string> => {
     const found = await resolveInboxConversation({
       apiKey: zctx.apiKey,
@@ -85,8 +87,10 @@ export async function sendVisitMessage(
       apiKey: zctx.apiKey,
       accountId: zctx.accountId,
       participantId: ctx.phone,
+      message: text,
     });
     if (!created.conversationId) throw new Error('não resolveu a conversa no Zernio');
+    createdSent = { messageId: created.messageId };
     await persistZConvId(created.conversationId);
     return created.conversationId;
   };
@@ -95,6 +99,7 @@ export async function sendVisitMessage(
 
   let sent: { messageId: string | null };
   try {
+    if (createdSent) throw 'skip';
     sent = await sendInboxMessage({
       apiKey: zctx.apiKey,
       accountId: zctx.accountId,
@@ -102,15 +107,19 @@ export async function sendVisitMessage(
       text,
     });
   } catch (err) {
+    if (err === 'skip' && createdSent) {
+      sent = createdSent;
+    } else {
     // Id obsoleto: re-resolve uma vez e repete. Outras falhas sobem.
     if (!isConversationNotFoundError(err)) throw err;
     zConvId = await resolveFresh();
-    sent = await sendInboxMessage({
+    sent = createdSent ?? await sendInboxMessage({
       apiKey: zctx.apiKey,
       accountId: zctx.accountId,
       conversationId: zConvId,
       text,
     });
+    }
   }
 
   let conversationId = conversation?.id ?? null;

@@ -20,7 +20,7 @@ import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
 import { requireServiceRole } from '../_shared/auth.ts';
 import { sendInboxWithResolve } from '../_shared/inbox-delivery.ts';
-import { createInboxConversation, sendInboxTemplate } from '../_shared/zernio.ts';
+import { createInboxConversation, sendInboxTemplate, templateCreateFields } from '../_shared/zernio.ts';
 import { loadOrgZernioContext } from '../_shared/channels.ts';
 
 type Admin = ReturnType<typeof getAdminClient>;
@@ -207,18 +207,22 @@ async function runAction(admin: Admin, deal: DealRow, action: Action, errors: st
       const conv = await conversationOf(admin, deal.org_id, deal.contact_id);
       const ctx = await loadOrgZernioContext(admin, deal.org_id, conv?.zernio_account_id ?? null);
       let zConvId = conv?.provider === 'uazapi' ? null : conv?.zernio_conversation_id ?? null;
+      let createdSent: { messageId: string | null } | null = null;
       if (!zConvId) {
-        const created = await createInboxConversation({ apiKey: ctx.apiKey, accountId: ctx.accountId, participantId: phone });
+        // conversa nova: a criação já envia o modelo (o Zernio não cria conversa vazia)
+        const created = await createInboxConversation({ apiKey: ctx.apiKey, accountId: ctx.accountId, participantId: phone,
+          ...templateCreateFields(template.name, template.language, components) });
         zConvId = created.conversationId;
+        createdSent = { messageId: created.messageId };
         if (zConvId && conv) {
           await admin.from('conversations').update({ zernio_conversation_id: zConvId }).eq('id', conv.id);
         }
       }
-      if (!zConvId) throw new Error('não resolveu a conversa no Zernio');
-      const sent = await sendInboxTemplate({
+      if (!zConvId && !createdSent?.messageId) throw new Error('não resolveu a conversa no Zernio');
+      const sent = createdSent ?? await sendInboxTemplate({
         apiKey: ctx.apiKey,
         accountId: ctx.accountId,
-        conversationId: zConvId,
+        conversationId: zConvId!,
         name: template.name,
         language: template.language,
         components,

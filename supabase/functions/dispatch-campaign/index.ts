@@ -39,6 +39,7 @@ import {
   bulkCreateContacts,
   createBroadcast,
   createInboxConversation,
+  templateCreateFields,
   sendBroadcast,
   sendInboxTemplate,
   type BroadcastVariableMapping,
@@ -599,28 +600,33 @@ Deno.serve(async (req) => {
             // Conversa 1:1 no Zernio (reusa a conhecida; senao cria pelo telefone).
             const localConv = convByContact.get(r.contact_id);
             let zConvId = localConv?.zernio_conversation_id ?? null;
+            const tplComponents = directVarCount > 0
+              ? [{ type: 'body', parameters: params.map((p) => ({ type: 'text', text: p })) }]
+              : [];
+            let createdSent: { messageId: string | null } | null = null;
             if (!zConvId) {
+              // conversa nova: a criação já envia o modelo (o Zernio não cria conversa vazia)
               const created = await createInboxConversation({
                 apiKey: ctx.apiKey,
                 accountId: ctx.accountId,
                 participantId: phone,
+                ...templateCreateFields(template.name, template.language, tplComponents),
               });
               zConvId = created.conversationId;
+              createdSent = { messageId: created.messageId };
               if (zConvId && localConv) {
                 await admin.from('conversations').update({ zernio_conversation_id: zConvId }).eq('id', localConv.id);
               }
             }
-            if (!zConvId) throw new Error('não resolveu a conversa no Zernio');
+            if (!zConvId && !createdSent?.messageId) throw new Error('não resolveu a conversa no Zernio');
 
-            const sent = await sendInboxTemplate({
+            const sent = createdSent ?? await sendInboxTemplate({
               apiKey: ctx.apiKey,
               accountId: ctx.accountId,
-              conversationId: zConvId,
+              conversationId: zConvId!,
               name: template.name,
               language: template.language,
-              components: directVarCount > 0
-                ? [{ type: 'body', parameters: params.map((p) => ({ type: 'text', text: p })) }]
-                : [],
+              components: tplComponents,
             });
 
             const sentAt = new Date().toISOString();

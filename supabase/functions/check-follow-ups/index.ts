@@ -24,6 +24,7 @@ import { jsonResponse, preflight } from '../_shared/cors.ts';
 import { requireServiceRole } from '../_shared/auth.ts';
 import {
   createInboxConversation,
+  templateCreateFields,
   sendInboxTemplate,
   type ZernioContext,
 } from '../_shared/zernio.ts';
@@ -143,22 +144,26 @@ async function sendDirectFollowUp(
 
     // Resolve/cria a conversa 1:1 no Zernio (template abre a janela de 24h).
     let zConvId = target.conv_provider === 'uazapi' ? null : target.zernio_conversation_id;
+    let createdSent: { messageId: string | null } | null = null;
     if (!zConvId) {
+      // conversa nova: a criação já envia o modelo (o Zernio não cria conversa vazia)
       const created = await createInboxConversation({
         apiKey: zctx.apiKey,
         accountId: zctx.accountId,
         participantId: target.phone,
+        ...templateCreateFields(template.name, template.language, components),
       });
       zConvId = created.conversationId;
+      createdSent = { messageId: created.messageId };
       if (zConvId && target.conversation_id) {
         await admin.from('conversations').update({ zernio_conversation_id: zConvId }).eq('id', target.conversation_id);
       }
     }
-    if (!zConvId) throw new Error('não resolveu a conversa no Zernio');
-    const sent = await sendInboxTemplate({
+    if (!zConvId && !createdSent?.messageId) throw new Error('não resolveu a conversa no Zernio');
+    const sent = createdSent ?? await sendInboxTemplate({
       apiKey: zctx.apiKey,
       accountId: zctx.accountId,
-      conversationId: zConvId,
+      conversationId: zConvId!,
       name: template.name,
       language: template.language,
       components,

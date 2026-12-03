@@ -1414,8 +1414,9 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - Zernio (03/12/2026): `POST /inbox/conversations` não cria mais conversa vazia ("Message, attachment, or template is required"). Conversa
   nova no WhatsApp = `createInboxConversation({..., templateName, templateLanguage, templateParams, templateButtonParams})` — a criação JÁ ENVIA
   o modelo (não chamar `sendInboxTemplate` depois). Já ajustado em `wa-template.ts` (boas-vindas/lembretes), OTP do portal e
-  `send-operator-template`. PENDENTE: dispatch-campaign, check-follow-ups, send-birthday-messages, repurchase-dispatch, funnel-automation,
-  visit-messaging e inbox-delivery ainda criam sem conteúdo (só quebra com número que nunca teve conversa).
+  `send-operator-template`, dispatch-campaign, check-follow-ups, send-birthday-messages, repurchase-dispatch, funnel-automation
+  (`templateCreateFields(nome, idioma, components)` converte os components da Meta). Texto livre (visit-messaging, inbox-delivery) cria com
+  `message` (a criação já envia; não reenviar). Mídia sem conversa aberta = erro claro ("inicie com um modelo aprovado").
 - Portal no celular em modelo de app (03/12/2026, `PortalApp.tsx`, abaixo de 640 px): Início com herói (foto do parque, logo, "Olá, Nome! 👋", sino →
   Pagamentos com bolinha se houver parcela vencida, perfil → folha "Mais"), cartão do plano (Título, Válido até + Ativo, Pessoas), botão verde
   "Agendar Visita", 6 atalhos (Estacionamento/Suporte "Em breve" se desligado/sem WhatsApp) e faixa do plano; outras páginas com barra azul no topo;

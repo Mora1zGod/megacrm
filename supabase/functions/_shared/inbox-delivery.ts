@@ -119,6 +119,7 @@ export async function sendInboxWithResolve(
   //  - Instagram: casa o instagram_id na lista de conversas (sem filtrar pelo
   //    accountId do WhatsApp) e usa o accountId da própria conversa IG.
   //  - WhatsApp: cria/reusa pelo telefone com o accountId do WhatsApp.
+  let createdMessageId: string | null = null; // não-nulo = a criação já enviou
   const resolveFresh = async (): Promise<Resolved | null> => {
     if (target.channel === 'instagram') {
       if (!target.instagramId) return null;
@@ -131,11 +132,19 @@ export async function sendInboxWithResolve(
       return { conversationId: summary.id, accountId: summary.accountId ?? ctx.accountId };
     }
     if (!target.phone) return null;
+    // O Zernio não cria conversa vazia ("Message, attachment, or template is
+    // required"): a criação leva o texto e já envia. Mídia sem conversa aberta
+    // não tem como abrir — o erro sobe com o motivo.
+    if (payload.attachmentUrl || !payload.text) {
+      throw new Error('Contato sem conversa aberta no WhatsApp oficial: inicie com um modelo aprovado.');
+    }
     const created = await createInboxConversation({
       apiKey: ctx.apiKey,
       accountId: ctx.accountId,
       participantId: target.phone,
+      message: payload.text,
     });
+    if (created.conversationId) createdMessageId = created.messageId ?? '';
     return created.conversationId
       ? { conversationId: created.conversationId, accountId: ctx.accountId }
       : null;
@@ -161,6 +170,7 @@ export async function sendInboxWithResolve(
   }
 
   const trySend = async (r: Resolved): Promise<string | null> => {
+    if (createdMessageId !== null) return createdMessageId || null;
     const { replyIdUazapi: _ignored, ...zernioPayload } = payload;
     const sent = await sendInboxMessage({
       apiKey: ctx.apiKey,

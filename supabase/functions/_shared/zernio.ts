@@ -912,3 +912,22 @@ export async function listTemplates(
     reason: pickString(t, ['rejected_reason', 'rejectedReason', 'rejection_reason', 'rejectionReason', 'reason']),
   }));
 }
+
+// Converte os `components` (formato Meta usado em sendInboxTemplate) nos campos da criação de conversa com modelo
+// (templateParams = valores do header/corpo em ordem; botões viram templateButtonParams por índice). 03/12/2026: o Zernio
+// não cria conversa vazia — quem cria conversa para mandar modelo passa estes campos e NÃO chama sendInboxTemplate depois.
+export function templateCreateFields(name: string, language: string, components: unknown[]) {
+  const params: string[] = [];
+  const buttons: Array<{ index: number; subType: 'url' | 'copy_code' | 'flow'; value: string }> = [];
+  for (const c of (components ?? []) as Array<Record<string, unknown>>) {
+    const ps = (c.parameters as Array<Record<string, unknown>> | undefined) ?? [];
+    if (c.type === 'button') {
+      const st = String(c.sub_type ?? 'url') as 'url' | 'copy_code' | 'flow';
+      const v = ps[0] ? String(ps[0].text ?? ps[0].coupon_code ?? ps[0].payload ?? '') : '';
+      if (v) buttons.push({ index: Number(c.index ?? 0), subType: st === 'copy_code' || st === 'flow' ? st : 'url', value: v });
+    } else {
+      for (const p of ps) if (p.type === 'text') params.push(String(p.text ?? ''));
+    }
+  }
+  return { templateName: name, templateLanguage: language || 'pt_BR', templateParams: params.length ? params : undefined, templateButtonParams: buttons.length ? buttons : undefined };
+}
