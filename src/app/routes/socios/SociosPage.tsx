@@ -6,7 +6,6 @@ import {
   FileText, Info, Layers, Loader2, Mail, PanelRightOpen, Printer, RefreshCw, Search, SlidersHorizontal, Users, Wallet, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Avatar } from '@/components/ui/Avatar';
 import { getSupabase } from '@/lib/supabase';
 import { exportExcel } from '@/lib/table-export';
 import { usePermission } from '../../providers/PermissionsProvider';
@@ -496,8 +495,7 @@ export default function SociosPage() {
                           <td className="px-1 py-2"><StatusDot {...(({ color, label }) => ({ color, title: label }))(memberDot(r))} /></td>
                           <td className="truncate px-2 py-2 font-semibold tabular-nums text-[var(--color-text-primary)]" title={r.titulo ?? 'Sem nº'}>{r.titulo ?? <span className="font-normal text-[var(--color-text-muted)]">—</span>}{r.pocket_launched_at && <span className="block text-[10px] font-medium text-[var(--color-success)]" title={`Lançado no Pocket em ${fmtDate(r.pocket_launched_at)}`}>✓ Pocket</span>}</td>
                           <td className="px-2 py-2">
-                            <div className="flex min-w-0 items-center gap-2.5">
-                              <Avatar name={r.holder_name} size="sm" />
+                            <div className="flex min-w-0 items-center gap-2">
                               <div className="min-w-0">
                                 <div className="truncate font-semibold text-[var(--color-text-primary)]" title={r.holder_name}>{r.holder_name}</div>
                                 <div className="truncate text-xs text-[var(--color-text-muted)]">{r.cpf_masked ?? (r.titulo ? '' : 'Sem nº')}</div>
