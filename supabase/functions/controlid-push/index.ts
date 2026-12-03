@@ -54,6 +54,7 @@ type Cmd = {
 
 const TOKEN_RE = /^[0-9a-f]{48}$/;
 const LOGS_EVERY_MS = 30_000;
+const GATE_LOGS_EVERY_MS = 6_000; // catraca/estacionamento: passagens quase na hora (QR de uso único)
 const SENT_RETRY_MS = 3 * 60_000; // comando entregue sem resultado → manda de novo
 const MAX_ATTEMPTS = 5;
 const PHOTOS_PER_CMD = 4; // ~4 fotos de até 1 MB em base64 por pedido
@@ -161,9 +162,19 @@ Deno.serve(async (req) => {
 async function nextCommand(db: any, d: Device, uuid: string, touch: Record<string, unknown>) {
   const now = Date.now();
 
-  // 1) Batidas novas — a cada 30 s no máximo (o resto do tempo a fila anda).
+  // 0) Catraca/estacionamento: QR que acabou de ser usado sai do aparelho ANTES de tudo (QR é de uso único: quanto antes, menos chance
+  //    de alguém passar de novo com o mesmo código).
+  let urgent: Cmd | undefined;
+  if (isGate(d) || isPark(d)) {
+    const { data: urg } = await db.from('ponto_device_cmds')
+      .select('id, kind, employee_id, verb, endpoint, body, query_string, content_type, status, attempts')
+      .eq('device_id', d.id).eq('status', 'pending').in('kind', ['gate_qr_del', 'park_qr_del']).order('id').limit(1);
+    urgent = (urg ?? [])[0] as Cmd | undefined;
+  }
+
+  // 1) Batidas novas — a cada 30 s no máximo (catraca/estacionamento: 6 s — é o que diz que o QR foi usado).
   const lastPoll = d.last_logs_poll_at ? Date.parse(d.last_logs_poll_at) : 0;
-  if (now - lastPoll >= LOGS_EVERY_MS) {
+  if (!urgent && now - lastPoll >= (isGate(d) || isPark(d) ? GATE_LOGS_EVERY_MS : LOGS_EVERY_MS)) {
     touch.last_logs_poll_at = new Date(now).toISOString();
     await db.from('ponto_device_cmds').insert({
       org_id: d.org_id, device_id: d.id, kind: 'load_logs', endpoint: 'load_objects', status: 'sent',
@@ -194,7 +205,7 @@ async function nextCommand(db: any, d: Device, uuid: string, touch: Record<strin
       .eq('device_id', d.id).eq('status', 'pending').order('id').limit(1);
     return (firstRows ?? [])[0] as Cmd | undefined;
   };
-  let first = await pick();
+  let first = urgent ?? await pick();
   // Catraca com fila vazia: confere quem deve entrar/sair (a função não faz nada se a fila ainda anda ou se a chave está desligada).
   if (!first && (isGate(d) || isPark(d)) && d.gate_sync) {
     const last = d.gate_synced_at ? Date.parse(d.gate_synced_at) : 0;

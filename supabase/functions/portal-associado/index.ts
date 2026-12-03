@@ -609,6 +609,10 @@ Deno.serve(async (req) => {
       const rows = ((want ?? []) as Array<{ member_id: string; dependent_id: string | null; begin_at: number; qr_value: string | null }>).filter((w) => w.member_id === m.id);
       const { data: ids } = await db.from('soc_gate_ids').select('dependent_id, qr_expires_at, qr_used_at').eq('member_id', m.id);
       const idRows = (ids ?? []) as Array<{ dependent_id: string | null; qr_expires_at: string | null; qr_used_at: string | null }>;
+      // quem já passou na catraca hoje (rosto ou QR) não gera outro QR — 1 entrada por pessoa por dia
+      const dayStart = new Date(`${today}T05:00:00Z`).toISOString();
+      const { data: pas } = await db.from('soc_gate_passages').select('dependent_id').eq('member_id', m.id).eq('event', 7).gte('passed_at', dayStart);
+      const entered = new Set(((pas ?? []) as Array<{ dependent_id: string | null }>).map((x) => x.dependent_id ?? 'titular'));
       const out = [];
       for (const p of list) {
         const dep = p.id === 'titular' ? null : p.id;
@@ -616,8 +620,8 @@ Deno.serve(async (req) => {
         const gi = idRows.find((x) => (x.dependent_id ?? null) === dep);
         let when = 'blocked';
         if (w) when = w.begin_at === 0 ? 'free' : w.begin_at === 946684800 ? 'no_visit' : new Date(w.begin_at * 1000).toISOString().slice(0, 10);
-        const usedToday = !!gi?.qr_used_at && new Date(Date.parse(gi.qr_used_at) - 5 * 3600e3).toISOString().slice(0, 10) === today;
-        out.push({ id: p.id, name: p.name, when, can_issue: when === 'free' || when === today, qr: w?.qr_value ?? null,
+        const usedToday = entered.has(dep ?? 'titular') || (!!gi?.qr_used_at && new Date(Date.parse(gi.qr_used_at) - 5 * 3600e3).toISOString().slice(0, 10) === today);
+        out.push({ id: p.id, name: p.name, when, can_issue: (when === 'free' || when === today) && !usedToday, qr: usedToday ? null : w?.qr_value ?? null,
           expires_at: w?.qr_value ? gi?.qr_expires_at ?? null : null, used_today: usedToday });
       }
       await event(db, org, m.id, 'qr_entrada_aberto', true, ip);

@@ -9,3 +9,7 @@
 .amai-site .rotulo-secao { letter-spacing: 0.16em; text-transform: uppercase; font-size: 0.6875rem; font-weight: 700; }
 .amai-site .acento-rabisco { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 12' preserveAspectRatio='none'%3E%3Cpath d='M3 8.5C22 5.5 48 4 70 5.2c18 1 32 2.6 47 1.4' fill='none' stroke='%23f6c60e' stroke-width='4.5' stroke-linecap='round'/%3E%3C/svg%3E"); background-position: 50% 100%; background-repeat: no-repeat; background-size: 100% .28em; padding-bottom: .24em; }
 .amai-site .tabular-nums { font-variant-numeric: tabular-nums; }
+
+/* Portal no celular (03/12/2026): item de grid/flex não pode ficar mais largo que a tela por causa de texto comprido
+   (nome do integrante, QR) — sem isso o "truncate" não corta e o cartão vaza para a direita. */
+.amai-portal .grid > *, .amai-portal li, .amai-portal main { min-width: 0; }

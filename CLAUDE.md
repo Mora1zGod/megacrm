@@ -1406,3 +1406,8 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   para cada ticket PAGO de HOJE (`park_gate_reconcile`, estado em `park_gate_state`). Passou com o QR → `controlid-push` chama `park_ticket_use`
   (ticket 'usado') e o QR sai na conferência seguinte. Pagou → trigger `zz_park_gate_poke` (~30 s). `park_gate_status/resync` na tela (ParkPanel).
   O leitor em modo online (`parking-gate`) continua valendo para iDAccess.
+- Sem brecha (`20261203640000_qr_uso_unico_sem_brecha.sql`): quem já passou HOJE (rosto ou QR, `soc_gate_passages` evento 7) não gera outro QR
+  (1 entrada por pessoa por dia; agendou N pessoas = até N QRs). `soc_gate_qr_used` e o trigger `zz_park_gate_drop` já põem o "apagar QR" na
+  fila de todos os aparelhos; o `controlid-push` entrega `gate_qr_del`/`park_qr_del` NA FRENTE de tudo e, em catraca/estacionamento, lê as
+  passagens a cada 6 s (`GATE_LOGS_EVERY_MS`) com o aparelho consultando a cada 3 s (`push_request_period` "3"). Janela de reuso ≈ 10 s.
+- Portal no celular: `.amai-portal .grid > *, li, main { min-width: 0 }` (site.css) — sem isso nome comprido empurrava o cartão para fora da tela.

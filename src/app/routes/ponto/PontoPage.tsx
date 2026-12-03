@@ -436,7 +436,7 @@ function DeviceCard({ device: d, lookups, cmds, onChanged }: { device: Device; l
     '$ip = "192.168.0.50"',
     '$senha = Read-Host "Senha do admin do aparelho"',
     '$s = (Invoke-RestMethod -Method Post -Uri "http://$ip/login.fcgi" -ContentType "application/json" -Body (@{ login = "admin"; password = $senha } | ConvertTo-Json)).session',
-    `$cfg = '{"push_server":{"push_remote_address":"${url}","push_request_timeout":"30000","push_request_period":"30"}}'`,
+    `$cfg = '{"push_server":{"push_remote_address":"${url}","push_request_timeout":"30000","push_request_period":"${gate || park ? 3 : 30}"}}'`,
     'Invoke-RestMethod -Method Post -Uri "http://$ip/set_configuration.fcgi?session=$s" -ContentType "application/json" -Body $cfg',
   ].join('\n');
 
