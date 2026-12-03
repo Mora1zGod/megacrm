@@ -1475,3 +1475,18 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   sócios"/"Liberar tickets", Reenviar, Ajustar hora, **Testar conexão** = espera o aparelho consultar o CRM de novo, resumo, Logs recentes =
   consultas + comandos + passagens, Informações e configuração = Push/PowerShell/mensagens/tirar todos). Status: Ativo · Atenção (erro em 6 h ou
   fila parada +10 min) · Offline · Desativado · Aguardando 1ª conexão. Layout por container query (`@[1180px]`/`@[1000px]`). Teste: `pw_devices.js`.
+- Impressão térmica (03/12/2026, `routes/pdv/receipts.ts`, `20261203720000_pdv_impressao.sql`): Elgin i9 80 mm (58 mm por computador em
+  PDV → Configurações; `megacrm_pdv_paper`, `megacrm_pdv_autoprint`). iframe escondido com `@page {size: 80mm auto; margin: 0}` (sem o
+  cabeçalho do navegador); cada ingresso/ticket/recarga/via TEF numa página (corte por página no driver). Comprovantes: venda ("DOCUMENTO SEM
+  VALOR FISCAL", código de autenticação = 16 primeiros do id), ingresso Day Use / ticket estacionamento (data em caixa, QR, uso único), recarga
+  (cartão mascarado), vias TEF, fechamento/parcial do caixa e sangria/suprimento (2 vias, linhas de assinatura), cancelamento (assinatura do
+  cliente). `pdv_print_mark` registra cada impressão (`pdv_print_log`); da 2ª em diante sai "2ª VIA — REIMPRESSÃO n". Textos legais por tipo em
+  `pdv_settings.terms_*` (padrão sugerido, revisar com o jurídico); cabeçalho = `pdv_receipt_header()` (empresa padrão + nomes dos operadores).
+  Nunca prometer o que a lei não deixa (ex.: "não nos responsabilizamos por objetos no veículo" é nula — Súmula 130 STJ).
+- Agente TEF Getcard/Scope (troca de arquivos C:\TEF_DIAL): `tools/tef-agent/agent.js` — ver docs/TEF-agente.md. PDV confirma (CNF) depois de
+  gravar a venda; aviso de TEF pendente ao abrir o caixa.
+- Peso, estoque e produto por quiosque (`20261203740000_pdv_peso_estoque.sql`): `sold_by_weight` (preço/kg; venda manda `weight_g`; total =
+  round(preço × g / 1000)), `track_stock`/`stock_qty` + `pdv_stock_moves` (venda baixa, cancelamento devolve, `pdv_stock_adjust` entrada/ajuste;
+  pode ficar negativo — a tela avisa), `point_ids` (NULL = todos os pontos do tipo). Quiosques **AMAI MIX** (sorvete a kg, 11 picolés AMAI,
+  capinha, protetor) e **AMAI CENTER** (espetinhos, burgers, bebidas Coca-Cola com estoque de 03/12) em `20261203760000_pdv_cardapio_teste.sql`
+  — preços de TESTE; "Quiosque 1" desativado se nunca abriu caixa.

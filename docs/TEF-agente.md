@@ -80,6 +80,27 @@ se a venda não gravar). Se o provedor exigir confirmação só depois da venda 
 * Não gravar número de cartão nem trilha; log só com NSU, valor, bandeira e resultado.
 * Uma transação por vez (fila): segundo `/v1/payment` enquanto outro está no pinpad → `409`.
 
+## Implementação pronta: Getcard / Scope "Gerenciador Troca de Arquivos" (`tools/tef-agent/`)
+
+Feita em cima do manual "Troca de Arquivos — Especificação Técnica v1.00 (29/06/2026)" (suporte: tef@getcard.com.br).
+
+* `agent.js` (Node 18+, sem dependências) + `iniciar.bat`. Na 1ª execução cria `config.json` com o **token** (colar no CRM) e a pasta
+  `C:\TEF_DIAL`. Escuta só em 127.0.0.1:7171; CORS só para `https://crm.amaipark.com`; responde ao preflight do Chrome (Private Network).
+* Mapeamento: `/v1/status` → **ATV** (espera `Resp\intpos.sts` até 7 s) · `/v1/payment` → **CRT** (003-000 valor em centavos, 004-000=0,
+  731-000 crédito 1/débito 2, 732-000 à vista 1 / parcelado pelo estabelecimento 3 + 018-000 parcelas, 749-000=1 cartão, 716/733/735/736/738/706)
+  e espera `Resp\intpos.001` sem limite · `/v1/confirm` → **CNF** · `/v1/cancel` → **NCN** se a transação ainda está pendente ou **CNC**
+  (cancelamento com NSU/aut./data/hora/código de controle da original) se já foi confirmada.
+* Regras do manual seguidas: grava `intpos.tmp` + flush + renomeia; apaga a pasta Resp antes de cada pedido e depois de ler; confere o 001-000;
+  no máximo 4 leituras por segundo; nova tentativa de leitura quando o antivírus segura o arquivo; 1 operação por vez; estado em disco
+  (`state.json`) para queda de energia; antes de um CRT novo a anterior pendente é confirmada (venda com vários cartões, item 5.8).
+* No CRM: a venda só grava com o NSU aprovado; gravou → CNF; não gravou → NCN automático. Ao abrir o caixa, se o agente tiver um TEF aprovado
+  sem confirmação, aparece o aviso "A venda existe — confirmar / Não existe — desfazer" (o operador decide olhando as vendas, nunca o sistema sozinho).
+* Comprovantes: as vias do cliente (713-xxx, ou 029-xxx via única) e do estabelecimento (715-xxx) saem na térmica junto da venda.
+
+Pontos a combinar com a Getcard na homologação: valor do **706-000** (capacidades da automação — fica em `config.json`), código de
+certificação **738-000**, e se exigem confirmar só DEPOIS da impressão (hoje o CNF vai quando a venda grava; a impressão é pelo navegador e
+não devolve "sucesso/falha" — se exigirem, o PDV passa a perguntar "imprimiu certo?" antes do CNF).
+
 ## Pendente para ir para produção
 
 * Escolher o provedor de TEF (contrato com SiTef/PayGo/Getnet) e homologar com a adquirente.

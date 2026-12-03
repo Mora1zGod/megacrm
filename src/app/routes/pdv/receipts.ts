@@ -102,7 +102,7 @@ export async function printSale(saleId: string, settings: Settings | null, opts:
   const sb = db();
   const [s, it, pay, tk, cm, h, n] = await Promise.all([
     sb.from('pdv_sales').select('*').eq('id', saleId).single(),
-    sb.from('pdv_sale_items').select('description, qty, unit_cents, total_cents, kind, visit_date, card_id').eq('sale_id', saleId),
+    sb.from('pdv_sale_items').select('description, qty, unit_cents, total_cents, kind, visit_date, card_id, weight_g').eq('sale_id', saleId),
     sb.from('pdv_payments').select('method, amount_cents, received_cents, change_cents, tef_nsu, tef_auth, tef_brand, tef_installments, tef_receipt, card_id').eq('sale_id', saleId),
     sb.from('pdv_tickets').select('code, kind, visit_date, status').eq('sale_id', saleId).order('created_at'),
     sb.from('pdv_card_moves').select('kind, amount_cents, balance_after, card_id').eq('sale_id', saleId).order('created_at'),
@@ -119,7 +119,7 @@ export async function printSale(saleId: string, settings: Settings | null, opts:
   const pointName = (pt.data as { name: string } | null)?.name ?? '';
   const op = h.operators[sale.created_by] ?? '—';
   const me = h.operators[(await getSupabase().auth.getUser()).data.user?.id ?? ''] ?? op;
-  const items = (it.data ?? []) as Array<{ description: string; qty: number; unit_cents: number; total_cents: number; kind: string; visit_date: string | null }>;
+  const items = (it.data ?? []) as Array<{ description: string; qty: number; unit_cents: number; total_cents: number; kind: string; visit_date: string | null; weight_g: number | null }>;
   const pays = (pay.data ?? []) as Array<{ method: PayMethod; amount_cents: number; received_cents: number | null; change_cents: number; tef_nsu: string | null; tef_auth: string | null; tef_brand: string | null; tef_installments: number | null; tef_receipt: string | null }>;
   const tickets = (tk.data ?? []) as Array<{ code: string; kind: 'day_use' | 'estacionamento'; visit_date: string; status: string }>;
   const moves = (cm.data ?? []) as Array<{ kind: string; amount_cents: number; balance_after: number; card_id: string }>;
@@ -136,7 +136,7 @@ export async function printSale(saleId: string, settings: Settings | null, opts:
 ${sale.customer_name ? `<div class="s">Cliente: ${esc(sale.customer_name)}${sale.customer_doc ? ` · Doc. ***${esc(sale.customer_doc.slice(-4))}` : ''}</div>` : ''}
 <div class="hr"></div>
 <table><tbody>${items.map((i) => `<tr><td colspan="2" class="b">${esc(i.description.replace(/cartão ([A-Z0-9]{6})([A-Z0-9]{4})\b/, (_m, _a, b) => `cartão ••••••${b}`))}${i.visit_date ? `<div class="xs">Para ${esc(fmtD(i.visit_date))}</div>` : ''}</td></tr>
-<tr><td class="s">${i.qty} x ${brl(i.unit_cents)}</td><td class="r b">${brl(i.total_cents)}</td></tr>`).join('')}</tbody></table>
+<tr><td class="s">${i.weight_g ? `${(i.weight_g / 1000).toFixed(3).replace('.', ',')} kg x ${brl(i.unit_cents)}/kg` : `${i.qty} x ${brl(i.unit_cents)}`}</td><td class="r b">${brl(i.total_cents)}</td></tr>`).join('')}</tbody></table>
 <div class="hr"></div>
 <div class="row"><span>Subtotal</span><span>${brl(sale.subtotal_cents)}</span></div>
 ${sale.discount_cents ? `<div class="row"><span>Desconto</span><span>- ${brl(sale.discount_cents)}</span></div>` : ''}

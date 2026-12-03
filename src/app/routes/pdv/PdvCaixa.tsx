@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { maskMoney, parseBRL } from '@/lib/money';
 import {
-  brl, cardCode, db, fmtD, fmtT, METHOD_LABEL, POINT_LABEL, rpc, tef, todayAcre,
+  brl, cardCode, db, fmtD, kg, lineCents, fmtT, METHOD_LABEL, POINT_LABEL, rpc, tef, todayAcre,
   type CardInfo, type PayMethod, type Point, type Product, type SaleResult, type Session, type Settings, type Summary,
 } from './pdvApi';
 import { printCashMove, printClosing, printPrefs, printSale } from './receipts';
@@ -24,7 +24,7 @@ const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { r
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ok */ } };
 const POINT_ICON = { bilheteria: Ticket, quiosque: Store, estacionamento: Car } as const;
 
-interface CartLine { key: string; product: Product; qty: number; amount_cents?: number; card_code?: string }
+interface CartLine { key: string; product: Product; qty: number; amount_cents?: number; card_code?: string; weight_g?: number }
 
 export function PdvCaixa({ points, products, settings, reloadAll }: { points: Point[]; products: Product[]; settings: Settings | null; reloadAll: () => void }) {
   const active = points.filter((p) => p.is_active);
@@ -85,7 +85,7 @@ function OpenSession({ point, onOpened }: { point: Point; onOpened: () => void }
 }
 
 function Register({ point, session, products, settings, onClosed }: { point: Point; session: Session; products: Product[]; settings: Settings | null; onClosed: () => void }) {
-  const list = useMemo(() => products.filter((p) => p.is_active && p.point_kinds.includes(point.kind)).sort((a, b) => a.position - b.position || a.name.localeCompare(b.name)), [products, point.kind]);
+  const list = useMemo(() => products.filter((p) => p.is_active && p.point_kinds.includes(point.kind) && (!p.point_ids || p.point_ids.includes(point.id))).sort((a, b) => a.position - b.position || a.name.localeCompare(b.name)), [products, point.kind, point.id]);
   const cats = useMemo(() => [...new Set(list.map((p) => p.category ?? 'Outros'))], [list]);
   const [cat, setCat] = useState<string>('');
   const [q, setQ] = useState('');
@@ -98,12 +98,14 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
   const [result, setResult] = useState<{ r: SaleResult; m: string[] } | null>(null);
   const [dlg, setDlg] = useState<null | 'card' | 'move' | 'ticket' | 'close'>(null);
   const shown = list.filter((p) => (!cat || (p.category ?? 'Outros') === cat) && (!q || p.name.toLowerCase().includes(q.toLowerCase())));
-  const subtotal = cart.reduce((s, l) => s + (l.product.kind === 'recarga' ? l.amount_cents ?? 0 : l.product.price_cents * l.qty), 0);
+  const subtotal = cart.reduce((s, l) => s + (l.product.kind === 'recarga' ? l.amount_cents ?? 0 : lineCents(l.product.price_cents, l.qty, l.weight_g)), 0);
   const disc = Math.min(parseBRL(discount) ?? 0, subtotal);
   const total = subtotal - disc;
   const hasDated = cart.some((l) => l.product.kind === 'day_use' || l.product.kind === 'estacionamento');
+  const [weighing, setWeighing] = useState<Product | null>(null);
   const add = (p: Product) => {
     if (p.kind === 'recarga') { setRecarga(p); return; }
+    if (p.sold_by_weight) { setWeighing(p); return; }
     setCart((c) => { const i = c.findIndex((l) => l.product.id === p.id); if (i >= 0) return c.map((l, k) => (k === i ? { ...l, qty: Math.min(l.qty + 1, 999) } : l)); return [...c, { key: crypto.randomUUID(), product: p, qty: 1 }]; });
   };
   const setQty = (key: string, d: number) => setCart((c) => c.flatMap((l) => (l.key !== key ? [l] : l.qty + d <= 0 ? [] : [{ ...l, qty: Math.min(l.qty + d, 999) }])));
@@ -157,7 +159,8 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
                   {p.kind === 'day_use' ? <Ticket className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" /> : p.kind === 'estacionamento' ? <Car className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" /> : p.kind === 'recarga' ? <Nfc className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" /> : <ShoppingBasket className="h-4 w-4 shrink-0 text-[var(--color-text-muted)]" />}
                   <span className="line-clamp-2">{p.name}</span>
                 </span>
-                <span className="mt-2 text-base font-bold tabular-nums text-[var(--accent-primary)]">{p.kind === 'recarga' ? 'Valor livre' : brl(p.price_cents)}</span>
+                <span className="mt-2 text-base font-bold tabular-nums text-[var(--accent-primary)]">{p.kind === 'recarga' ? 'Valor livre' : p.sold_by_weight ? `${brl(p.price_cents)}/kg` : brl(p.price_cents)}</span>
+                {p.track_stock && <span className={`text-[11px] ${(p.stock_qty ?? 0) <= 0 ? 'font-semibold text-[var(--color-error)]' : (p.stock_qty ?? 0) < 24 ? 'text-[#b45309]' : 'text-[var(--color-text-muted)]'}`}>{(p.stock_qty ?? 0) <= 0 ? 'Sem estoque no sistema' : `Estoque: ${(p.stock_qty ?? 0).toLocaleString('pt-BR')}`}</span>}
               </button>
             </li>
           ))}
@@ -175,16 +178,16 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
             <li key={l.key} className="flex items-center gap-2 px-4 py-2.5">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{l.product.name}</p>
-                <p className="text-xs text-[var(--color-text-muted)]">{l.product.kind === 'recarga' ? `Cartão ${l.card_code}` : `${brl(l.product.price_cents)} cada`}</p>
+                <p className="text-xs text-[var(--color-text-muted)]">{l.product.kind === 'recarga' ? `Cartão ${l.card_code}` : l.weight_g ? `${kg(l.weight_g)} × ${brl(l.product.price_cents)}/kg` : `${brl(l.product.price_cents)} cada`}</p>
               </div>
-              {l.product.kind !== 'recarga' ? (
+              {l.product.kind !== 'recarga' && !l.weight_g ? (
                 <div className="flex items-center gap-1">
                   <button type="button" aria-label="Menos" className="grid h-7 w-7 place-items-center rounded-full border border-[var(--color-border-card)]" onClick={() => setQty(l.key, -1)}><Minus className="h-3.5 w-3.5" /></button>
                   <span className="w-7 text-center text-sm font-semibold tabular-nums">{l.qty}</span>
                   <button type="button" aria-label="Mais" className="grid h-7 w-7 place-items-center rounded-full border border-[var(--color-border-card)]" onClick={() => setQty(l.key, 1)}><Plus className="h-3.5 w-3.5" /></button>
                 </div>
               ) : <button type="button" aria-label="Tirar" onClick={() => setCart((c) => c.filter((x) => x.key !== l.key))}><Trash2 className="h-4 w-4 text-[var(--color-text-muted)]" /></button>}
-              <span className="w-20 text-right text-sm font-semibold tabular-nums">{brl(l.product.kind === 'recarga' ? l.amount_cents ?? 0 : l.product.price_cents * l.qty)}</span>
+              <span className="w-20 text-right text-sm font-semibold tabular-nums">{brl(l.product.kind === 'recarga' ? l.amount_cents ?? 0 : lineCents(l.product.price_cents, l.qty, l.weight_g))}</span>
             </li>
           ))}
           {!cart.length && <li className="p-8 text-center text-sm text-[var(--color-text-muted)]">Toque nos produtos para adicionar.</li>}
@@ -209,16 +212,17 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
         </div>
       </section>
 
+      {weighing && <WeightDialog product={weighing} onClose={() => setWeighing(null)} onAdd={(g) => { setCart((c) => [...c, { key: crypto.randomUUID(), product: weighing, qty: 1, weight_g: g }]); setWeighing(null); }} />}
       {recarga && <RecargaDialog product={recarga} onClose={() => setRecarga(null)} onAdd={(code, cents) => { setCart((c) => [...c, { key: crypto.randomUUID(), product: recarga, qty: 1, amount_cents: cents, card_code: code }]); setRecarga(null); }} />}
       {pay && (
         <PaymentDialog total={total} hasRecarga={cart.some((l) => l.product.kind === 'recarga')} settings={settings} session={session}
           onClose={() => setPay(false)}
           buildPayload={(payments) => ({
-            items: cart.map((l) => ({ product_id: l.product.id, qty: l.qty, ...(l.product.kind === 'recarga' ? { amount_cents: l.amount_cents, card_code: l.card_code } : {}),
+            items: cart.map((l) => ({ product_id: l.product.id, qty: l.qty, ...(l.weight_g ? { weight_g: l.weight_g } : {}), ...(l.product.kind === 'recarga' ? { amount_cents: l.amount_cents, card_code: l.card_code } : {}),
               ...(l.product.kind === 'day_use' || l.product.kind === 'estacionamento' ? { visit_date: visitDate } : {}) })),
             payments, discount_cents: disc, customer_name: customer || null,
           })}
-          onDone={(r, m) => { setPay(false); setResult({ r, m }); clear(); }} />
+          onDone={(r, m) => { setPay(false); setResult({ r, m }); clear(); onClosed(); }} />
       )}
       {result && <ResultDialog r={result.r} tefMerchant={result.m} settings={settings} onClose={() => setResult(null)} />}
       {dlg === 'card' && <CardDialog onClose={() => setDlg(null)} />}
@@ -239,6 +243,22 @@ function CardInput({ value, onChange, onEnter, autoFocus = true }: { value: stri
       <input ref={ref} className={`${field} h-12 pl-10 font-mono text-lg tracking-widest`} placeholder="Passe o cartão no leitor" value={value} maxLength={20}
         onChange={(e) => onChange(cardCode(e.target.value).slice(0, 10))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter?.(); } }} autoComplete="off" />
     </div>
+  );
+}
+
+// Produto por peso (sorvete a quilo): digita o peso em gramas lido na balança (a tara do pote já descontada na balança)
+function WeightDialog({ product, onClose, onAdd }: { product: Product; onClose: () => void; onAdd: (g: number) => void }) {
+  const [g, setG] = useState('');
+  const grams = Math.min(Number(g.replace(/\D/g, '')) || 0, 20000);
+  return (
+    <Dialog open onClose={onClose} title={product.name} description={`${brl(product.price_cents)} por kg — informe o peso em gramas (sem o pote).`}>
+      <div className="grid gap-3">
+        <input className={`${field} h-14 text-center text-3xl font-bold`} inputMode="numeric" autoFocus placeholder="0 g" value={g ? `${grams} g` : ''}
+          onChange={(e) => setG(e.target.value.replace(/\D/g, '').slice(0, 5))} onKeyDown={(e) => { if (e.key === 'Enter' && grams > 0) onAdd(grams); }} />
+        <p className="text-center text-sm">{kg(grams)} × {brl(product.price_cents)}/kg = <b className="text-lg">{brl(lineCents(product.price_cents, 1, grams))}</b></p>
+        <Button size="lg" disabled={grams <= 0} onClick={() => onAdd(grams)}>Adicionar</Button>
+      </div>
+    </Dialog>
   );
 }
 

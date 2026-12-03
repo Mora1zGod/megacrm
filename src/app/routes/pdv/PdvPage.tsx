@@ -270,56 +270,100 @@ function CatalogTab({ points, products, reload }: { points: Point[]; products: P
       <section className="overflow-auto rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)]">
         <div className="flex items-center justify-between p-3"><p className="font-semibold">Produtos</p><Button size="sm" onClick={() => setEdit('new')}><Plus className="h-4 w-4" />Novo produto</Button></div>
         <table className="w-full min-w-[620px] text-sm">
-          <thead className="text-left text-xs text-[var(--color-text-muted)]"><tr><th className="px-3 py-2">Produto</th><th className="px-3 py-2">Tipo</th><th className="px-3 py-2">Onde vende</th><th className="px-3 py-2 text-right">Preço</th><th className="px-3 py-2">Situação</th></tr></thead>
+          <thead className="text-left text-xs text-[var(--color-text-muted)]"><tr><th className="px-3 py-2">Produto</th><th className="px-3 py-2">Tipo</th><th className="px-3 py-2">Onde vende</th><th className="px-3 py-2 text-right">Preço</th><th className="px-3 py-2 text-right">Estoque</th><th className="px-3 py-2">Situação</th></tr></thead>
           <tbody>
             {products.map((p) => (
               <tr key={p.id} className="cursor-pointer border-t border-[var(--color-border-soft,var(--color-border-card))] hover:bg-[var(--color-surface-hover)]" onClick={() => setEdit(p)}>
                 <td className="px-3 py-2 font-medium">{p.name}{p.category && <span className="ml-1 text-xs text-[var(--color-text-muted)]">· {p.category}</span>}</td>
-                <td className="px-3 py-2 text-xs">{KIND_LABEL[p.kind]}</td><td className="px-3 py-2 text-xs">{p.point_kinds.map((k) => POINT_LABEL[k]).join(', ')}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{p.kind === 'recarga' ? 'livre' : brl(p.price_cents)}</td>
+                <td className="px-3 py-2 text-xs">{KIND_LABEL[p.kind]}</td><td className="px-3 py-2 text-xs">{p.point_ids?.length ? p.point_ids.map((id) => points.find((x) => x.id === id)?.name ?? '?').join(', ') : p.point_kinds.map((k) => POINT_LABEL[k]).join(', ')}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{p.kind === 'recarga' ? 'livre' : p.sold_by_weight ? `${brl(p.price_cents)}/kg` : brl(p.price_cents)}</td>
+                <td className={`px-3 py-2 text-right tabular-nums ${p.track_stock && (p.stock_qty ?? 0) <= 0 ? 'text-[var(--color-error)]' : ''}`}>{p.track_stock ? (p.stock_qty ?? 0).toLocaleString('pt-BR') : '—'}</td>
                 <td className="px-3 py-2 text-xs">{p.is_active ? 'Ativo' : <span className="text-[var(--color-text-muted)]">Inativo</span>}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </section>
-      {edit && <ProductDialog product={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
+      {edit && <ProductDialog product={edit === 'new' ? null : edit} points={points} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
     </div>
   );
 }
 
-function ProductDialog({ product, onClose, onSaved }: { product: Product | null; onClose: () => void; onSaved: () => void }) {
+function ProductDialog({ product, points, onClose, onSaved }: { product: Product | null; points: Point[]; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(product?.name ?? '');
   const [kind, setKind] = useState<ProductKind>(product?.kind ?? 'produto');
   const [category, setCategory] = useState(product?.category ?? '');
   const [price, setPrice] = useState(product ? maskMoney(String(product.price_cents)) : '');
   const [pk, setPk] = useState<PointKind[]>(product?.point_kinds ?? ['quiosque']);
+  const [pids, setPids] = useState<string[]>(product?.point_ids ?? []);
   const [active, setActive] = useState(product?.is_active ?? true);
+  const [weight, setWeight] = useState(product?.sold_by_weight ?? false);
+  const [track, setTrack] = useState(product?.track_stock ?? false);
+  const [adj, setAdj] = useState('');
+  const [adjKind, setAdjKind] = useState<'entrada' | 'ajuste'>('entrada');
+  const [reason, setReason] = useState('');
+  const [moves, setMoves] = useState<Array<{ kind: string; delta: number; balance_after: number; reason: string | null; created_at: string }>>([]);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!product?.track_stock) return;
+    void db().from('pdv_stock_moves').select('kind, delta, balance_after, reason, created_at').eq('product_id', product.id).order('id', { ascending: false }).limit(8)
+      .then(({ data }) => setMoves((data ?? []) as typeof moves));
+  }, [product?.id, product?.track_stock]);
   const save = async () => {
     setBusy(true);
     try {
-      await rpc('pdv_product_save', { p_id: product?.id ?? null, p: { name, kind, category, price_cents: kind === 'recarga' ? 0 : parseBRL(price) ?? 0, point_kinds: pk, is_active: active } });
+      await rpc('pdv_product_save', { p_id: product?.id ?? null, p: { name, kind, category, price_cents: kind === 'recarga' ? 0 : parseBRL(price) ?? 0, point_kinds: pk,
+        point_ids: pids.length ? pids : null, is_active: active, sold_by_weight: kind === 'produto' && weight, track_stock: kind === 'produto' && track } });
       toast.success('Produto salvo.'); onSaved();
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   };
+  const doAdjust = async () => {
+    if (!product) return;
+    const n = Number(adj.replace(/[^\d-]/g, ''));
+    try { const bal = await rpc<number>('pdv_stock_adjust', { p_product: product.id, p_qty: adjKind === 'entrada' ? Math.abs(n) : n, p_kind: adjKind, p_reason: reason }); toast.success(`Estoque agora: ${bal.toLocaleString('pt-BR')}`); onSaved(); }
+    catch (e) { toast.error((e as Error).message); }
+  };
+  const ofKind = points.filter((x) => pk.includes(x.kind));
   return (
-    <Dialog open onClose={onClose} title={product ? 'Editar produto' : 'Novo produto'}>
+    <Dialog open onClose={onClose} title={product ? 'Editar produto' : 'Novo produto'} widthClass="max-w-xl">
       <div className="grid gap-3 text-sm">
         <label className="text-xs text-[var(--color-text-secondary)]">Nome<input className={`${field} mt-1`} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></label>
         <label className="text-xs text-[var(--color-text-secondary)]">Tipo
           <select className={`${field} mt-1`} value={kind} disabled={!!product} onChange={(e) => setKind(e.target.value as ProductKind)}>{(Object.keys(KIND_LABEL) as ProductKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></label>
         <div className="grid grid-cols-2 gap-2">
           <label className="text-xs text-[var(--color-text-secondary)]">Categoria<input className={`${field} mt-1`} value={category} maxLength={40} placeholder="Bebidas, Lanches…" onChange={(e) => setCategory(e.target.value)} /></label>
-          <label className="text-xs text-[var(--color-text-secondary)]">Preço<input className={`${field} mt-1`} inputMode="numeric" disabled={kind === 'recarga'} value={kind === 'recarga' ? 'Valor livre' : price} onChange={(e) => setPrice(maskMoney(e.target.value))} /></label>
+          <label className="text-xs text-[var(--color-text-secondary)]">{weight ? 'Preço por kg' : 'Preço'}<input className={`${field} mt-1`} inputMode="numeric" disabled={kind === 'recarga'} value={kind === 'recarga' ? 'Valor livre' : price} onChange={(e) => setPrice(maskMoney(e.target.value))} /></label>
         </div>
-        <fieldset className="flex flex-wrap gap-3"><legend className="mb-1 text-xs text-[var(--color-text-secondary)]">Vende em</legend>
+        {kind === 'produto' && (
+          <div className="flex flex-wrap gap-4">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={weight} onChange={(e) => setWeight(e.target.checked)} />Vendido por peso (preço por kg)</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={track} onChange={(e) => setTrack(e.target.checked)} />Controlar estoque</label>
+          </div>
+        )}
+        <fieldset className="flex flex-wrap gap-3"><legend className="mb-1 text-xs text-[var(--color-text-secondary)]">Tipo de ponto onde vende</legend>
           {(['bilheteria', 'quiosque', 'estacionamento'] as PointKind[]).map((k) => (
             <label key={k} className="flex items-center gap-1.5"><input type="checkbox" checked={pk.includes(k)} onChange={(e) => setPk((x) => (e.target.checked ? [...x, k] : x.filter((y) => y !== k)))} />{POINT_LABEL[k]}</label>
           ))}
         </fieldset>
+        {ofKind.length > 1 && (
+          <fieldset className="flex flex-wrap gap-3"><legend className="mb-1 text-xs text-[var(--color-text-secondary)]">Só nestes pontos (nenhum marcado = todos)</legend>
+            {ofKind.map((x) => <label key={x.id} className="flex items-center gap-1.5"><input type="checkbox" checked={pids.includes(x.id)} onChange={(e) => setPids((v) => (e.target.checked ? [...v, x.id] : v.filter((y) => y !== x.id)))} />{x.name}</label>)}
+          </fieldset>
+        )}
         <label className="flex items-center gap-2"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />Ativo (aparece no caixa)</label>
         <Button loading={busy} disabled={name.trim().length < 2 || !pk.length || (kind !== 'recarga' && active && !(parseBRL(price) ?? 0))} onClick={() => void save()}>Salvar</Button>
+        {product && kind === 'produto' && (
+          <div className="grid gap-2 rounded-xl bg-[var(--color-surface-hover)] p-3">
+            <p className="font-semibold">Estoque {product.track_stock ? `· ${(product.stock_qty ?? 0).toLocaleString('pt-BR')} ${product.sold_by_weight ? 'g' : 'un'}` : '(sem controle)'}</p>
+            <div className="grid grid-cols-[130px_minmax(0,1fr)] gap-2">
+              <select className={field} value={adjKind} onChange={(e) => setAdjKind(e.target.value as 'entrada' | 'ajuste')}><option value="entrada">Entrada</option><option value="ajuste">Ajuste (+/−)</option></select>
+              <input className={field} inputMode="numeric" placeholder={adjKind === 'entrada' ? 'Quantidade que chegou' : 'Ex.: -12 (perda) ou 5'} value={adj} onChange={(e) => setAdj(e.target.value.replace(/[^\d-]/g, ''))} />
+            </div>
+            <input className={field} placeholder="Motivo (nota fiscal, contagem, avaria…)" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
+            <Button variant="outline" disabled={!Number(adj) || reason.trim().length < 3} onClick={() => void doAdjust()}>Lançar</Button>
+            {moves.length > 0 && <ul className="text-xs">{moves.map((m, i) => <li key={i} className="flex justify-between py-0.5"><span>{fmtD(m.created_at)} · {m.kind}{m.reason ? ` · ${m.reason}` : ''}</span><b className="tabular-nums">{m.delta > 0 ? '+' : ''}{m.delta} → {m.balance_after}</b></li>)}</ul>}
+          </div>
+        )}
       </div>
     </Dialog>
   );

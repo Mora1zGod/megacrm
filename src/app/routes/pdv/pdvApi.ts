@@ -7,7 +7,8 @@ export type ProductKind = 'produto' | 'day_use' | 'estacionamento' | 'recarga';
 export type PayMethod = 'dinheiro' | 'pix' | 'maquininha_debito' | 'maquininha_credito' | 'cartao_parque' | 'tef_debito' | 'tef_credito';
 
 export interface Point { id: string; name: string; kind: PointKind; is_active: boolean; position: number }
-export interface Product { id: string; name: string; kind: ProductKind; category: string | null; price_cents: number; point_kinds: PointKind[]; is_active: boolean; position: number }
+export interface Product { id: string; name: string; kind: ProductKind; category: string | null; price_cents: number; point_kinds: PointKind[]; is_active: boolean; position: number;
+  point_ids?: string[] | null; sold_by_weight?: boolean; track_stock?: boolean; stock_qty?: number }
 export interface Settings { org_id: string; dayuse_daily_capacity: number | null; dayuse_days_ahead: number; tef_enabled: boolean; tef_agent_url: string; receipt_footer: string | null; updated_at?: string;
   terms_sale?: string | null; terms_dayuse?: string | null; terms_parking?: string | null; terms_card?: string | null }
 export interface Session { id: string; point_id: string; status: 'aberto' | 'fechado'; opened_by: string; opened_at: string; opening_cents: number; closed_at: string | null;
@@ -24,6 +25,8 @@ export interface SaleResult { sale_id: string; number: number; total_cents: numb
 
 export const db = () => getSupabase().schema('whatsapp_hub');
 export const todayAcre = () => new Date(Date.now() - 5 * 3600_000).toISOString().slice(0, 10);
+export const kg = (g: number) => `${(g / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg`;
+export const lineCents = (priceCents: number, qty: number, weightG?: number) => (weightG ? Math.round((priceCents * weightG) / 1000) : priceCents * qty);
 export const brl = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const fmtD = (d: string | null | undefined) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
 export const fmtT = (d: string) => new Date(d).toLocaleTimeString('pt-BR', { timeZone: 'America/Rio_Branco', hour: '2-digit', minute: '2-digit' });
