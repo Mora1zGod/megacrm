@@ -46,7 +46,7 @@ export function PrimePage({ base, data, content, plan, tokens }: { base: string;
             )}
             {lote && (
               <span className="flex items-center gap-1.5 rounded-full bg-[#e5402f] px-4 py-1.5 text-[11px] font-bold uppercase tracking-wide text-white lg:px-5 lg:py-2 lg:text-[13px]">
-                <Flame className="h-3.5 w-3.5" />Lote {lote} em venda
+                <Flame className="h-3.5 w-3.5" />{lote}º lote - vagas limitadas
               </span>
             )}
           </div>

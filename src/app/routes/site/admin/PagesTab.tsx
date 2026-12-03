@@ -158,7 +158,7 @@ function PrimeEditor({ d, up, ro }: { d: SiteContent; up: (p: Path, v: unknown) 
       </div>
       <Panel title="Capa">
         <div className="grid gap-3 md:grid-cols-2">
-          <T label="Etiqueta amarela" path={['prime', 'tag']} max={60} help="Vazio = sem etiqueta. A etiqueta vermelha “Lote N em venda” vem do plano." />
+          <T label="Etiqueta amarela" path={['prime', 'tag']} max={60} help="Vazio = sem etiqueta. A etiqueta vermelha “Nº lote - vagas limitadas” vem do lote do plano." />
           <T label="Título" path={['prime', 'title']} max={60} help="Vazio = nome do plano. 1ª palavra branca, o resto amarelo." />
           <T label="Subtítulo" path={['prime', 'subtitle']} max={120} />
           <T label="Texto" path={['prime', 'text']} max={240} />
