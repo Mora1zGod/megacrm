@@ -275,7 +275,7 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
               <button type="submit" disabled={!accept || busy} className={`mt-2 ${btnYellow}`}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{ck.pay_button}{!busy && <ArrowRight className="h-4 w-4" />}
               </button>
-              {method === 'card' && <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-xs text-[#12243d]/60"><Lock className="h-3.5 w-3.5" />{data.payments?.card_provider === 'getnet' ? 'Você digita o cartão na página segura da Getnet. O número do cartão não passa pelo nosso sistema.' : `Na próxima tela você digita o cartão aqui mesmo no site${(data.payments?.card_max_installments ?? 1) > 1 ? `, em até ${data.payments?.card_max_installments}x` : ''}.`}</p>}
+              {method === 'card' && <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-xs text-[#12243d]/60"><Lock className="h-3.5 w-3.5" />{`Na próxima tela você digita o cartão aqui mesmo no site${(data.payments?.card_max_installments ?? 1) > 1 ? `, em até ${data.payments?.card_max_installments}x` : ''}.`}</p>}
             </div>
           </form>
         </div>
@@ -449,7 +449,7 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // pedido de cartão aguardando: já abre o formulário da Getnet na página (uma vez)
-    if (order?.payment_method === 'card' && order.card_provider !== 'asaas' && order.status === 'aguardando_pagamento' && !order.card_error && !cardUrl && !autoCard.current) { autoCard.current = true; void payCard(); }
+    if (order?.payment_method === 'card' && order.card_provider === 'getnet' && order.status === 'aguardando_pagamento' && !order.card_error && !cardUrl && !autoCard.current) { autoCard.current = true; void payCard(); }
   }, [order?.status, order?.payment_method]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (order?.status !== 'aguardando_pagamento') return;
@@ -581,7 +581,7 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
             <span className="min-w-0 font-semibold text-[#0a2350]">{label}</span>
             <span className="shrink-0 font-semibold tabular-nums text-[#12243d]/70">{brl(order.list_cents ?? order.amount_cents)}</span>
           </p>
-          {isCard && order.card_provider === 'asaas' ? (
+          {isCard && (order.card_provider === 'asaas' || order.card_provider === 'getnet_api') ? (
             <AsaasCardForm order={order} slug={slug} cpf={cpf.replace(/\D/g, '')} tok={orderTok(code) ?? ''} maxInst={data.payments?.card_max_installments ?? 1}
               onDone={(paid) => { if (paid) setJustPaid(true); void fetchOrder(); }} />
           ) : isCard ? (
@@ -696,7 +696,7 @@ function AsaasCardForm({ order, slug, cpf, tok, maxInst, onDone }: { order: Site
       <button type="submit" disabled={busy || pending} className="mt-3.5 flex w-full items-center justify-center gap-2 rounded-full bg-[#f6c60e] px-4 py-3.5 font-display text-sm font-bold text-[#0a2350] transition-colors hover:bg-[#ffdf6b] disabled:opacity-60">
         {busy ? <><Loader2 className="h-4 w-4 animate-spin" />Processando…</> : <><Lock className="h-4 w-4" />A pagar {brl(amount)}</>}
       </button>
-      <p className="mt-2.5 text-center text-[11px] leading-relaxed text-[#12243d]/55">Os dados do cartão são enviados com segurança ao processador de pagamento (Asaas) e não ficam guardados no site do parque.</p>
+      <p className="mt-2.5 text-center text-[11px] leading-relaxed text-[#12243d]/55">Os dados do cartão são enviados com segurança ao processador de pagamento ({order.card_provider === 'getnet_api' ? 'Getnet' : 'Asaas'}) e não ficam guardados no site do parque.</p>
     </form>
   );
 }

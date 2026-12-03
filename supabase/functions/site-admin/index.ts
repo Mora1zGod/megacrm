@@ -10,7 +10,7 @@ import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
 import { getCredential } from '../_shared/credentials.ts';
 import { asaasFetch, asaasToCents, loadAsaas } from '../_shared/asaas.ts';
-import { getnetFetch, intentPaid, loadGetnet } from '../_shared/getnet.ts';
+import { getnetFetch, getnetPaymentInfo, intentPaid, loadGetnet } from '../_shared/getnet.ts';
 import { loadOrgZernioContext } from '../_shared/channels.ts';
 import { createTemplate, listTemplates } from '../_shared/zernio.ts';
 import { sendMemberWelcome, welcomeAfterSitePaid } from '../_shared/soc-welcome.ts';
@@ -178,6 +178,18 @@ Deno.serve(async (req) => {
         const ctx = await loadGetnet(org);
         if (!ctx) return fail('Getnet não configurada.');
         for (const intent of [...(o.getnet_intents ?? [])].reverse()) {
+          if (intent.startsWith('pay:')) {   // cartão digitado no site (API de pagamentos): consulta pelo id do pagamento
+            const st = await getnetPaymentInfo(ctx, intent.slice(4)).catch(() => '');
+            if (st === 'APPROVED') {
+              await db.from('site_orders').update({ getnet_payment_id: intent.slice(4) }).eq('id', o.id);
+              const { error } = await db.rpc('site_order_paid', { p_order: o.id, p_paid_date: dayInAcre(), p_value_cents: Number(o.amount_cents), p_event: 'getnet:conferido' });
+              if (error) throw error;
+              await welcomeAfterSitePaid(db, o.id);
+              await audit({ gateway: 'getnet', result: 'pago' });
+              return jsonResponse({ ok: true, result: 'pago', message: 'A Getnet confirmou o pagamento. Pedido baixado e sócio criado.' });
+            }
+            continue;
+          }
           const j = await getnetFetch(ctx, `/dpy/web-checkout/v1/payment-intent/${intent}`);
           const amt = authorizedAmount(j);
           if (intentPaid(j) && amt != null && amt >= Number(o.amount_cents)) {

@@ -32,7 +32,7 @@ export interface SiteOrder {
   code: string; status: 'aguardando_pagamento' | 'pago' | 'cancelado' | 'expirado' | 'falhou'; plan_name: string; people: number;
   amount_cents: number; holder_name: string; created_at: string; due_date: string | null; paid_at: string | null;
   pix_payload?: string | null; pix_image?: string | null; invoice_url?: string | null;
-  payment_method?: 'pix' | 'card'; list_cents?: number | null; carne?: CarneSplit | null; card_error?: string | null; lote?: number | null; member_number?: string | null; card_provider?: 'asaas' | 'getnet' | null; card_installments?: number | null;
+  payment_method?: 'pix' | 'card'; list_cents?: number | null; carne?: CarneSplit | null; card_error?: string | null; lote?: number | null; member_number?: string | null; card_provider?: 'asaas' | 'getnet' | 'getnet_api' | null; card_installments?: number | null;
 }
 
 // Valor no Pix com desconto (mesma conta do servidor: arredonda para o centavo).

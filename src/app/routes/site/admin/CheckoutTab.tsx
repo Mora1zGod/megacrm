@@ -63,13 +63,13 @@ export function CheckoutTab({ cms, canManage, onPreview }: { cms: Cms; canManage
               <input type="number" className={fieldCls} disabled={ro} min={0} max={30} step={0.5} defaultValue={s.pix_discount_pct}
                 onBlur={(e) => { const v = Math.min(30, Math.max(0, Number(e.target.value) || 0)); if (v !== Number(s.pix_discount_pct)) void patch({ pix_discount_pct: v }, 'Desconto do Pix salvo.'); }} />
             </F>
-            <F label="Cartão: quem processa" help="Getnet: o cliente paga sem sair do site (a tela segura da Getnet abre dentro da página do pedido). ASAAS: formulário do próprio site, fica como reserva.">
+            <F label="Cartão: quem processa" help="Nos dois o cliente digita o cartão no formulário do próprio site, com parcelas. Getnet: precisa da API de pagamentos liberada pela Getnet para o seu Client ID.">
               <select className={fieldCls} disabled={ro} value={s.card_provider ?? 'asaas'} onChange={(e) => void patch({ card_provider: e.target.value as 'asaas' | 'getnet' }, 'Processador do cartão salvo.')}>
-                <option value="getnet">Getnet — pagamento dentro do site</option>
-                <option value="asaas">ASAAS — reserva</option>
+                <option value="getnet">Getnet — formulário do site, parcelado</option>
+                <option value="asaas">ASAAS — formulário do site, parcelado</option>
               </select>
             </F>
-            <F label="Cartão: parcelas" help={s.card_provider === 'getnet' ? 'Só o que o site mostra; as parcelas de verdade são as da Getnet.' : 'O cliente escolhe de 1x até este número (sem juros para ele; a taxa do ASAAS é do parque).'}>
+            <F label="Cartão: parcelas" help={s.card_provider === 'getnet' ? 'O cliente escolhe de 1x até este número (sem juros para ele; a taxa é do parque). As parcelas precisam estar liberadas na sua conta Getnet.' : 'O cliente escolhe de 1x até este número (sem juros para ele; a taxa do ASAAS é do parque).'}>
               <select className={fieldCls} disabled={ro} value={s.card_max_installments} onChange={(e) => void patch({ card_max_installments: Number(e.target.value) }, 'Parcelamento exibido salvo.')}>
                 {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n === 1 ? 'À vista' : `Em até ${n}x sem juros`}</option>)}
               </select>

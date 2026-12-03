@@ -93,3 +93,60 @@ export function intentPaid(j: Record<string, unknown>): boolean {
   const rs = String(res.status ?? '').toLowerCase();
   return ['paid', 'approved', 'authorized', 'confirmed'].includes(st) || ['authorized', 'approved', 'confirmed'].includes(rs);
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Cartão DIRETO pela API de pagamentos da Getnet (03/12/2026) — o cliente digita o cartão no formulário do próprio site
+// (o mesmo do ASAAS) e o servidor repassa à Getnet. Nada do cartão é gravado nem vai para log.
+// Spec oficial (OpenAPI Global Getnet 1.0.4): POST /dpm/payments-gwproxy/v2/payments — idempotency_key, order_id,
+// data { amount (centavos), currency, customer_id, payment { payment_id, payment_method 'CREDIT', transaction_type
+// FULL | INSTALL_NO_INTEREST, number_installments, soft_descriptor, card { number, expiration_month, expiration_year (2 dígitos),
+// cardholder_name, security_code } }, additional_data { customer { document_type, document_number, email, name, phone_number,
+// billing_address } } }. Resposta: status APPROVED | DENIED | ERROR | ACCEPTED, reason_code, reason_message.
+// Consulta: GET /dpm/hub-payment-info/v1/payments/info/{payment_id}. Escopo OAuth: digital-platform:gateway-api
+// (a Getnet precisa ter liberado esse produto para o Client ID; sem ele a resposta é 401/403).
+export interface GetnetCardInput {
+  paymentId: string; orderId: string; idempotencyKey: string; amountCents: number; installments: number; customerId: string;
+  card: { number: string; month: string; year2: string; holder: string; cvv: string };
+  customer: { cpf: string; name: string; email: string; phone: string };
+  billing: { street: string; number: string; district: string; city: string; state: string; postal: string; complement?: string | null };
+}
+export async function getnetCardPay(ctx: GetnetCtx, p: GetnetCardInput): Promise<{ status: string; reason: string; paymentId: string }> {
+  const j = await getnetFetch(ctx, '/dpm/payments-gwproxy/v2/payments', {
+    method: 'POST',
+    body: JSON.stringify({
+      idempotency_key: p.idempotencyKey,
+      order_id: p.orderId,
+      data: {
+        amount: p.amountCents,
+        currency: 'BRL',
+        customer_id: p.customerId,
+        payment: {
+          payment_id: p.paymentId,
+          payment_method: 'CREDIT',
+          transaction_type: p.installments > 1 ? 'INSTALL_NO_INTEREST' : 'FULL',
+          number_installments: p.installments,
+          soft_descriptor: 'AMAIPARK',
+          card: { number: p.card.number, expiration_month: p.card.month, expiration_year: p.card.year2, cardholder_name: p.card.holder, security_code: p.card.cvv },
+        },
+        additional_data: {
+          customer: {
+            document_type: 'CPF', document_number: p.customer.cpf, email: p.customer.email, name: p.customer.name, phone_number: p.customer.phone,
+            billing_address: {
+              street: p.billing.street, number: p.billing.number, district: p.billing.district, city: p.billing.city, state: p.billing.state,
+              country: 'BRA', postal_code: p.billing.postal, ...(p.billing.complement ? { complement: p.billing.complement } : {}),
+            },
+          },
+        },
+      },
+    }),
+  });
+  return {
+    status: String(j.status ?? '').toUpperCase(),
+    reason: String(j.reason_message ?? j.reason_code ?? '').slice(0, 200),
+    paymentId: String(j.payment_id ?? p.paymentId),
+  };
+}
+export async function getnetPaymentInfo(ctx: GetnetCtx, paymentId: string): Promise<string> {
+  const j = await getnetFetch(ctx, `/dpm/hub-payment-info/v1/payments/info/${encodeURIComponent(paymentId)}`);
+  return String(j.status ?? '').toUpperCase();
+}

@@ -25,7 +25,7 @@ import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
 import { AsaasError, asaasDue, asaasFetch, centsToAsaas, loadAsaas } from '../_shared/asaas.ts';
 import { getCredential } from '../_shared/credentials.ts';
-import { GetnetError, getnetFetch, loadGetnet } from '../_shared/getnet.ts';
+import { GetnetError, getnetCardPay, getnetFetch, loadGetnet } from '../_shared/getnet.ts';
 import { welcomeAfterSitePaid } from '../_shared/soc-welcome.ts';
 
 const SLUG_RE = /^[a-z0-9-]{2,40}$/;
@@ -193,7 +193,7 @@ function orderView(o: Record<string, unknown>, withPix: boolean) {
     // nº do associado (passaporte) só depois de pago
     member_number: o.status === 'pago' ? ((o.member as { titulo?: string | null } | null)?.titulo ?? null) : null,
     card_error: o.payment_method === 'card' && o.status === 'aguardando_pagamento' && typeof o.error_message === 'string' ? o.error_message : null,
-    card_provider: o.payment_method === 'card' ? (o.card_provider === 'asaas' ? 'asaas' : 'getnet') : null,
+    card_provider: o.payment_method === 'card' ? (o.card_provider === 'asaas' || o.card_provider === 'getnet_api' ? o.card_provider : 'getnet') : null,
     card_installments: o.card_installments ?? null,
     // carnê: a cobrança de agora é a ENTRADA; o resto vira parcelas no boleto (Portal do Associado) quando a entrada é paga
     carne: o.carne_installments ? carneSplit(Number(o.list_cents), Number(o.carne_entry_pct), Number(o.carne_installments)) : null,
@@ -448,7 +448,8 @@ Deno.serve(async (req) => {
       // Pedido de cartão (ASAAS) que ficou parado sem cobrança (cartão recusado / desistiu) não segura o CPF: compra nova do mesmo CPF
       // encerra esses pedidos (03/12/2026 — o cliente tentava de novo e caía em "já tem pedidos aguardando").
       await db.from('site_orders').update({ status: 'expirado', error_message: 'Substituído por um pedido novo do mesmo CPF.' })
-        .eq('org_id', orgId).eq('holder_cpf', cpf).eq('status', 'aguardando_pagamento').eq('payment_method', 'card').eq('card_provider', 'asaas').is('asaas_payment_id', null);
+        .eq('org_id', orgId).eq('holder_cpf', cpf).eq('status', 'aguardando_pagamento').eq('payment_method', 'card').in('card_provider', ['asaas', 'getnet_api'])
+        .is('asaas_payment_id', null).is('getnet_payment_id', null);
       {
         const { count } = await db.from('site_orders').select('id', { count: 'exact', head: true })
           .eq('org_id', orgId).eq('holder_cpf', cpf).eq('status', 'aguardando_pagamento').gte('created_at', since24);
@@ -498,22 +499,11 @@ Deno.serve(async (req) => {
       }
       if (!order) return fail('Não foi possível registrar o pedido. Tente de novo.', 500);
 
-      if (method === 'card' && site.settings.card_provider !== 'getnet') {
-        // cartão no próprio site (ASAAS): o pedido fica aguardando; o cliente digita o cartão na página do pedido (card_charge)
-        await db.from('site_orders').update({ card_provider: 'asaas' }).eq('id', order.id);
-        return jsonResponse({ ok: true, code: order.code, tok: await orderToken(order.id) });
-      }
       if (method === 'card') {
-        try {
-          const { data: full } = await db.from('site_orders').select('*').eq('id', order.id).single();
-          const url = await createCardIntent(db, orgId, full as Record<string, unknown>, plan.name);
-          return jsonResponse({ ok: true, code: order.code, tok: await orderToken(order.id), pay_url: url });
-        } catch (e) {
-          const msg = e instanceof Error ? e.message : 'Falha na Getnet.';
-          await db.from('site_orders').update({ status: 'falhou', error_message: msg.slice(0, 500) }).eq('id', order.id);
-          console.error(JSON.stringify({ event: 'site_checkout_getnet_error', order: order.code, message: msg }));
-          return fail('Não conseguimos abrir o pagamento com cartão agora. Tente de novo em alguns minutos, pague com Pix ou fale com a gente pelo WhatsApp.', 502);
-        }
+        // cartão NO PRÓPRIO SITE: o pedido fica aguardando e o cliente digita o cartão na página do pedido (card_charge).
+        // Quem processa: Getnet (API de pagamentos, 'getnet_api') ou ASAAS — conforme Site e vendas → Checkout (03/12/2026).
+        await db.from('site_orders').update({ card_provider: site.settings.card_provider === 'getnet' ? 'getnet_api' : 'asaas' }).eq('id', order.id);
+        return jsonResponse({ ok: true, code: order.code, tok: await orderToken(order.id) });
       }
 
       try {
@@ -581,7 +571,7 @@ Deno.serve(async (req) => {
       let o = data as Record<string, unknown> | null;
       if (!o || !(await canSeeOrder(o, cpf, tok))) return fail('Pedido não encontrado.', 404);
       o = await expireIfLate(db, o);
-      if (o.payment_method !== 'card' || o.status !== 'aguardando_pagamento' || o.card_provider === 'asaas') return fail('Este pedido não está aguardando pagamento com cartão.', 409);
+      if (o.payment_method !== 'card' || o.status !== 'aguardando_pagamento' || o.card_provider === 'asaas' || o.card_provider === 'getnet_api') return fail('Este pedido não está aguardando pagamento com cartão.', 409);
       if (!site.settings.card_enabled) return fail('O cartão pelo site está pausado no momento. Fale com a gente pelo WhatsApp.');
       const at = o.getnet_intent_at ? Date.parse(String(o.getnet_intent_at)) : 0;
       if (o.getnet_redirect_url && !o.error_message && Date.now() - at < 50 * 60_000) return jsonResponse({ ok: true, pay_url: o.getnet_redirect_url });
@@ -606,8 +596,9 @@ Deno.serve(async (req) => {
       if (!o || !(await canSeeOrder(o, cpf, tok))) return fail('Pedido não encontrado.', 404);
       o = await expireIfLate(db, o);
       if (o.status === 'pago') return jsonResponse({ ok: true, paid: true });
-      if (o.payment_method !== 'card' || o.card_provider !== 'asaas' || o.status !== 'aguardando_pagamento') return fail('Este pedido não está aguardando pagamento com cartão.', 409);
-      if (!site.settings.card_enabled || site.settings.card_provider === 'getnet') return fail('O cartão pelo site está pausado no momento. Pague com Pix ou fale com a gente pelo WhatsApp.');
+      const viaGetnet = o.card_provider === 'getnet_api';
+      if (o.payment_method !== 'card' || (o.card_provider !== 'asaas' && !viaGetnet) || o.status !== 'aguardando_pagamento') return fail('Este pedido não está aguardando pagamento com cartão.', 409);
+      if (!site.settings.card_enabled || (site.settings.card_provider === 'getnet') !== viaGetnet) return fail('O cartão pelo site está pausado no momento. Pague com Pix ou fale com a gente pelo WhatsApp.');
       const tries = Number(o.card_attempts ?? 0);
       if (tries >= MAX_CARD_TRIES) return fail('Muitas tentativas de cartão neste pedido. Faça um pedido novo, pague com Pix ou fale com a gente pelo WhatsApp.', 429);
 
@@ -638,6 +629,50 @@ Deno.serve(async (req) => {
       if (!lock) return fail('Já tem um pagamento em andamento neste pedido. Aguarde alguns segundos e atualize a página.', 409);
 
       const amount = Number(o.amount_cents);
+      if (viaGetnet) {
+        // Getnet (API de pagamentos): resposta na hora — APROVADO dá baixa; negado mostra o motivo; o id do pagamento é gerado AQUI e
+        // guardado antes de chamar (em getnet_intents como "pay:<id>") para a equipe conferir se a resposta não chegar.
+        const paymentId = crypto.randomUUID();
+        await db.from('site_orders').update({ getnet_intents: [...((o.getnet_intents as string[] | null) ?? []), `pay:${paymentId}`] }).eq('id', o.id as string);
+        try {
+          const ctx = await loadGetnet(orgId);
+          if (!ctx) throw new GetnetError('A Getnet não está configurada (Configurações → Integrações → Getnet).', 400);
+          const r = await getnetCardPay(ctx, {
+            paymentId, orderId: `${code}-${tries + 1}`, idempotencyKey: `${code}-${tries + 1}-${paymentId.slice(0, 8)}`,
+            amountCents: amount, installments: n, customerId: cpf,
+            card: { number, month, year2: year.slice(2), holder, cvv: ccv },
+            customer: { cpf: holderCpf, name: String(o.holder_name ?? holder), email: String(o.holder_email ?? ''), phone: digits(o.holder_phone) },
+            billing: {
+              street: String(o.holder_street ?? ''), number: String(o.holder_number || 'S/N'), district: String(o.holder_district || '-'),
+              city: String(o.holder_city ?? ''), state: String(o.holder_uf ?? ''), postal: digits(o.holder_cep), complement: (o.holder_complement as string | null) ?? null,
+            },
+          });
+          if (r.status === 'APPROVED') {
+            await db.from('site_orders').update({ getnet_payment_id: r.paymentId, card_installments: n, error_message: null }).eq('id', o.id as string);
+            const { error } = await db.rpc('site_order_paid', { p_order: o.id, p_paid_date: dayInAcre(), p_value_cents: amount, p_event: 'getnet:cartao:APPROVED' });
+            if (error) throw error;
+            await welcomeAfterSitePaid(db, o.id as string);
+            return jsonResponse({ ok: true, paid: true });
+          }
+          if (r.status === 'ACCEPTED') {   // aceito, aguardando a Getnet concluir
+            await db.from('site_orders').update({ getnet_payment_id: r.paymentId, card_installments: n, error_message: null }).eq('id', o.id as string);
+            return jsonResponse({ ok: true, paid: false, pending: true });
+          }
+          const msg = `Cartão não aprovado${r.reason ? `: ${r.reason}` : '.'} Confira os dados ou use outro cartão.`;
+          await db.from('site_orders').update({ error_message: msg.slice(0, 500) }).eq('id', o.id as string).eq('status', 'aguardando_pagamento');
+          return fail(msg, 402);
+        } catch (e) {
+          const raw = e instanceof Error ? e.message : 'Falha na Getnet.';
+          const timeout = e instanceof DOMException && e.name === 'TimeoutError';
+          const denied = e instanceof GetnetError && e.status === 400 && !/configurada|401|403/.test(raw);
+          const msg = timeout ? 'A Getnet demorou para responder. Não tente de novo agora: aguarde alguns minutos e atualize a página (se o pagamento passou, ele aparece aqui).'
+            : denied ? `Cartão não aprovado: ${raw.replace(/^Getnet respondeu \d+:?\s*/, '') || 'confira os dados.'}`
+              : 'Não conseguimos processar o cartão agora. Tente de novo em alguns minutos ou pague com Pix.';
+          await db.from('site_orders').update({ error_message: msg.slice(0, 500) }).eq('id', o.id as string).eq('status', 'aguardando_pagamento');
+          console.error(JSON.stringify({ event: 'site_card_getnet_error', order: code, timeout, message: raw.slice(0, 300) }));
+          return fail(msg, timeout ? 504 : 402);
+        }
+      }
       try {
         const ctx = await loadAsaas(orgId);
         let customerId = typeof o.asaas_customer_id === 'string' ? o.asaas_customer_id : '';
