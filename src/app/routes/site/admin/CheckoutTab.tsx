@@ -63,10 +63,10 @@ export function CheckoutTab({ cms, canManage, onPreview }: { cms: Cms; canManage
               <input type="number" className={fieldCls} disabled={ro} min={0} max={30} step={0.5} defaultValue={s.pix_discount_pct}
                 onBlur={(e) => { const v = Math.min(30, Math.max(0, Number(e.target.value) || 0)); if (v !== Number(s.pix_discount_pct)) void patch({ pix_discount_pct: v }, 'Desconto do Pix salvo.'); }} />
             </F>
-            <F label="Cartão: quem processa" help="ASAAS = formulário no próprio site com parcelas (como o site antigo). Getnet = formulário da Getnet.">
+            <F label="Cartão: quem processa" help="Getnet: o cliente paga sem sair do site (a tela segura da Getnet abre dentro da página do pedido). ASAAS: formulário do próprio site, fica como reserva.">
               <select className={fieldCls} disabled={ro} value={s.card_provider ?? 'asaas'} onChange={(e) => void patch({ card_provider: e.target.value as 'asaas' | 'getnet' }, 'Processador do cartão salvo.')}>
-                <option value="asaas">ASAAS — no site, parcelado</option>
-                <option value="getnet">Getnet — formulário da Getnet</option>
+                <option value="getnet">Getnet — pagamento dentro do site</option>
+                <option value="asaas">ASAAS — reserva</option>
               </select>
             </F>
             <F label="Cartão: parcelas" help={s.card_provider === 'getnet' ? 'Só o que o site mostra; as parcelas de verdade são as da Getnet.' : 'O cliente escolhe de 1x até este número (sem juros para ele; a taxa do ASAAS é do parque).'}>
