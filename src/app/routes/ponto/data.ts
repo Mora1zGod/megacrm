@@ -90,7 +90,7 @@ export const EVENT_LABEL: Record<number, string> = {
 export const CMD_LABEL: Record<string, string> = {
   user_upsert: 'Cadastro do funcionário', user_photo: 'Foto do rosto', user_delete: 'Remover funcionário',
   set_time: 'Acertar hora', load_logs: 'Buscar batidas', raw: 'Comando',
-  gate_users: 'Cadastro de sócios', gate_groups: 'Liberação dos sócios', gate_photo: 'Foto do sócio', gate_delete: 'Retirar sócio',
+  gate_users: 'Cadastro de sócios', gate_groups: 'Liberação dos sócios', gate_user_one: 'Cadastro do sócio', gate_group_one: 'Liberação do sócio', user_one: 'Cadastro do funcionário', gate_photo: 'Foto do sócio', gate_delete: 'Retirar sócio',
 };
 
 export function pushUrl(token: string): string {

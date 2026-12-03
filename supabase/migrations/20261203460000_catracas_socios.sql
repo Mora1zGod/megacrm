@@ -220,9 +220,9 @@ BEGIN
   END LOOP;
   IF jsonb_array_length(v_users) > 0 THEN
     INSERT INTO ponto_device_cmds (org_id, device_id, kind, endpoint, body)
-    VALUES (d.org_id, d.id, 'gate_users', 'create_or_modify_objects', jsonb_build_object('object', 'users', 'values', v_users));
+    VALUES (d.org_id, d.id, 'gate_users', 'create_objects', jsonb_build_object('object', 'users', 'values', v_users));
     INSERT INTO ponto_device_cmds (org_id, device_id, kind, endpoint, body)
-    VALUES (d.org_id, d.id, 'gate_groups', 'create_or_modify_objects', jsonb_build_object('object', 'user_groups', 'values', v_groups));
+    VALUES (d.org_id, d.id, 'gate_groups', 'create_objects', jsonb_build_object('object', 'user_groups', 'values', v_groups));
   END IF;
 
   -- 3) foto nova (ou trocada) — a edge baixa do bucket dos sócios, reduz e manda em lote

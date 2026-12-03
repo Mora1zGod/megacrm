@@ -60,6 +60,9 @@ const PHOTOS_PER_CMD = 4; // ~4 fotos de até 1 MB em base64 por pedido
 const GATE_EVERY_MS = 2 * 60_000; // catraca: confere quem entra/sai no máx. a cada 2 min
 const SOC_BUCKET = 'whatsapp-hub-socios';
 const isGate = (d: Device) => d.purpose === 'catraca';
+// criação de 1 registro só (depois de um lote recusado por "já existe")
+const ONE_KINDS = new Set(['user_one', 'gate_user_one', 'gate_group_one']);
+const EXISTS_RE = /unique|constraint|exist|duplicad/i;
 
 const empty = () => new Response(null, { status: 200 });
 const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -224,7 +227,9 @@ async function nextCommand(db: any, d: Device, uuid: string, touch: Record<strin
     for (const c of batch) {
       for (const v of ((c.body?.values as Record<string, unknown>[]) ?? [])) byUser.set(Number(v.id), v);
     }
-    out = { verb: 'POST', endpoint: 'create_or_modify_objects', contentType: 'application/json',
+    // iDFace (firmware 7.x) NÃO tem create_or_modify_objects ("Invalid command", teste de 03/12/2026): cria; quem já existe é dividido
+    // e vira modify_objects (ver handleResult).
+    out = { verb: 'POST', endpoint: 'create_objects', contentType: 'application/json',
             body: { object: 'users', values: [...byUser.values()] } };
   } else if (first.kind === 'user_photo') {
     const images: { user_id: number; image: string }[] = [];
@@ -263,6 +268,9 @@ async function nextCommand(db: any, d: Device, uuid: string, touch: Record<strin
     if (images.length) {
       out = { verb: 'POST', endpoint: 'user_set_image_list', contentType: 'application/json', body: { user_images: images } };
     }
+  } else if (first.kind === 'gate_users' || first.kind === 'gate_groups' || ONE_KINDS.has(first.kind)) {
+    out = { verb: 'POST', endpoint: 'create_objects', contentType: 'application/json',
+            body: { object: first.body?.object ?? 'users', values: first.body?.values ?? [] } };
   } else if (first.kind === 'gate_delete') {
     // person_id/member_id ficam só no CRM
     out = { verb: 'POST', endpoint: 'destroy_objects', contentType: 'application/json',
@@ -280,8 +288,9 @@ async function nextCommand(db: any, d: Device, uuid: string, touch: Record<strin
   const sentIds = batch.map((c) => c.id).filter((id) => !failed.some((f) => f.id === id));
   if (!out || !sentIds.length) return null;
   for (const c of batch.filter((b) => sentIds.includes(b.id))) {
+    // grava o endpoint REAL enviado (o resultado do aparelho pode vir só com ele para casar)
     await db.from('ponto_device_cmds').update({
-      status: 'sent', uuid, sent_at: new Date().toISOString(), attempts: c.attempts + 1,
+      status: 'sent', uuid, sent_at: new Date().toISOString(), attempts: c.attempts + 1, endpoint: String(out.endpoint ?? c.endpoint),
     }).eq('id', c.id);
   }
   log('cmd_sent', { device: d.id, kind: first.kind, count: sentIds.length });
@@ -341,6 +350,36 @@ async function handleResult(db: any, d: Device, body: { uuid?: string; endpoint?
     return;
   }
 
+  // Lote de criação recusado porque alguém já existe no aparelho: divide em 1 por 1; o 1 por 1 que já existe vira atualização.
+  const k0 = cmds[0].kind;
+  if (errText && EXISTS_RE.test(errText) && (k0 === 'user_upsert' || k0 === 'gate_users' || k0 === 'gate_groups' || ONE_KINDS.has(k0))) {
+    const values: Record<string, unknown>[] = [];
+    for (const c of cmds) for (const v of ((c.body?.values as Record<string, unknown>[]) ?? [])) values.push(v);
+    const object = k0 === 'gate_groups' || k0 === 'gate_group_one' ? 'user_groups' : 'users';
+    if (!ONE_KINDS.has(k0) && values.length > 1) {
+      const one = object === 'user_groups' ? 'gate_group_one' : k0 === 'user_upsert' ? 'user_one' : 'gate_user_one';
+      await db.from('ponto_device_cmds').insert(values.map((v) => ({
+        org_id: d.org_id, device_id: d.id, kind: one, endpoint: 'create_objects', body: { object, values: [v] },
+      })));
+      await db.from('ponto_device_cmds').update({ status: 'done', error: 'dividido 1 por 1 (alguém já estava no aparelho)', done_at: done })
+        .in('id', cmds.map((c) => c.id));
+      log('cmd_split', { device: d.id, kind: k0, count: values.length });
+      return;
+    }
+    if (object === 'users') {
+      for (const v of values) {
+        await db.from('ponto_device_cmds').insert({
+          org_id: d.org_id, device_id: d.id, kind: 'raw', endpoint: 'modify_objects',
+          body: { object: 'users', values: { name: v.name, registration: v.registration ?? '' }, where: { users: { id: v.id } } },
+        });
+      }
+    }
+    // vínculo de grupo que já existe = já está certo
+    await db.from('ponto_device_cmds').update({ status: 'done', error: object === 'users' ? 'já existia: nome atualizado' : 'já existia', done_at: done })
+      .in('id', cmds.map((c) => c.id));
+    return;
+  }
+
   if (errText) {
     await db.from('ponto_device_cmds').update({ status: 'error', error: errText, result: resp, done_at: done }).in('id', cmds.map((c) => c.id));
     log('cmd_error', { device: d.id, kind: cmds[0].kind, error: errText });
@@ -348,7 +387,7 @@ async function handleResult(db: any, d: Device, body: { uuid?: string; endpoint?
       for (const c of cmds) {
         await db.rpc('soc_gate_photo_result', { p_device: d.id, p_person: c.body?.person_id, p_path: c.body?.path, p_error: errText });
       }
-    } else if (cmds[0].kind === 'gate_users' || cmds[0].kind === 'gate_groups') {
+    } else if (['gate_users', 'gate_groups', 'gate_user_one', 'gate_group_one'].includes(cmds[0].kind)) {
       const ids = ((cmds[0].body?.values as Record<string, unknown>[]) ?? []).map((v) => Number(v.id ?? v.user_id)).filter(Boolean);
       if (ids.length) await db.rpc('soc_gate_users_failed', { p_device: d.id, p_user_ids: ids });
     }

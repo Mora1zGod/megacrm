@@ -1011,7 +1011,8 @@ Regras:
   `ponto_device_cmds` para os aparelhos da MESMA empresa (user_upsert / user_photo / user_delete).
 - Aparelho (`ponto_devices`) em modo **Push**: `push_remote_address = …/functions/v1/controlid-push/<push_token>` (token na URL =
   autenticação; deploy `--no-verify-jwt`), período 30 s. A função busca `access_logs` (id > `last_log_id`) a cada 30 s e entre uma
-  busca e outra entrega a fila (cadastros juntos em 1 `create_or_modify_objects`, fotos de 4 em 4 em `user_set_image_list`,
+  busca e outra entrega a fila (cadastros juntos em 1 `create_objects` — o iDFace 7.x NÃO tem `create_or_modify_objects`; lote com alguém que
+  já existe é dividido 1 por 1 e o que existe vira `modify_objects`; fotos de 4 em 4 em `user_set_image_list`,
   `set_system_time` com a hora local do aparelho). Evento 7 + user_id → `ponto_register_mark` (só service_role, idempotente por
   `(device_id, device_log_id)`). Todo log vai para `ponto_device_logs` (diagnóstico). Sem resultado em 3 min → reenvia (5 tentativas).
 - ASSUMIDO até o 1º teste com o aparelho: caminho `/push` e `/result` depois do token, filtro `where` do load_objects, fuso do campo
