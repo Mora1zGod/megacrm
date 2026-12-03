@@ -93,9 +93,10 @@ function Agenda({ canManage }: { canManage: boolean }) {
                 <span className="flex gap-1">
                   <button type="button" className={btn} onClick={() => void setStatus(v.id, 'compareceu')}><Check className="h-4 w-4" />Chegou</button>
                   <button type="button" className={btn} onClick={() => void setStatus(v.id, 'faltou')}>Faltou</button>
+                  <button type="button" className={btn} onClick={() => { if (window.confirm('Cancelar este agendamento? O associado poderá marcar outro.')) void setStatus(v.id, 'cancelada'); }}><X className="h-4 w-4" />Cancelar</button>
                 </span>
               )}
-              {canManage && v.status !== 'agendada' && v.status !== 'cancelada' && <button type="button" className={btn} onClick={() => void setStatus(v.id, 'agendada')}>Desfazer</button>}
+              {canManage && v.status !== 'agendada' && <button type="button" className={btn} onClick={() => void setStatus(v.id, 'agendada')}>Desfazer</button>}
             </li>
           ))}
         </ul>

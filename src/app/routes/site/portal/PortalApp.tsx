@@ -403,7 +403,7 @@ function Agendamento({ api, me }: { api: Api; me: Me | null }) {
   const ST: Record<string, string> = { agendada: 'Agendada', cancelada: 'Cancelada', compareceu: 'Compareceu', faltou: 'Não compareceu' };
   return (
     <Panel>
-      <Title t="Agendamento" s="Realize o agendamento para a sua visita." />
+      <Title t="Agendamento" s="Realize o agendamento para a sua visita. É um agendamento por vez: depois da visita (a partir do dia seguinte) você marca a próxima." />
       <div className="rounded-2xl border border-[#e1e8f1] bg-white p-4 sm:p-6">
         <div role="tablist" className="mb-5 flex gap-6 border-b border-[#eef2f7]">
           {([['novo', 'Novo Agendamento'], ['meus', 'Meus Agendamentos']] as const).map(([k, l]) => (

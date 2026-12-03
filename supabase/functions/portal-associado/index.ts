@@ -693,10 +693,13 @@ Deno.serve(async (req) => {
       const list = await people(db, m);
       const chosen = list.filter((p) => ids.includes(p.id));
       if (!chosen.length) return fail('Marque quem vai na visita.');
-      const { data: sameDay } = await db.from('soc_visits').select('id').eq('member_id', m.id).eq('visit_date', date).eq('status', 'agendada').limit(1);
-      if (sameDay?.length) return fail('Você já tem visita agendada nesse dia.');
-      const { count: future } = await db.from('soc_visits').select('id', { count: 'exact', head: true }).eq('member_id', m.id).eq('status', 'agendada').gte('visit_date', today);
-      if ((future ?? 0) >= 3) return fail('Você já tem 3 visitas agendadas. Cancele uma para marcar outra.');
+      // UM agendamento por vez (Gabriel, 03/12/2026): com visita marcada (hoje ou à frente) não marca outra; quem veio hoje
+      // só marca a próxima a partir de amanhã. Até `visit_days_ahead` dias à frente.
+      const { data: open } = await db.from('soc_visits').select('visit_date').eq('member_id', m.id).eq('status', 'agendada').gte('visit_date', today).order('visit_date').limit(1);
+      const nxt = ((open ?? []) as Array<{ visit_date: string }>)[0];
+      if (nxt) return fail(`Você já tem uma visita agendada para ${nxt.visit_date.split('-').reverse().join('/')}. É um agendamento por vez: cancele essa ou espere a visita para marcar a próxima.`);
+      const { count: cameToday } = await db.from('soc_visits').select('id', { count: 'exact', head: true }).eq('member_id', m.id).eq('status', 'compareceu').eq('visit_date', today);
+      if ((cameToday ?? 0) > 0) return fail('Você já veio ao parque hoje. A próxima visita pode ser agendada a partir de amanhã.');
       if (site.s.visit_daily_capacity) {
         const { data: day } = await db.from('soc_visits').select('people_count').eq('org_id', org).eq('visit_date', date).eq('status', 'agendada');
         const used = ((day ?? []) as Array<{ people_count: number }>).reduce((a, v) => a + v.people_count, 0);
