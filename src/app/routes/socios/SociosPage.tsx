@@ -12,7 +12,7 @@ import { exportExcel } from '@/lib/table-export';
 import { usePermission } from '../../providers/PermissionsProvider';
 import { Dialog } from '@/components/ui/dialog';
 import { ActionBar, AdvancedFilter, RowButtons, StatusDot, type AdvField, type AdvValue, type BarAction } from './ActionBar';
-import { ChipsBar, FiltersDrawer, NoteDialog, RowMenu, SidePanel, filterCount, type Chip, type Filters, type RowAction } from './SociosListParts';
+import { FiltersDrawer, NoteDialog, RowMenu, SidePanel, filterCount, type Filters, type RowAction } from './SociosListParts';
 import {
   ACCESS, ADDENDUM, CONTRACT, FACIAL, FAMILY, FINANCIAL, ORIGIN, REGISTRATION, Pill, boxCls, copyText, dbError, fmtDate, waLink,
   inputCls, labelCls, POCKET_STATUS, type ContractStatus, type MemberRow, type Plan, type Summary,
@@ -257,14 +257,6 @@ export default function SociosPage() {
     { key: 'inadimplentes', label: 'Inadimplentes', value: s?.inadimplentes, icon: <AlertTriangle className="h-5 w-5" />, tone: 'text-[var(--color-error)] bg-[rgba(239,68,68,0.12)]' },
     { key: 'cancelados', label: 'Cancelados', value: s?.cancelados, icon: <Ban className="h-5 w-5" />, tone: 'text-[#7F1D1D] bg-[rgba(127,29,29,0.10)] [[data-theme=dark]_&]:text-[#FCA5A5]' },
   ];
-  // 5 situações principais à vista; o resto (documentos, facial, Pocket…) fica em "Mais filtros"
-  const chips: Chip[] = [
-    { key: 'todos', label: 'Todos', count: s?.total },
-    { key: 'ativos', label: 'Ativos', count: s?.ativos, dot: DOTS.ativo },
-    { key: 'inativos', label: 'Inativos', count: s?.inativos, dot: DOTS.inativo },
-    { key: 'inadimplentes', label: 'Inadimplentes', count: s?.inadimplentes, dot: DOTS.inadimplente },
-    { key: 'cancelados', label: 'Cancelados', count: s?.cancelados, dot: DOTS.cancelado },
-  ];
   const moreQuick: Array<{ key: Quick; label: string; count?: number }> = [
     { key: 'pendentes', label: 'Aguardando documentos / conferência', count: s?.pendentes },
     { key: 'facial_pendente', label: 'Facial pendente', count: s?.facial_pendente },
@@ -321,6 +313,7 @@ export default function SociosPage() {
     contractAct('transferir', 'Transferir', 'transferido', <ArrowLeftRight className="h-4 w-4" />),
     contractAct('rescindir', 'Rescindir', 'rescindido', <FileText className="h-4 w-4" />),
     { key: 'boasvindas', label: 'Reenviar boas-vindas (e-mail)', icon: <Mail className="h-4 w-4" />, disabled: needMany, onClick: () => void sendWelcome(targets) },
+    { key: 'planos', label: 'Planos e passaportes', icon: <Layers className="h-4 w-4" />, disabled: false, onClick: () => navigate('/planos') },
     { key: 'contrato', label: 'Contrato e documentos', icon: <Printer className="h-4 w-4" />, disabled: needOne, onClick: () => one && navigate(`/socios/${one.id}?aba=documentos`) },
     ...(canExport ? [{ key: 'exportar', label: checked.size ? 'Exportar marcados' : 'Exportar lista (Excel)', icon: <Download className="h-4 w-4" />, disabled: total ? false as const : 'Nada para exportar', onClick: () => void doExport(checked.size > 0) }] : []),
   ];
@@ -354,36 +347,23 @@ export default function SociosPage() {
   })();
 
   return (
-    <div ref={rootRef} className="@container/soc flex h-full min-h-0 flex-col gap-4 [&>*]:shrink-0">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-3">
-          <span className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-[var(--color-accent-subtle)] text-[var(--accent-primary)] @min-[520px]/soc:inline-flex"><Users className="h-6 w-6" /></span>
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold text-[var(--color-text-primary)] @min-[700px]/soc:text-2xl">Sócios</h1>
-            <p className="text-sm text-[var(--color-text-secondary)]">Titulares, dependentes, planos e parcelas em um só lugar · roda em paralelo com o Pocket
-              <span className="ml-1 inline-flex cursor-help align-middle text-[var(--accent-primary)]" title={`Pocket sem integração homologada: esta lista mostra o que está no CRM (cadastro manual, recadastramento e site)${s && s.com_pocket > 0 ? ` e ${s.com_pocket.toLocaleString('pt-BR')} sócio(s) importado(s) do Pocket` : ''}. Cadastro facial é informado pela equipe até a integração com o relógio.`}><Info className="h-3.5 w-3.5" /><span className="sr-only">Sobre a integração com o Pocket</span></span>.</p>
-          </div>
-        </div>
-        <div className="flex max-w-full flex-wrap gap-2">
-          <Button variant="outline" onClick={() => navigate('/planos')}><Layers className="h-4 w-4" /> Planos</Button>
-          {canExport && <Button variant="outline" onClick={() => void doExport(false)} loading={exporting} disabled={!total}><Download className="h-4 w-4" /> Exportar</Button>}
-        </div>
-      </header>
-
+    <div ref={rootRef} className="@container/soc flex h-full min-h-0 flex-col gap-2 [&>*]:shrink-0">
       <ActionBar actions={barActions}
+        left={<h1 className="mr-1 flex items-center gap-1.5 pl-1 text-lg font-bold text-[var(--color-text-primary)]"><Users className="h-5 w-5 text-[var(--accent-primary)]" />Sócios
+          <span className="inline-flex cursor-help text-[var(--accent-primary)]" title={`Titulares, dependentes, planos e parcelas — roda em paralelo com o Pocket (sem integração homologada)${s && s.com_pocket > 0 ? `; ${s.com_pocket.toLocaleString('pt-BR')} sócio(s) importado(s) do Pocket` : ''}. Cadastro facial é informado pela equipe até a integração com o relógio.`}><Info className="h-3.5 w-3.5" /><span className="sr-only">Sobre esta tela</span></span></h1>}
         onNew={canManage ? () => navigate('/socios/novo') : undefined}
         onEdit={() => one && navigate(`/socios/${one.id}`)} editDisabled={needOne}
         right={<AdvancedFilter fields={advFields} active={adv} onApply={applyAdv} onClear={clearAdv} />} />
 
-      <div className="grid grid-cols-2 gap-3 @min-[760px]/soc:grid-cols-3 @min-[1100px]/soc:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2 @min-[760px]/soc:grid-cols-3 @min-[1100px]/soc:grid-cols-5">
         {kpis.map((k) => (
           <button key={k.key} type="button" onClick={() => setQuick(k.key)} aria-pressed={quick === k.key}
-            className={`${boxCls} flex min-w-0 items-center gap-3 p-3 text-left transition-colors hover:bg-[var(--color-surface-hover)] ${quick === k.key ? 'ring-2 ring-[var(--accent-primary)]' : ''} ${k.key === 'todos' ? 'col-span-2 @min-[760px]/soc:col-span-1' : ''}`}>
-            <span className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${k.tone}`}>{k.icon}</span>
+            className={`${boxCls} flex min-w-0 items-center gap-2.5 px-3 py-1.5 text-left transition-colors hover:bg-[var(--color-surface-hover)] ${quick === k.key ? 'ring-2 ring-[var(--accent-primary)]' : ''} ${k.key === 'todos' ? 'col-span-2 @min-[760px]/soc:col-span-1' : ''}`}>
+            <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${k.tone}`}>{k.icon}</span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-xs text-[var(--color-text-secondary)]">{k.label}</span>
               <span className="flex items-baseline gap-2">
-                <span className="text-xl font-bold tabular-nums text-[var(--color-text-primary)]">{k.value == null ? '—' : k.value.toLocaleString('pt-BR')}</span>
+                <span className="text-lg font-bold leading-tight tabular-nums text-[var(--color-text-primary)]">{k.value == null ? '—' : k.value.toLocaleString('pt-BR')}</span>
                 {k.key !== 'todos' && <span className="text-xs font-semibold text-[var(--color-text-muted)]">{pct(k.value)}</span>}
               </span>
             </span>
@@ -391,24 +371,10 @@ export default function SociosPage() {
         ))}
       </div>
 
-      <div className={`grid min-h-[320px] flex-1 !shrink gap-4 ${panelVisible ? '@min-[1280px]/soc:grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
+      <div className={`grid min-h-[320px] flex-1 !shrink gap-2 ${panelVisible ? '@min-[1280px]/soc:grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
         <section className={`${boxCls} flex min-h-0 min-w-0 flex-col overflow-hidden`}>
-          <div className="flex flex-col gap-3 border-b border-[var(--color-border-soft)] p-3">
+          <div className="flex flex-col gap-2 border-b border-[var(--color-border-soft)] p-2">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="min-w-0 flex-1"><ChipsBar chips={chips} value={quick} onChange={(k) => setQuick(k as Quick)} /></div>
-              <select aria-label="Mais filtros de situação" value={moreQuick.some((m) => m.key === quick) ? quick : ''} onChange={(e) => setQuick((e.target.value || 'todos') as Quick)}
-                className={`h-9 max-w-full rounded-full border px-3 text-xs font-semibold ${moreQuick.some((m) => m.key === quick) ? 'border-[var(--accent-primary)] bg-[var(--color-accent-subtle)] text-[var(--accent-primary)]' : 'border-[var(--color-border-card)] bg-[var(--color-surface)] text-[var(--color-text-secondary)]'}`}>
-                <option value="">Mais filtros…</option>
-                {moreQuick.map((m) => <option key={m.key} value={m.key}>{m.label}{m.count != null ? ` (${m.count.toLocaleString('pt-BR')})` : ''}</option>)}
-              </select>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1.5 text-sm text-[var(--color-text-secondary)]">Exibir
-                <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} aria-label="Quantos exibir por página"
-                  className="h-10 rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] px-2 text-sm text-[var(--color-text-primary)]">
-                  {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
-                </select>
-              </label>
               <label className="relative min-w-[200px] flex-1">
                 <span className="sr-only">Buscar sócio</span>
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-muted)]" />
@@ -416,6 +382,11 @@ export default function SociosPage() {
                   className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] pl-9 pr-9 text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--accent-primary)] focus:outline-none" />
                 {qRaw && <button type="button" aria-label="Limpar busca" onClick={() => setQRaw('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"><X className="h-4 w-4" /></button>}
               </label>
+              <select aria-label="Mais filtros de situação" value={moreQuick.some((m) => m.key === quick) ? quick : ''} onChange={(e) => setQuick((e.target.value || 'todos') as Quick)}
+                className={`h-10 w-[150px] max-w-full rounded-[var(--radius-control)] border px-2 text-xs font-semibold ${moreQuick.some((m) => m.key === quick) ? 'border-[var(--accent-primary)] bg-[var(--color-accent-subtle)] text-[var(--accent-primary)]' : 'border-[var(--color-border-card)] bg-[var(--color-surface)] text-[var(--color-text-secondary)]'}`}>
+                <option value="">Mais filtros…</option>
+                {moreQuick.map((m) => <option key={m.key} value={m.key}>{m.label}{m.count != null ? ` (${m.count.toLocaleString('pt-BR')})` : ''}</option>)}
+              </select>
               <Button variant="outline" onClick={() => setFiltersOpen(true)}>
                 <SlidersHorizontal className="h-4 w-4" /> Filtros{nf ? <span className="ml-1 rounded-full bg-[var(--accent-fill)] px-1.5 text-[11px] text-white">{nf}</span> : null}
               </Button>

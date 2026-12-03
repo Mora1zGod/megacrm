@@ -11,9 +11,9 @@ export interface BarAction { key: string; label: string; icon: ReactNode; onClic
 
 const BTN = 'inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50';
 
-export function ActionBar({ actions, onNew, newLabel = 'Novo', onEdit, editDisabled, onDelete, deleteLabel = 'Excluir', deleteDisabled, right }: {
+export function ActionBar({ actions, onNew, newLabel = 'Novo', onEdit, editDisabled, onDelete, deleteLabel = 'Excluir', deleteDisabled, right, left }: {
   actions: BarAction[]; onNew?: () => void; newLabel?: string; onEdit?: () => void; editDisabled?: string | false;
-  onDelete?: () => void; deleteLabel?: string; deleteDisabled?: string | false; right?: ReactNode;
+  onDelete?: () => void; deleteLabel?: string; deleteDisabled?: string | false; right?: ReactNode; left?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -27,7 +27,8 @@ export function ActionBar({ actions, onNew, newLabel = 'Novo', onEdit, editDisab
     return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); window.removeEventListener('keydown', onKey); };
   }, [open]);
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)] p-3">
+    <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)] p-2">
+      {left}
       <div className="flex flex-wrap items-center gap-2">
         {actions.length > 0 && (
           <button ref={btnRef} type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}
