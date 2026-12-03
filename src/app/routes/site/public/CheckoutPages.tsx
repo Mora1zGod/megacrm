@@ -471,11 +471,13 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
     return (
       <CheckoutShell>
         <Card>
-          <h1 className="font-display text-2xl font-bold text-[#0a2350]">Pedido {code}</h1>
-          <p className="mt-1.5 text-sm text-[#12243d]/65">Para ver o pedido, informe o CPF do titular.</p>
+          {/* aparece quando a chave do pedido não está nesta aba (outro aparelho, aba nova, link do e-mail) — 03/12/2026 */}
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e7f1fa] px-3 py-1 text-xs font-bold text-[#1b5fc8]"><ShieldCheck className="h-3.5 w-3.5" />Seu pedido está guardado</span>
+          <h1 className="mt-3 font-display text-2xl font-bold text-[#0a2350]">Continue sua compra</h1>
+          <p className="mt-1.5 text-sm text-[#12243d]/70">Pedido <b>{code}</b>. Para sua segurança, confirme o CPF do titular e você volta exatamente de onde parou.</p>
           <form className="mt-6 flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (cpfOk(cpf)) setAsked(true); else setErr('CPF inválido.'); }}>
             <Field id="cpf-pedido" label="CPF" required hint={err}><input id="cpf-pedido" className={inputCls} inputMode="numeric" value={cpf} onChange={(e) => setCpf(maskCpf(e.target.value))} /></Field>
-            <button type="submit" className={btnYellow}>Ver pedido<ArrowRight className="h-4 w-4" /></button>
+            <button type="submit" className={btnYellow}>Continuar minha compra<ArrowRight className="h-4 w-4" /></button>
           </form>
         </Card>
       </CheckoutShell>
