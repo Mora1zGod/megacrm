@@ -11,7 +11,8 @@ const MIN = 0.25;
 const MAX = 6;
 const clamp = (v: number) => Math.min(MAX, Math.max(MIN, v));
 
-export function DocViewer({ files, index, onIndex, onClose }: { files: ViewerFile[]; index: number; onIndex?: (i: number) => void; onClose: () => void }) {
+// footer = faixa fixa embaixo (ex.: aceite do termo); locked = sem botão de fechar nem Esc (o pop-up do aceite só sai aceitando).
+export function DocViewer({ files, index, onIndex, onClose, footer, locked }: { files: ViewerFile[]; index: number; onIndex?: (i: number) => void; onClose: () => void; footer?: React.ReactNode; locked?: boolean }) {
   const f = files[index];
   const [zoom, setZoom] = useState(1);
   const [rot, setRot] = useState(0);
@@ -20,7 +21,7 @@ export function DocViewer({ files, index, onIndex, onClose }: { files: ViewerFil
   useEffect(() => { setZoom(1); setRot(0); }, [index]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !locked) onClose();
       if (e.key === 'ArrowRight' && onIndex && index < files.length - 1) onIndex(index + 1);
       if (e.key === 'ArrowLeft' && onIndex && index > 0) onIndex(index - 1);
       if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'p')) e.preventDefault(); // nada de salvar/imprimir pelo atalho
@@ -29,10 +30,10 @@ export function DocViewer({ files, index, onIndex, onClose }: { files: ViewerFil
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [index, files.length, onIndex, onClose]);
+  }, [index, files.length, onIndex, onClose, locked]);
   if (!f) return null;
   return (
-    <div className="doc-viewer fixed inset-0 z-[var(--z-modal)] flex flex-col bg-black/90" role="dialog" aria-modal="true" aria-label="Documento"
+    <div className="doc-viewer fixed inset-0 z-[var(--z-modal,1000)] flex flex-col bg-black/90" role="dialog" aria-modal="true" aria-label="Documento"
       onContextMenu={(e) => e.preventDefault()} onDragStart={(e) => e.preventDefault()}>
       <div className="flex flex-wrap items-center gap-1 p-2 text-white">
         <span className="min-w-0 flex-1 truncate text-sm">{f.name || 'Documento'}{files.length > 1 && <span className="opacity-70"> · {index + 1} de {files.length}</span>}</span>
@@ -45,7 +46,7 @@ export function DocViewer({ files, index, onIndex, onClose }: { files: ViewerFil
             {isImg && <Tool label="Girar" onClick={() => setRot((r) => (r + 90) % 360)}><RotateCw className="h-5 w-5" /></Tool>}
           </>
         )}
-        <Tool label="Fechar" onClick={onClose}><X className="h-5 w-5" /></Tool>
+        {!locked && <Tool label="Fechar" onClick={onClose}><X className="h-5 w-5" /></Tool>}
       </div>
       <div className="relative min-h-0 flex-1">
         {!f.url ? <Msg>Não foi possível abrir este arquivo.</Msg>
@@ -55,6 +56,7 @@ export function DocViewer({ files, index, onIndex, onClose }: { files: ViewerFil
         {onIndex && index > 0 && <Nav side="left" onClick={() => onIndex(index - 1)} />}
         {onIndex && index < files.length - 1 && <Nav side="right" onClick={() => onIndex(index + 1)} />}
       </div>
+      {footer}
     </div>
   );
 }

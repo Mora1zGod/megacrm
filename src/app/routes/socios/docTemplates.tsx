@@ -89,7 +89,7 @@ export const DOC_CSS = `
   body { font-family: Carlito, Lato, Calibri, "Segoe UI", Arial, sans-serif; font-size: 10.5pt; line-height: 1.42; color: #1b2433; margin: 0; }
   .pg { width: 100%; border-collapse: collapse; } .pg > thead td, .pg > tbody > tr > td { padding: 0; border: 0; }
   .hd { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 10px; border-bottom: 1px solid #d5dbe6; padding-bottom: 5px; margin-bottom: 14px; font-size: 7.5pt; font-weight: bold; color: #13306b; letter-spacing: .2px; }
-  .hd .r { text-align: right; } .hd img { height: 38px; display: block; } .gold { color: #c9971c; }
+  .hd .r { text-align: right; } .hd img { height: 44px; display: block; } .gold { color: #c9971c; }
   .hd.pl { grid-template-columns: auto 1fr; } .hd.pl .r { font-weight: normal; color: #8a93a6; }
   .ttl { text-align: center; margin: 4px 0 10px; } .ttl h1 { font-size: 14pt; color: #13306b; margin: 0; text-transform: uppercase; letter-spacing: .3px; }
   .ttl .s1 { font-size: 8.5pt; font-weight: bold; color: #13306b; text-transform: uppercase; margin-top: 3px; }
@@ -111,7 +111,9 @@ export const DOC_CSS = `
   .sign { margin: 26px auto 8px; max-width: 115mm; break-inside: avoid; } .sig { text-align: center; font-size: 9.5pt; font-weight: bold; color: #13306b; margin-top: 30px; }
   .sig .line { border-top: 1px solid #1b2433; margin-bottom: 3px; }
   .brk { break-after: page; height: 0; }
-  .wm { position: fixed; top: 34%; left: 0; right: 0; text-align: center; pointer-events: none; opacity: .06; } .wm img { width: 62%; }
+  .wm { position: fixed; top: 34%; left: 0; right: 0; text-align: center; pointer-events: none; opacity: .55; } .wm img { width: 62%; }
+  .doc-ct .ttl h1, .doc-ct .ttl .sx { font-size: 12pt; color: #13306b; text-transform: uppercase; margin: 0 0 4px; font-weight: bold; }
+  .doc-ct h2 { border-bottom-color: #13306b; } .doc-ct .cl .n { color: #13306b; }
   .draft { position: fixed; top: 46%; left: 0; right: 0; text-align: center; font-size: 60pt; color: rgba(200,0,0,.13); transform: rotate(-24deg); font-weight: bold; pointer-events: none; }
   .ft2 { display: none; }
   @media screen { body { padding: 18px 22px; } .ft2 { display: block; border-top: 1px solid #d5dbe6; margin-top: 18px; padding-top: 6px; font-size: 7.5pt; color: #6b7487; text-align: center; } }
@@ -151,7 +153,7 @@ function blockHtml(b: Block, vars: Record<string, string>, deps: Dependent[]): s
 }
 
 // casca comum (contrato, aditivo e política): cabeçalho repetido em toda página (thead), marca-d'água e rodapé com páginas
-function docShell(o: { title: string; header: string; titleBlock: string; body: string; footerTop: string; footerBottom: string; draft: boolean }): string {
+function docShell(o: { title: string; header: string; titleBlock: string; body: string; footerTop: string; footerBottom: string; draft: boolean; bodyClass?: string }): string {
   // rodapé na margem da página: "linha de cima \A texto Página X de Y …" ({p} e {n} viram os contadores do navegador)
   const q = (t: string) => `"${t.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
   const [a, rest = ''] = o.footerBottom.split('{p}');
@@ -159,8 +161,8 @@ function docShell(o: { title: string; header: string; titleBlock: string; body: 
   const content = `${o.footerTop ? `${q(o.footerTop)} "\\A " ` : ''}${q(a)} counter(page) ${q(b)} counter(pages) ${q(c)}`;
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(o.title)}</title><style>${DOC_CSS}
   @page { @bottom-center { content: ${content}; white-space: pre; font-family: Carlito, Lato, Calibri, Arial, sans-serif; font-size: 7.5pt; color: #2b4a8b; border-top: 0.6pt solid #b9c2d3; vertical-align: top; padding-top: 3mm; } }
-  </style></head><body>
-  <div class="wm"><img src="${location.origin}/site/logo.png" alt=""></div>
+  </style></head><body class="${o.bodyClass ?? ''}">
+  <div class="wm"><img src="${location.origin}/docs/marca-dagua.png" alt=""></div>
   ${o.draft ? '<div class="draft">MINUTA — NÃO ASSINAR</div>' : ''}
   <table class="pg"><thead><tr><td>${o.header}</td></tr></thead><tbody><tr><td>
   ${o.titleBlock}
@@ -172,10 +174,25 @@ function docShell(o: { title: string; header: string; titleBlock: string; body: 
 
 export function renderDocHtml(t: Pick<DocTemplate, 'title' | 'subtitle' | 'blocks' | 'version' | 'version_label' | 'status' | 'kind'>, vars: Record<string, string>, deps: Dependent[], footer: string): string {
   const draft = t.status === 'rascunho';
+  if (t.kind === 'contrato') {
+    // Contrato no layout do PDF oficial (Contrato_AMAI_PRIME_ANUAL_v2.2): logo à esquerda, "CEDENTE — Programa PLANO" à direita, título em
+    // 3 linhas azuis, seções com traço azul-marinho, rodapé com os dados da empresa e "AMAI PARK — Contrato PLANO vX — pág. X de Y".
+    const ced = vars.cedente || 'AMAI PARK LTDA';
+    const plano = vars.plano || (t.subtitle ?? '').split(/\s+—\s+/)[0].replace(/^PROGRAMA\s+/i, '');
+    const lines = [t.title, ...(t.subtitle ?? '').split(/\n|\s+—\s+/)].map((x) => x.trim()).filter(Boolean);
+    return docShell({
+      title: t.title, draft, bodyClass: 'doc-ct',
+      header: `<div class="hd pl"><img src="${location.origin}/docs/logo.png" alt="AMAI Park"><div class="r">${esc(ced)} — Programa ${esc(plano)}</div></div>`,
+      titleBlock: `<div class="ttl">${lines.map((l, i) => (i === 0 ? `<h1>${esc(l)}</h1>` : `<div class="sx">${esc(l)}</div>`)).join('')}</div>`,
+      body: t.blocks.map((b) => blockHtml(b, vars, deps)).join('\n'),
+      footerTop: `${ced}${vars.cedente_cnpj ? ` — CNPJ ${vars.cedente_cnpj}` : ''} — Rodovia AC-40, Km 18,5, Zona Rural, Senador Guiomard/AC — www.amaipark.com — (68) 98484-0716`,
+      footerBottom: `AMAI PARK — Contrato ${plano}${t.version_label ? ` ${t.version_label}` : ''}${draft ? ' — MINUTA' : ''} — pág. {p} de {n}`,
+    });
+  }
   const subs = (t.subtitle ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
   const subHtml = subs.map((x, i) => `<div class="${subs.length > 1 && i === subs.length - 1 ? 's2' : 's1'}">${esc(x)}</div>`).join('');
   const left = vars.cedente ? `${esc(vars.cedente)} · <span class="gold">AMAI PARK</span>` : '<span class="gold">AMAI PARK</span>';
-  const header = `<div class="hd"><div>${left}</div><img src="${location.origin}/site/logo.png" alt="AMAI Park"><div class="r">${vars.cedente_cnpj ? `CNPJ ${esc(vars.cedente_cnpj)}` : ''}</div></div>`;
+  const header = `<div class="hd"><div>${left}</div><img src="${location.origin}/docs/logo.png" alt="AMAI Park"><div class="r">${vars.cedente_cnpj ? `CNPJ ${esc(vars.cedente_cnpj)}` : ''}</div></div>`;
   const docName = `${t.kind === 'aditivo' ? 'Aditamento' : 'Contrato'}${t.version_label ? ` — ${t.version_label}` : ` — versão ${t.version}`}${draft ? ' — MINUTA' : ''}`;
   return docShell({
     title: t.title, header, draft,
@@ -211,7 +228,7 @@ export function policyBlocks(body: string): Block[] {
 
 export function renderPolicyHtml(doc: { title: string; subtitle?: string; version?: string; body: string; header_right?: string; footer?: string }, origin = location.origin): string {
   const subs = (doc.subtitle ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
-  const header = `<div class="hd pl"><img src="${origin}/site/logo.png" alt="AMAI Park"><div class="r">${esc(doc.header_right ?? '')}</div></div>`;
+  const header = `<div class="hd pl"><img src="${origin}/docs/logo.png" alt="AMAI Park"><div class="r">${esc(doc.header_right ?? '')}</div></div>`;
   const titleBlock = `<div class="ttl"><h1>${esc(doc.title)}</h1>${subs.map((x, i) => `<div class="${i === subs.length - 1 && /^vers/i.test(x) ? 's3' : 's1'}" style="${i === 0 && subs.length > 1 ? 'font-size:11pt' : ''}">${esc(x)}</div>`).join('')}</div>`;
   const body = policyBlocks(doc.body).map((b) => blockHtml(b, {}, [])).join('\n');
   const ft = (doc.footer ?? '').split('\n');

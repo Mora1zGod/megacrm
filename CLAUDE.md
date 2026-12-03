@@ -1420,3 +1420,10 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   Pagamentos com bolinha se houver parcela vencida, perfil → folha "Mais"), cartão do plano (Título, Válido até + Ativo, Pessoas), botão verde
   "Agendar Visita", 6 atalhos (Estacionamento/Suporte "Em breve" se desligado/sem WhatsApp) e faixa do plano; outras páginas com barra azul no topo;
   barra fixa embaixo (Início · Agenda · Integrantes · Pagamentos · Mais). Computador continua como era (`Shell bareMobile`).
+- Documentos oficiais (03/12/2026, `20261203660000_documentos_oficiais_pdf.sql`): `soc_official_docs` (org, key, version, sha256, PDF em bytea; só
+  service role) com os PDFs do jurídico: `politica` (v4), `aditivo_infinity` (v21), `contrato_prime` (v2.2, modelo em branco de referência).
+  Portal: Prime = Contrato (preenchido, `renderDocHtml` no layout do PDF v2.2: logo à esquerda, "AMAI PARK LTDA — Programa…", título em 3 linhas,
+  rodapé com os dados da empresa e "pág. X de Y") + Regimento + Política; AMAI 10 e Infinity (contrato físico) = só Regimento + Política.
+  Política abre o PDF oficial no `DocViewer` (pdf.js, sem baixar/imprimir). Infinity: `me.addendum_pending` → `AddendumGate` (pop-up que não fecha,
+  "Li e aceito" + Aceitar ou Sair) → `addendum_accept` grava `soc_addendum_acceptances` (aceite_eletronico, IP/navegador, v21, sha256) e
+  `addendum_status='aceito'`; depois o termo some do portal (a data fica no CRM). Logo nova dos documentos: `public/docs/logo.png` (+ `marca-dagua.png`).

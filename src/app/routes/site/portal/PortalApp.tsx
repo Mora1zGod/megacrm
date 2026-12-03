@@ -16,6 +16,7 @@ import { useCaptcha } from '@/components/Captcha';
 import { publicHost, SITE_HOME } from '@/lib/publicHosts';
 import { printHtml, renderDocHtml, renderPolicyHtml, type DocTemplate } from '../../socios/docTemplates';
 import type { Dependent } from '../../socios/sociosShared';
+import { DocViewer } from '@/components/doc-viewer/DocViewer';
 
 const TOKEN_KEY = 'amai_portal_token';
 const DEVICE_KEY = 'amai_portal_device';
@@ -46,6 +47,8 @@ interface Me {
   features: { visits: boolean; parking: boolean };
   whatsapp: string | null;
   staff?: boolean;
+  family?: string;
+  addendum_pending?: boolean;
 }
 const fmtD = (d: string | null | undefined) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
 const inputCls = 'h-11 w-full rounded-lg border border-[#d3e2f0] bg-white px-3 text-sm text-[#12243d] outline-none focus:border-[#1b5fc8] focus:ring-2 focus:ring-[#1b5fc8]/20';
@@ -354,8 +357,59 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
           <Route path="*" element={<Navigate to="inicio" replace />} />
         </Routes>
       </div>
+      {me?.addendum_pending && <AddendumGate api={api} onDone={() => setMe((x) => (x ? { ...x, addendum_pending: false } : x))} onLogout={() => void logout()} />}
       <BottomNav portalBase={portalBase} active={active} me={me} passports={passports} current={current} switching={switching} onSwitch={switchTo} onLogout={logout} />
     </Shell>
+  );
+}
+
+// PDF vindo do servidor em base64 → endereço local (blob) só para o visualizador desta aba
+function pdfBlobUrl(b64: string) {
+  const bin = atob(b64); const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+}
+
+// Termo de Aditamento do AMAI INFINITY: aparece UMA vez, por cima de tudo, até o associado aceitar (depois some do portal;
+// a data do aceite fica só no CRM — soc_addendum_acceptances). Sem baixar, sem fechar: aceitar ou sair.
+function AddendumGate({ api, onDone, onLogout }: { api: Api; onDone: () => void; onLogout: () => void }) {
+  const [doc, setDoc] = useState<{ title: string; url: string } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [agree, setAgree] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let url = '';
+    void api<{ title: string; pdf: string }>({ action: 'addendum_doc' }).then((r) => {
+      if (!r.ok) { setErr(r.error); return; }
+      url = pdfBlobUrl(r.pdf); setDoc({ title: r.title, url });
+    });
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [api]);
+  const accept = async () => {
+    setBusy(true); setErr(null);
+    const r = await api({ action: 'addendum_accept', agree: true });
+    setBusy(false);
+    if (!r.ok) return setErr(r.error);
+    onDone();
+  };
+  if (!doc) return err ? null : <div className="fixed inset-0 z-[1000] grid place-items-center bg-[#0a2350]/80"><Loader2 className="h-8 w-8 animate-spin text-white" /></div>;
+  return (
+    <DocViewer locked files={[{ url: doc.url, mime: 'application/pdf', name: doc.title }]} index={0} onClose={() => undefined}
+      footer={
+        <div className="border-t border-white/10 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-[#0a2350]">
+          <p className="font-display text-base font-bold">Termo de Aditamento — AMAI INFINITY</p>
+          <p className="text-sm text-[#12243d]/70">Leia o termo até o final. Para continuar no portal, confirme o aceite.</p>
+          <label className="mt-2 flex cursor-pointer items-start gap-2.5 text-sm font-semibold">
+            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[#1b5fc8]" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+            Li e aceito o Termo de Aditamento ao Instrumento Particular de Cessão de Direito de Uso — AMAI PASS INFINITY.
+          </label>
+          {err && <p role="alert" className="mt-2 text-sm font-semibold text-[#b53a1d]">{err}</p>}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" disabled={!agree || busy} onClick={() => void accept()} className={`${btnBlue} h-11 flex-1 px-6 disabled:opacity-50`}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Aceitar e continuar</button>
+            <button type="button" onClick={onLogout} className="h-11 rounded-full border border-[#d3e2f0] px-5 text-sm font-bold text-[#0a2350]">Sair</button>
+          </div>
+        </div>
+      } />
   );
 }
 
@@ -1117,23 +1171,27 @@ function Documentos({ api, base }: { api: Api; base: string }) {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [view, setView] = useState<{ title: string; html: string; print: boolean } | null>(null);
+  const [pdf, setPdf] = useState<{ title: string; url: string } | null>(null);
+  useEffect(() => () => { if (pdf) URL.revokeObjectURL(pdf.url); }, [pdf]);
   void base;
   useEffect(() => { void api<{ docs: NonNullable<typeof docs> }>({ action: 'docs' }).then((r) => { if (r.ok) setDocs(r.docs); }); }, [api]);
-  type DocResp = { url?: string; title?: string; doc?: { title: string; subtitle?: string; version?: string; body: string; header_right?: string; footer?: string };
+  type DocResp = { url?: string; title?: string; pdf?: string; doc?: { title: string; subtitle?: string; version?: string; body: string; header_right?: string; footer?: string };
     contract?: { template: Pick<DocTemplate, 'title' | 'subtitle' | 'blocks' | 'version' | 'version_label' | 'status' | 'kind'>; vars: Record<string, string>; deps: Dependent[]; footer: string } };
   const open = async (kind: string) => {
     setBusy(kind); setErr(null);
     const r = await api<DocResp>({ action: 'doc_url', kind });
     setBusy(null);
     if (!r.ok) { setErr(r.error); return; }
+    // PDF oficial (política): o próprio documento do jurídico, no visualizador — sem baixar e sem outra aba
+    if (r.pdf) { setPdf({ title: r.title ?? 'Documento', url: pdfBlobUrl(r.pdf) }); return; }
     // texto (contrato sem PDF, regimento, privacidade): abre aqui mesmo, em quadro isolado
     // contrato: SÓ visualizar (Gabriel, 03/12/2026) — sem botão de imprimir e com a impressão bloqueada no quadro e na página
     if (r.contract) { setView({ title: 'Contrato', html: noPrint(renderDocHtml(r.contract.template, r.contract.vars, r.contract.deps, r.contract.footer)), print: false }); return; }
     // nenhum documento se imprime/baixa pelo portal (Gabriel, 03/12/2026) — só visualizar
     if (r.doc) { setView({ title: r.doc.title, html: noPrint(renderPolicyHtml(r.doc)), print: false }); return; }
     if (!r.url || !/^https:\/\//.test(r.url)) { setErr('Documento indisponível.'); return; }
-    const w = window.open(r.url, '_blank', 'noopener');
-    if (!w) window.location.assign(r.url);
+    // PDF enviado pela equipe: também só no visualizador (nada se baixa pelo portal)
+    setPdf({ title: r.title ?? 'Documento', url: r.url });
   };
   return (
     <Panel>
@@ -1151,6 +1209,7 @@ function Documentos({ api, base }: { api: Api; base: string }) {
           ))}
         </ul>
       )}
+      {pdf && <DocViewer files={[{ url: pdf.url, mime: 'application/pdf', name: pdf.title }]} index={0} onClose={() => setPdf(null)} />}
       {view && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0a2350]/50 p-3" role="dialog" aria-modal="true" aria-label={view.title} onClick={() => setView(null)}>
           <div className="flex h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>

@@ -324,6 +324,42 @@ async function payInstallment(db: Db, m: Member, instId: string, billingType: 'P
 }
 
 // ---------------------------------------------------------------- documentos (regimento/privacidade publicados no site; contrato do plano)
+// Família do plano do sócio: decide quais documentos aparecem (Prime: contrato + regimento + política; AMAI 10 e Infinity: regimento +
+// política — o contrato deles foi físico) e se o aditivo do Infinity precisa de aceite.
+async function planFamily(db: Db, m: Member): Promise<string> {
+  if (!m.plan_id) return 'outro';
+  const { data } = await db.from('soc_plans').select('family').eq('id', m.plan_id).maybeSingle();
+  return (data as { family?: string } | null)?.family ?? 'outro';
+}
+// PDF oficial do jurídico (soc_official_docs) em base64 — o portal desenha no visualizador, sem baixar
+async function officialPdf(db: Db, org: string, key: string): Promise<{ title: string; version: string; sha256: string; pdf: string } | null> {
+  const { data } = await db.from('soc_official_docs').select('title, version, sha256, content').eq('org_id', org).eq('key', key).maybeSingle();
+  const d = data as { title: string; version: string; sha256: string; content: string } | null;
+  if (!d?.content) return null;
+  const hex = d.content.startsWith('\\x') ? d.content.slice(2) : d.content;
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+  let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { title: d.title, version: d.version, sha256: d.sha256, pdf: btoa(bin) };
+}
+// Aditivo do Infinity: aceite pendente = sócio do Infinity sem aceite ativo do aditivo do plano
+async function infinityAddendum(db: Db, m: Member): Promise<{ id: string; accepted: boolean } | null> {
+  if (!m.plan_id || (await planFamily(db, m)) !== 'infinity') return null;
+  const { data: pl } = await db.from('soc_plans').select('root_id').eq('id', m.plan_id).maybeSingle();
+  const root = (pl as { root_id?: string | null } | null)?.root_id ?? m.plan_id;
+  const { data: ads } = await db.from('soc_addenda').select('id, plan_id, status').eq('org_id', m.org_id).neq('status', 'revogado').order('created_at').limit(20);
+  const list = (ads ?? []) as Array<{ id: string; plan_id: string }>;
+  let ad = list.find((a) => a.plan_id === m.plan_id || a.plan_id === root) ?? null;
+  if (!ad) {
+    const { data: fam } = await db.from('soc_plans').select('id').eq('org_id', m.org_id).eq('family', 'infinity');
+    const ids = new Set(((fam ?? []) as Array<{ id: string }>).map((x) => x.id));
+    ad = list.find((a) => ids.has(a.plan_id)) ?? null;
+  }
+  if (!ad) return null;
+  const { data: acc } = await db.from('soc_addendum_acceptances').select('id').eq('member_id', m.id).eq('addendum_id', ad.id).is('revoked_at', null).limit(1);
+  return { id: ad.id, accepted: !!(acc ?? []).length };
+}
+
 async function publishedDocs(db: Db, org: string) {
   const { data } = await db.from('site_content').select('published').eq('org_id', org).maybeSingle();
   const p = ((data as { published?: Record<string, Record<string, unknown>> } | null)?.published) ?? {};
@@ -528,7 +564,30 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: true,
         member: { first_name: firstName(m.holder_name), name: m.holder_name, titulo: m.titulo, plan: p?.name ?? null, valid_until: validUntil, people: m.people_count,
           contract_status: m.contract_status, open_installments: open.length, overdue_installments: open.filter((x) => x.due_date < today).length },
-        features: { visits: site.s.visit_enabled, parking: site.s.parking_enabled }, whatsapp: site.s.sales_whatsapp, org: site.org, staff: !!m.staff });
+        features: { visits: site.s.visit_enabled, parking: site.s.parking_enabled }, whatsapp: site.s.sales_whatsapp, org: site.org, staff: !!m.staff,
+        family: await planFamily(db, m), addendum_pending: !m.staff && !!(await infinityAddendum(db, m).then((a) => a && !a.accepted)) });
+    }
+
+    // Aditivo do Infinity: o PDF oficial (pop-up de aceite) e o registro do aceite (1x; depois some — só a equipe vê a data no CRM)
+    if (action === 'addendum_doc' || action === 'addendum_accept') {
+      const ad = await infinityAddendum(db, m);
+      if (!ad) return fail('Não há termo para aceitar.', 404);
+      const doc = await officialPdf(db, org, 'aditivo_infinity');
+      if (!doc) return fail('O termo ainda não está disponível. Fale com a Central de Atendimento.', 404);
+      if (action === 'addendum_doc') return jsonResponse({ ok: true, title: doc.title, version: doc.version, pdf: doc.pdf, accepted: ad.accepted });
+      if (m.staff) return fail('Só o próprio associado pode aceitar o termo.', 403);
+      if (body.agree !== true) return fail('Marque que leu e aceita o termo.');
+      if (!ad.accepted) {
+        const { error: ae } = await db.from('soc_addendum_acceptances').insert({
+          org_id: m.org_id, member_id: m.id, addendum_id: ad.id, accepted_at: new Date().toISOString(), method: 'aceite_eletronico',
+          evidence: `Aceite no Portal do Associado — IP ${ip ?? '?'} — ${ua.slice(0, 300) || 'navegador não informado'}`.slice(0, 500),
+          addendum_version: doc.version, addendum_sha256: doc.sha256,
+        });
+        if (ae && !/duplicate|unique/i.test(ae.message)) { console.error(JSON.stringify({ event: 'addendum_accept_failed', message: ae.message.slice(0, 200) })); return fail('Não foi possível registrar agora. Tente de novo.', 500); }
+        await db.from('soc_members').update({ addendum_status: 'aceito' }).eq('id', m.id).then(() => null, () => null);
+        await event(db, org, m.id, 'aditivo_aceito', true, ip, null, { versao: doc.version });
+      }
+      return jsonResponse({ ok: true });
     }
 
     if (action === 'payments') {
@@ -549,24 +608,28 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'docs') {
+      // Prime: contrato (preenchido) + regimento + política. AMAI 10 e Infinity (contrato físico): só regimento + política.
+      // O aditivo do Infinity NÃO fica aqui: aparece 1x como pop-up de aceite e some. Nada se baixa nem se imprime.
       const out: Array<{ kind: string; title: string; description: string }> = [];
-      if (m.plan_id) {
-        const { data: docs } = await db.from('soc_plan_documents').select('kind').eq('plan_id', m.plan_id).is('deleted_at', null);
-        const kinds = new Set(((docs ?? []) as Array<{ kind: string }>).map((d) => d.kind));
-        // contrato: o PDF enviado pela equipe ou, sem ele, o texto vigente do contrato do plano preenchido com os dados do sócio
+      const fam = await planFamily(db, m);
+      if (fam === 'prime' && m.plan_id) {
         const { data: tpl } = await db.from('soc_doc_templates').select('id').eq('plan_id', m.plan_id).eq('kind', 'contrato').eq('status', 'vigente').is('addendum_id', null).limit(1);
-        if (kinds.has('contrato') || (tpl ?? []).length) out.push({ kind: 'contrato', title: 'Contrato', description: 'Visualize as cláusulas, obrigações e condições contratuais.' });
-        if (kinds.has('aditivo')) out.push({ kind: 'aditivo', title: 'Termo de Aceite - Aditivo', description: 'Consulte os termos de aceite do seu plano.' });
+        if ((tpl ?? []).length) out.push({ kind: 'contrato', title: 'Contrato', description: 'Visualize as cláusulas, obrigações e condições contratuais.' });
       }
       const pub = await publishedDocs(db, org);
-      // vale para o sócio mesmo se a página não estiver no menu do site
       if (pub.regimento) out.push({ kind: 'regimento', title: 'Regimento Interno', description: 'Conheça as normas e orientações internas do parque.' });
-      if (pub.privacidade) out.push({ kind: 'privacidade', title: 'Política de Privacidade', description: 'Conheça como tratamos seus dados (LGPD).' });
+      const { count: pol } = await db.from('soc_official_docs').select('key', { count: 'exact', head: true }).eq('org_id', org).eq('key', 'politica');
+      if (pol || pub.privacidade) out.push({ kind: 'privacidade', title: 'Política de Privacidade', description: 'Conheça como tratamos seus dados (LGPD).' });
       return jsonResponse({ ok: true, docs: out, site_slug: site.s.public_slug });
     }
 
     if (action === 'doc_url') {
       const kind = String(body.kind ?? '');
+      if (kind === 'privacidade') {
+        // o PDF oficial do jurídico, igual ao documento (sem baixar)
+        const doc = await officialPdf(db, org, 'politica');
+        if (doc) { await event(db, org, m.id, 'documento_aberto', true, ip, null, { kind }); return jsonResponse({ ok: true, title: doc.title, pdf: doc.pdf }); }
+      }
       if (kind === 'regimento' || kind === 'privacidade') {
         const pub = await publishedDocs(db, org);
         const d = pub[kind];
@@ -574,7 +637,8 @@ Deno.serve(async (req) => {
         await event(db, org, m.id, 'documento_aberto', true, ip, null, { kind });
         return jsonResponse({ ok: true, doc: d });
       }
-      if (!['contrato', 'aditivo'].includes(kind) || !m.plan_id) return fail('Documento não encontrado.', 404);
+      // só o Prime tem contrato no portal; o aditivo é pelo pop-up de aceite
+      if (kind !== 'contrato' || !m.plan_id || (await planFamily(db, m)) !== 'prime') return fail('Documento não encontrado.', 404);
       if (kind === 'contrato') {
         const { data: pdf } = await db.from('soc_plan_documents').select('id').eq('plan_id', m.plan_id).eq('kind', 'contrato').is('deleted_at', null).limit(1);
         if (!(pdf ?? []).length) {
