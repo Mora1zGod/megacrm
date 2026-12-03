@@ -40,6 +40,9 @@ export function DadosPage({ base, data, content }: { base: string; data: SiteDat
   const [touched, setTouched] = useState(false);
   if (!draft || !plan || !price) return <Navigate to={`${base}#simular`} replace />;
   const card = draft.method === 'card' || (draft.method === 'carne' && draft.carne_entry === 'card');
+  // veio do "Confira" (ex.: trocou para cartão e falta o endereço): o Voltar volta para lá e dá para desistir do cartão
+  const fromConfira = new URLSearchParams(window.location.search).get('de') === 'confira';
+  const usePix = () => { saveDraft(draft.method === 'carne' ? { ...draft, holder: h, carne_entry: 'pix' } : { ...draft, holder: h, method: 'pix' }); nav(`${base}/comprar/confira`); };
   const set = (k: keyof Holder, v: string) => setH((x) => ({ ...x, [k]: v }));
   const errs: Partial<Record<keyof Holder, string>> = {};
   if (h.name.trim().length < 5 || !h.name.trim().includes(' ')) errs.name = 'Informe o nome completo.';
@@ -72,7 +75,7 @@ export function DadosPage({ base, data, content }: { base: string; data: SiteDat
   return (
     <CheckoutShell step={2} wide>
       <Card>
-        <Back onClick={() => { saveDraft({ ...draft, holder: h }); nav(`${base}#simular`); }} />
+        <Back onClick={() => { saveDraft({ ...draft, holder: h }); nav(fromConfira ? `${base}/comprar/confira` : `${base}#simular`); }} />
         <h1 className="font-display text-2xl font-bold text-[#0a2350]">{content.checkout.titular_title}</h1>
         <p className="mt-1.5 text-sm text-[#12243d]/65">{content.checkout.titular_text}</p>
         <div className="mt-6">
@@ -96,6 +99,7 @@ export function DadosPage({ base, data, content }: { base: string; data: SiteDat
             {card && (
               <fieldset className="flex flex-col gap-5 rounded-[1.5rem] border border-[#d3e2f0] p-4 sm:p-5">
                 <legend className="px-1 text-sm font-bold text-[#0a2350]">Endereço de cobrança do cartão</legend>
+                {data.payments?.pix && <p className="mb-2 text-xs text-[#12243d]/60">O cartão pede o endereço de cobrança. <button type="button" onClick={usePix} className="font-semibold text-[#1b5fc8] underline-offset-2 hover:underline">Prefiro pagar com Pix</button> (não precisa de endereço).</p>}
                 <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
                   <Field id="cep" label="CEP" required hint={err('cep')}><input id="cep" className={inputCls} inputMode="numeric" autoComplete="postal-code" value={h.cep} onChange={(e) => void onCep(e.target.value)} /></Field>
                   <div className="sm:col-span-2"><Field id="rua" label="Rua" required hint={err('street')}><input id="rua" className={inputCls} maxLength={60} autoComplete="address-line1" value={h.street} onChange={(e) => set('street', e.target.value)} /></Field></div>
@@ -148,10 +152,11 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
   const privOn = content.pages.privacidade?.visible && !!content.privacidade.body;
   const changeMethod = (m: 'pix' | 'card') => {
     setMethod(m); saveDraft(isCarne ? { ...draft, method: 'carne', carne_entry: m } : { ...draft, method: m });
-    if (m === 'card' && !(h.street && h.number && h.cep && h.city && h.uf)) nav(`${base}/comprar/dados`);
   };
+  const needAddr = method === 'card' && !(h.street && h.number && h.cep && h.city && h.uf);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (needAddr) { setErr('Complete o endereço de cobrança do cartão ou escolha Pix.'); return; }
     if (!accept) { setErr('Marque que leu e aceita os documentos para continuar.'); return; }
     setBusy(true); setErr(null);
     const toIso = (d: string) => { const m = d.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : d; };
@@ -178,7 +183,7 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
           <section className="rounded-[1.5rem] border border-[#d3e2f0] p-5">
             <p className="mb-3 flex items-center justify-between gap-3">
               <span className="rotulo-secao text-[#1b5fc8]">Titular</span>
-              <Link className="inline-flex items-center gap-1 text-xs font-bold text-[#1b5fc8] hover:underline" to={`${base}/comprar/dados`}><Pencil className="h-3 w-3" />Corrigir</Link>
+              <Link className="inline-flex items-center gap-1 text-xs font-bold text-[#1b5fc8] hover:underline" to={`${base}/comprar/dados?de=confira`}><Pencil className="h-3 w-3" />Corrigir</Link>
             </p>
             <Row k="Nome" v={h.name} /><Row k="CPF" v={h.cpf} /><Row k="Endereço eletrônico (e-mail)" v={h.email} /><Row k="Celular" v={h.phone} /><Row k="Nascimento" v={h.birth} />
             {method === 'card' && <Row k="Endereço de cobrança" v={`${h.street}, ${h.number}${h.district ? ` — ${h.district}` : ''} · ${h.city}/${h.uf}`} />}
@@ -216,6 +221,15 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
                         {m === 'pix' ? <><QrCode className="h-3.5 w-3.5" />PIX</> : <><CreditCard className="h-3.5 w-3.5" />Cartão</>}
                       </button>
                     ))}
+                  </div>
+                </div>
+              )}
+              {needAddr && (
+                <div role="alert" className="mt-3 rounded-[1rem] bg-[#f6c60e]/15 px-3 py-2.5 text-xs text-[#0a2350]">
+                  Para pagar com cartão falta o endereço de cobrança (rua, número, CEP, cidade e estado).
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => nav(`${base}/comprar/dados?de=confira`)} className="rounded-full bg-[#1b5fc8] px-3 py-1.5 font-bold text-white">Completar endereço</button>
+                    {pay.pix && <button type="button" onClick={() => changeMethod('pix')} className="rounded-full border border-[#1b5fc8]/40 px-3 py-1.5 font-bold text-[#1b5fc8]">Pagar com Pix</button>}
                   </div>
                 </div>
               )}
