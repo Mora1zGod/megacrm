@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Activity, BellRing, Bot, CheckCircle2, ChevronRight, CircleDashed, Copy, CreditCard, Instagram, KeyRound, Loader2, Mail, MessageCircle, RefreshCw, Webhook, Wallet, XCircle, type LucideIcon } from 'lucide-react';
+import { Activity, BellRing, Bot, CheckCircle2, ChevronRight, CircleDashed, Copy, CreditCard, Instagram, KeyRound, Loader2, Mail, MessageCircle, RefreshCw, ScanFace, Webhook, Wallet, XCircle, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
@@ -122,6 +122,8 @@ export function IntegrationsHub() {
       to: '/configuracoes/integracoes/asaas', cta: 'Configurar' },
     { id: 'getnet', title: 'Getnet (cartão no site)', icon: CreditCard, tone: 'bg-[rgba(220,38,38,0.10)] text-[#dc2626]', show: perms.can('financial.setup'),
       on: null, status: 'Cartão de crédito das vendas do site', to: '/configuracoes/integracoes/getnet', cta: 'Configurar' },
+    { id: 'aparelhos', title: 'Aparelhos Control iD', icon: ScanFace, tone: 'bg-[rgba(0,87,214,0.10)] text-[var(--accent-primary)]', show: perms.can('ponto.manage'),
+      on: null, status: 'Catracas de sócios e relógio de ponto', meta: 'Cadastro, endereço Push, envio de sócios e passagens', to: '/configuracoes/integracoes/aparelhos', cta: 'Configurar' },
     { id: 'status', title: 'Status dos canais', icon: Activity, tone: 'bg-[var(--color-surface-hover)] text-[var(--color-text-secondary)]', show: perms.can('settings.channels'),
       on: !live ? null : st.length ? st.every((x) => x.s.connected) : null, status: !live ? 'Verificando…' : `${st.filter((x) => x.s.connected).length} de ${st.length} conectado(s)`,
       meta: live ? `Conferido ${fmtWhen(live.checkedAt)}` : undefined, to: '/configuracoes/integracoes/status', cta: 'Ver detalhes' },

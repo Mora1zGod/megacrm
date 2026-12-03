@@ -3,7 +3,7 @@ import { lazyRetry } from '@/lib/lazyRetry';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Activity, BellRing, CreditCard, ArrowLeft, Bot, Building2, Cake, ChevronRight, Clock, GitBranchPlus, KeyRound, ListOrdered, Lock, Mail, MessagesSquare, Moon,
-  Package, Palette, Plug, ScrollText, Server, Settings as SettingsIcon, ShieldCheck, Sun, Timer, UserCircle2, Users, UsersRound, Wallet,
+  Package, Palette, Plug, ScanFace, ScrollText, Server, Settings as SettingsIcon, ShieldCheck, Sun, Timer, UserCircle2, Users, UsersRound, Wallet,
   Webhook, Workflow, Zap, type LucideIcon,
 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -31,6 +31,7 @@ import { GetnetSettings } from '../finance/GetnetSettings';
 
 const AuditLogPage = lazyRetry(() => import('../admin/AuditLogPage'));
 const AdminPage = lazyRetry(() => import('../admin/AdminPage'));
+const DevicesSettings = lazyRetry(() => import('../ponto/PontoPage').then((m) => ({ default: m.DevicesSettings })));
 
 // ============================================================================
 // Configurações = centro administrativo. 6 categorias → cartões → tela do item.
@@ -75,6 +76,8 @@ const SECTIONS: SectionDef[] = [
       { id: 'externas', title: 'IA, e-mail e serviços externos', desc: 'OpenAI, LLM do agente, SMTP', icon: Server, render: () => <ExternalServices /> },
       { id: 'asaas', title: 'ASAAS (boleto e PIX)', desc: 'Cobrança e aviso de pagamento', icon: Wallet, perm: 'financial.setup', render: () => <AsaasSettings /> },
       { id: 'getnet', title: 'Getnet (cartão no site)', desc: 'Cartão de crédito das vendas do site', icon: CreditCard, perm: 'financial.setup', render: () => <GetnetSettings /> },
+      { id: 'aparelhos', title: 'Aparelhos Control iD', desc: 'Catracas de sócios e relógio de ponto', icon: ScanFace, perm: 'ponto.manage',
+        render: () => <Suspense fallback={<Skeleton className="h-60" />}><DevicesSettings /></Suspense> },
     ],
   },
   {

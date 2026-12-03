@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Camera, Clock, Copy, DoorOpen, Fingerprint, Loader2, Plus, RefreshCw, ScanFace, UserMinus, UserPlus } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -17,7 +17,9 @@ import {
   type Device, type DeviceCmd, type DeviceLog, type Employee, type Mark, type PontoLookups,
 } from './data';
 
-type Tab = 'batidas' | 'funcionarios' | 'aparelhos';
+type Tab = 'batidas' | 'funcionarios';
+/** Aparelhos (ponto e catracas) ficam em Configurações → Comunicação e integrações (pedido do Gabriel, 03/12/2026). */
+export const DEVICES_SETTINGS_PATH = '/configuracoes/integracoes/aparelhos';
 const TZ = 'America/Rio_Branco';
 
 export default function PontoPage() {
@@ -28,8 +30,8 @@ export default function PontoPage() {
   const tabs: [Tab, string, boolean][] = [
     ['batidas', 'Batidas', true],
     ['funcionarios', 'Funcionários', true],
-    ['aparelhos', 'Aparelhos', canManage],
   ];
+  if (params.get('tab') === 'aparelhos') return <Navigate to={DEVICES_SETTINGS_PATH} replace />;
   const visible = tabs.filter(([, , show]) => show);
   const tab = (visible.find(([k]) => k === params.get('tab'))?.[0] ?? 'batidas') as Tab;
   const setTab = (t: Tab) => setParams((p) => { p.set('tab', t); return p; }, { replace: true });
@@ -40,7 +42,10 @@ export default function PontoPage() {
         <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--color-accent-subtle)] text-[var(--accent-primary)]"><Fingerprint className="h-5 w-5" /></span>
         <div>
           <h1 className="text-xl font-semibold text-[var(--color-text-primary)]">Ponto</h1>
-          <p className="text-sm text-[var(--color-text-secondary)]">Batidas do reconhecimento facial (Control iD), funcionários e aparelhos.</p>
+          <p className="text-sm text-[var(--color-text-secondary)]">
+            Batidas do reconhecimento facial (Control iD) e funcionários.
+            {canManage && <> Aparelhos ficam em <Link to={DEVICES_SETTINGS_PATH} className="font-semibold text-[var(--accent-primary)] hover:underline">Configurações → Aparelhos</Link>.</>}
+          </p>
         </div>
       </div>
 
@@ -67,7 +72,6 @@ export default function PontoPage() {
         <div className="min-h-0 flex-1 overflow-y-auto">
           {tab === 'batidas' && <MarksTab lookups={lookups} canManage={canManage} />}
           {tab === 'funcionarios' && <EmployeesTab lookups={lookups} canManage={canManage} />}
-          {tab === 'aparelhos' && canManage && <DevicesTab lookups={lookups} />}
         </div>
       )}
     </div>
@@ -641,6 +645,20 @@ function GatePanel({ device: d, onChanged }: { device: Device; onChanged: () => 
           )}
         </>
       )}
+    </div>
+  );
+}
+
+// ============================================================================ Configurações → Comunicação e integrações → Aparelhos
+export function DevicesSettings() {
+  const lookups = usePontoLookups();
+  if (lookups.missing) {
+    return <p className="text-sm text-[var(--color-text-secondary)]">O módulo de aparelhos ainda não foi instalado no banco.</p>;
+  }
+  return (
+    <div className="space-y-4">
+      {lookups.error && <p className="text-sm text-[var(--color-error)]">{lookups.error}</p>}
+      <DevicesTab lookups={lookups} />
     </div>
   );
 }
