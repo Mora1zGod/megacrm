@@ -272,3 +272,34 @@ ${pays.map((p) => `<div class="row s"><span>${esc(METHOD_LABEL[p.method] ?? p.me
 <div class="c xs" style="margin-top:2mm">Aut. ${esc(auth(sale.id))}</div>`;
   await printHtml([page], printPrefs.paper());
 }
+
+// Página de teste da impressora (2 páginas: confere bobina, margem e o corte entre uma página e outra).
+export async function printTest(paper: 80 | 58 = printPrefs.paper()) {
+  const now = esc(dt(new Date().toISOString()));
+  const pg = (n: number) => `<div class="c b">TESTE DE IMPRESSÃO</div><div class="c xs">Página ${n} de 2 · ${now}</div><hr>`
+    + `<div class="xs">Bobina configurada: ${paper} mm</div><div class="xs">${'1234567890'.repeat(paper === 80 ? 5 : 4).slice(0, paper === 80 ? 48 : 32)}</div>`
+    + `<div class="c" style="margin:2mm 0">${qr('AMAI-TESTE-' + n)}</div>`
+    + `<div class="c xs">${n === 1 ? 'O papel deve ser CORTADO aqui, antes da página 2.' : 'Se a página 1 saiu separada desta, o corte está certo.'}</div>`;
+  await printHtml([pg(1), pg(2)], paper);
+}
+
+// Atalho do caixa para Windows: abre o PDV num Chrome só do caixa com --kiosk-printing (imprime direto na impressora
+// PADRÃO do Windows, sem a janela de impressão). O perfil separado é obrigatório: com o Chrome já aberto, o Windows
+// ignoraria a opção.
+export function downloadCashierShortcut(url = `${location.origin}/pdv`) {
+  const bat = [
+    '@echo off',
+    'rem Caixa AMAI Park - abre o PDV e imprime direto na impressora padrao do Windows (Elgin i9)',
+    'set "CH=%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe"',
+    'if not exist "%CH%" set "CH=%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe"',
+    'if not exist "%CH%" set "CH=%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe"',
+    'if not exist "%CH%" ( echo Nao achei o Google Chrome instalado. & pause & exit /b 1 )',
+    `start "" "%CH%" --kiosk-printing --user-data-dir="%LOCALAPPDATA%\\AMAI-Caixa" --app=${url}`,
+    '',
+  ].join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([bat], { type: 'application/octet-stream' }));
+  a.download = 'Caixa AMAI.bat';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
