@@ -23,6 +23,12 @@ export interface SystemMail {
   replyTo?: string;
 }
 
+// Nome do remetente: "AMAI PARK" sempre em maiúsculas (pedido do Gabriel, 03/12/2026) — o nome guardado pode estar "AMAI Park".
+function senderName(v: string | null): string {
+  const n = (v ?? '').trim();
+  return !n || /^amai\s*park$/i.test(n) ? 'AMAI PARK' : n;
+}
+
 interface SmtpConf { host: string; port: number; user: string; pass: string; fromName: string; from?: string }
 
 let confCache: { orgId: string; conf: SmtpConf | null; at: number } | null = null;
@@ -45,7 +51,7 @@ async function loadConf(orgId: string | null): Promise<SmtpConf | null> {
     const [user, pass, host, port, fromName, from] = await Promise.all([
       get('system_smtp_user'), get('system_smtp_pass'), get('system_smtp_host'), get('system_smtp_port'), get('system_smtp_from_name'), get('system_smtp_from'),
     ]);
-    if (user && pass) conf = { user, pass, from: from || user, host: host || 'smtp.hostinger.com', port: Number(port) || 465, fromName: fromName || 'AMAI Park' };
+    if (user && pass) conf = { user, pass, from: from || user, host: host || 'smtp.hostinger.com', port: Number(port) || 465, fromName: senderName(fromName) };
   }
   confCache = { orgId: key, conf, at: Date.now() };
   return conf;
