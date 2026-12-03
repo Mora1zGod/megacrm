@@ -776,7 +776,11 @@ function Estacionamento({ api }: { api: Api; me: Me | null }) {
   useEffect(load, [load]);
   // enquanto tem Pix aguardando, confere a cada 8 s (o QR aparece sozinho quando o pagamento cai)
   const waiting = !!d?.tickets?.some((t) => t.status === 'aguardando');
-  useEffect(() => { if (!waiting) return; const t = setInterval(load, 8000); return () => clearInterval(t); }, [waiting, load]);
+  // QR pago de hoje na tela: confere a cada 15 s — passou na cancela, o cartão vai sozinho para o histórico
+  const paidToday = !!d?.tickets?.some((t) => t.status === 'pago' && t.visit_date === d.today);
+  useEffect(() => { if (!waiting && !paidToday) return; const t = setInterval(load, waiting ? 8000 : 15000); return () => clearInterval(t); }, [waiting, paidToday, load]);
+  const [showQr, setShowQr] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const buy = async () => {
     setBusy(true); setErr(null);
     const r = await api<NonNullable<typeof d>>({ action: 'parking_buy', date });
@@ -829,9 +833,33 @@ function Estacionamento({ api }: { api: Api; me: Me | null }) {
             </div>
           ))}
           {old.length > 0 && (
-            <details className="rounded-2xl border border-[#e1e8f1] bg-white p-4 text-sm"><summary className="cursor-pointer font-semibold text-[#0a2350]">Entradas anteriores ({old.length})</summary>
-              <ul className="mt-2 divide-y divide-[#eef2f7]">{old.map((t) => <li key={t.id} className="flex justify-between py-1.5"><span>{fmtD(t.visit_date)}</span><span className="text-[#12243d]/60">{ST[t.status]?.[0] ?? t.status}</span></li>)}</ul>
-            </details>
+            <div className="rounded-2xl border border-[#e1e8f1] bg-white p-4 text-sm">
+              <p className="font-semibold text-[#0a2350]">Histórico</p>
+              <ul className="mt-1 divide-y divide-[#eef2f7]">
+                {old.slice(0, showAll ? old.length : 5).map((t) => (
+                  <li key={t.id} className="py-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-[#0a2350]">{fmtD(t.visit_date)}</span>
+                      <span className="min-w-0 flex-1 truncate text-xs text-[#12243d]/60">
+                        {t.status === 'usado' ? `Usado${t.used_at ? ` às ${new Date(t.used_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Rio_Branco' })}` : ''}` : ST[t.status]?.[0] ?? t.status}
+                      </span>
+                      {t.code && (
+                        <button type="button" onClick={() => setShowQr((x) => (x === t.id ? null : t.id))} className="shrink-0 rounded-full border border-[#d3e2f0] px-2.5 py-0.5 text-xs font-semibold text-[#1b5fc8]">
+                          {showQr === t.id ? 'Ocultar QR' : 'Ver QR'}
+                        </button>
+                      )}
+                    </div>
+                    {showQr === t.id && t.code && (
+                      <div className="mt-2 text-center opacity-60">
+                        <div className="mx-auto w-28"><TicketQr code={t.code} /></div>
+                        <p className="font-mono text-xs text-[#12243d]/70">{t.code} · já usado, não abre mais</p>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {old.length > 5 && <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-1 text-xs font-semibold text-[#1b5fc8]">{showAll ? 'Mostrar menos' : `Ver todos (${old.length})`}</button>}
+            </div>
           )}
         </div>
       </div>
