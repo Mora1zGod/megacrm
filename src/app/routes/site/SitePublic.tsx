@@ -121,7 +121,7 @@ export default function SitePublic() {
       </Routes>
       <Footer base={base} logo={logo} tagline={content.footer.tagline} whatsapp={s.sales_whatsapp} address={s.address} links={footerLinks}
         phone={content.footer.phone || null} email={s.sales_email} social={s.social ?? null}
-        companyDoc={s.company_doc ? (/^[\d./\s-]+$/.test(s.company_doc) ? `AMAI PARK LTDA — CNPJ ${s.company_doc.trim()}` : s.company_doc) : null} />
+        companyDoc={s.company_doc ? (/^[\d./\s-]+$/.test(s.company_doc) ? `AMAI PARK LTDA — CNPJ ${s.company_doc.trim()}` : s.company_doc) : 'AMAI PARK LTDA — CNPJ 45.216.669/0001-53'} />
       <Tracking ga4={s.ga4_id ?? null} pixel={s.meta_pixel_id ?? null} privacyTo={vis.privacidade.visible ? `${base}/privacidade` : null} />
     </div>
   );

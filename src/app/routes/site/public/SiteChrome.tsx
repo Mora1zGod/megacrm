@@ -81,8 +81,8 @@ export function Footer({ base, logo, tagline, whatsapp, address, phone, email, c
   return (
     <footer className="bg-[#002a6b] text-white bg-[radial-gradient(ellipse_80%_90%_at_50%_0%,#0a3f8f,#002355_75%)]">
       <div className="relative overflow-hidden">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 hidden aspect-[440/572] h-full bg-[url(/site/rodape/esquerda.webp)] bg-cover bg-left-bottom bg-no-repeat [mask-image:linear-gradient(to_right,black_55%,transparent)] xl:block" />
-        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 hidden aspect-[345/572] h-full bg-[url(/site/rodape/direita.webp)] bg-cover bg-right-bottom bg-no-repeat [mask-image:linear-gradient(to_left,black_55%,transparent)] xl:block" />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 hidden aspect-[440/572] h-full bg-[url(/site/rodape/esquerda.webp)] bg-cover bg-left-bottom bg-no-repeat [mask-image:linear-gradient(to_right,black_55%,transparent)] md:block" />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 hidden aspect-[345/572] h-full bg-[url(/site/rodape/direita.webp)] bg-cover bg-right-bottom bg-no-repeat [mask-image:linear-gradient(to_left,black_55%,transparent)] md:block" />
         <div className="relative mx-auto grid w-full max-w-5xl grid-cols-1 gap-10 px-5 py-12 sm:px-8 md:grid-cols-[1fr_1.1fr] md:gap-16 md:py-14">
           <div className="flex flex-col items-start gap-4">
             <Link to={base} aria-label="Início" className="inline-flex rounded-xl bg-white p-2 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5)]">

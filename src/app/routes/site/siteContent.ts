@@ -88,7 +88,7 @@ export const DEFAULT_CONTENT: SiteContent = {
   contato: { title: 'Fale com a gente', subtitle: '', text: '' },
   privacidade: { title: 'Política de privacidade', version: '', published: '', body: '' },
   regimento: { title: 'Regimento interno', version: '', published: '', body: '' },
-  footer: { tagline: '', phone: '(68) 3224-4345' },
+  footer: { tagline: 'O parque aquático do Acre. Diversão, natureza e experiências inesquecíveis para toda a família.', phone: '(68) 3224-4345' },
   appearance: { logo: '', favicon: '' },
   seo: { title: '', description: '' },
 };
