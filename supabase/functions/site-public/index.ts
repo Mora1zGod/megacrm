@@ -445,6 +445,10 @@ Deno.serve(async (req) => {
         const { count } = await db.from('site_orders').select('id', { count: 'exact', head: true }).eq('ip', ip).gte('created_at', since30);
         if ((count ?? 0) >= MAX_PER_IP) return fail('Muitos pedidos seguidos deste aparelho. Espere alguns minutos e tente de novo.', 429);
       }
+      // Pedido de cartão (ASAAS) que ficou parado sem cobrança (cartão recusado / desistiu) não segura o CPF: compra nova do mesmo CPF
+      // encerra esses pedidos (03/12/2026 — o cliente tentava de novo e caía em "já tem pedidos aguardando").
+      await db.from('site_orders').update({ status: 'expirado', error_message: 'Substituído por um pedido novo do mesmo CPF.' })
+        .eq('org_id', orgId).eq('holder_cpf', cpf).eq('status', 'aguardando_pagamento').eq('payment_method', 'card').eq('card_provider', 'asaas').is('asaas_payment_id', null);
       {
         const { count } = await db.from('site_orders').select('id', { count: 'exact', head: true })
           .eq('org_id', orgId).eq('holder_cpf', cpf).eq('status', 'aguardando_pagamento').gte('created_at', since24);
