@@ -2,11 +2,11 @@
 // TEF: o navegador fala com o AGENTE LOCAL do caixa (http://127.0.0.1:7171) que conversa com o pinpad — contrato em docs/TEF-agente.md.
 import { getSupabase } from '@/lib/supabase';
 
-export type PointKind = 'bilheteria' | 'quiosque' | 'estacionamento';
+export type PointKind = 'bilheteria' | 'quiosque' | 'estacionamento' | 'totem';
 export type ProductKind = 'produto' | 'day_use' | 'estacionamento' | 'recarga';
 export type PayMethod = 'dinheiro' | 'pix' | 'maquininha_debito' | 'maquininha_credito' | 'cartao_parque' | 'tef_debito' | 'tef_credito';
 
-export interface Point { id: string; name: string; kind: PointKind; is_active: boolean; position: number }
+export interface Point { id: string; name: string; kind: PointKind; is_active: boolean; position: number; totem_sources?: string[] | null }
 export interface Product { id: string; name: string; kind: ProductKind; category: string | null; price_cents: number; point_kinds: PointKind[]; is_active: boolean; position: number;
   point_ids?: string[] | null; sold_by_weight?: boolean; track_stock?: boolean; stock_qty?: number }
 export interface Settings { org_id: string; dayuse_daily_capacity: number | null; dayuse_days_ahead: number; tef_enabled: boolean; tef_agent_url: string; receipt_footer: string | null; updated_at?: string;
@@ -37,7 +37,7 @@ export const METHOD_LABEL: Record<PayMethod, string> = {
   dinheiro: 'Dinheiro', pix: 'Pix', maquininha_debito: 'Maquininha · débito', maquininha_credito: 'Maquininha · crédito',
   cartao_parque: 'Cartão do parque', tef_debito: 'TEF · débito', tef_credito: 'TEF · crédito',
 };
-export const POINT_LABEL: Record<PointKind, string> = { bilheteria: 'Bilheteria', quiosque: 'Quiosque', estacionamento: 'Estacionamento' };
+export const POINT_LABEL: Record<PointKind, string> = { bilheteria: 'Bilheteria', quiosque: 'Quiosque', estacionamento: 'Estacionamento', totem: 'Totem (autoatendimento)' };
 export const KIND_LABEL: Record<ProductKind, string> = { produto: 'Produto', day_use: 'Day Use (QR na catraca)', estacionamento: 'Estacionamento (QR no leitor)', recarga: 'Recarga do cartão' };
 
 export async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {

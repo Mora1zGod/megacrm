@@ -1501,3 +1501,10 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   `config.json` do agente (por computador, não por usuário). Falhou → aviso + impressão pelo navegador. Ver docs/TEF-agente.md.
 - Manutenção AMAI 10 = R$ 59,90/pessoa, ligada (`20261203780000`); encarregado LGPD = GABRIEL MOURA DE MORAES · contato@amaipark.com
   (texto do site + PDF oficial da política 'v4.1' com o nome/e-mail preenchidos por cima dos campos [NOME/E-MAIL DO ENCARREGADO]).
+- Totem de autoatendimento (03/12/2026, `20261203800000_pdv_totem.sql`, rota `/totem`, edge `pdv-totem`): ponto `kind='totem'` com
+  `totem_sources` (pontos de origem: bilheteria/estacionamento/quiosques — PDV → Cadastros → "Vende de…"). Vende Day Use (data até 7 dias),
+  estacionamento, recarga (leitor RFID) e comida dos quiosques (sem produto por peso); CPF obrigatório; paga TEF (agente) ou Pix (QR na tela:
+  `pdv-totem` pix_create/pix_status/pix_cancel no ASAAS, `pdv_totem_pix` só service role; `pdv_sale_create` no totem aceita só TEF ou Pix
+  'pago' do mesmo caixa/valor, uma vez). `pdv_sale_items.pickup_point_id` → comprovante "RETIRE NO <quiosque>" + página de comanda por
+  quiosque. Totem abre o próprio caixa com fundo 0; escolha do totem por computador (`megacrm_totem_point`); menu da equipe = segurar o logo 2 s;
+  volta ao início após 90 s parado. Pix pago sem venda (totem reiniciou) termina sozinho ao abrir. Teste: `pw_totem.js` (1080×1920/1920×1080, TEF=1).

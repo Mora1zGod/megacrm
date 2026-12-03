@@ -113,7 +113,7 @@ export async function printSale(saleId: string, settings: Settings | null, opts:
   const sb = db();
   const [s, it, pay, tk, cm, h, n] = await Promise.all([
     sb.from('pdv_sales').select('*').eq('id', saleId).single(),
-    sb.from('pdv_sale_items').select('description, qty, unit_cents, total_cents, kind, visit_date, card_id, weight_g').eq('sale_id', saleId),
+    sb.from('pdv_sale_items').select('description, qty, unit_cents, total_cents, kind, visit_date, card_id, weight_g, pickup_point_id').eq('sale_id', saleId),
     sb.from('pdv_payments').select('method, amount_cents, received_cents, change_cents, tef_nsu, tef_auth, tef_brand, tef_installments, tef_receipt, card_id').eq('sale_id', saleId),
     sb.from('pdv_tickets').select('code, kind, visit_date, status').eq('sale_id', saleId).order('created_at'),
     sb.from('pdv_card_moves').select('kind, amount_cents, balance_after, card_id').eq('sale_id', saleId).order('created_at'),
@@ -122,15 +122,18 @@ export async function printSale(saleId: string, settings: Settings | null, opts:
   ]);
   if (s.error || !s.data) throw new Error('Venda não encontrada para imprimir.');
   const sale = s.data as SaleRow;
-  const [pt, cards] = await Promise.all([
+  const pickIds = [...new Set(((it.data ?? []) as Array<{ pickup_point_id: string | null }>).map((x) => x.pickup_point_id).filter(Boolean) as string[])];
+  const [pt, cards, picks] = await Promise.all([
     sb.from('pdv_points').select('name').eq('id', sale.point_id).single(),
     sb.from('pdv_cards').select('id, code').in('id', [...new Set(((cm.data ?? []) as Array<{ card_id: string }>).map((x) => x.card_id))].concat(['00000000-0000-0000-0000-000000000000'])),
+    pickIds.length ? sb.from('pdv_points').select('id, name').in('id', pickIds) : Promise.resolve({ data: [] }),
   ]);
+  const pickName = new Map(((picks.data ?? []) as Array<{ id: string; name: string }>).map((x) => [x.id, x.name]));
   const cardCode = new Map(((cards.data ?? []) as Array<{ id: string; code: string }>).map((c) => [c.id, c.code]));
   const pointName = (pt.data as { name: string } | null)?.name ?? '';
   const op = h.operators[sale.created_by] ?? '—';
   const me = h.operators[(await getSupabase().auth.getUser()).data.user?.id ?? ''] ?? op;
-  const items = (it.data ?? []) as Array<{ description: string; qty: number; unit_cents: number; total_cents: number; kind: string; visit_date: string | null; weight_g: number | null }>;
+  const items = (it.data ?? []) as Array<{ description: string; qty: number; unit_cents: number; total_cents: number; kind: string; visit_date: string | null; weight_g: number | null; pickup_point_id: string | null }>;
   const pays = (pay.data ?? []) as Array<{ method: PayMethod; amount_cents: number; received_cents: number | null; change_cents: number; tef_nsu: string | null; tef_auth: string | null; tef_brand: string | null; tef_installments: number | null; tef_receipt: string | null }>;
   const tickets = (tk.data ?? []) as Array<{ code: string; kind: 'day_use' | 'estacionamento'; visit_date: string; status: string }>;
   const moves = (cm.data ?? []) as Array<{ kind: string; amount_cents: number; balance_after: number; card_id: string }>;
@@ -146,7 +149,7 @@ export async function printSale(saleId: string, settings: Settings | null, opts:
 <div class="row s"><span>Ponto: ${esc(pointName)}</span><span>Operador: ${esc(op)}</span></div>
 ${sale.customer_name ? `<div class="s">Cliente: ${esc(sale.customer_name)}${sale.customer_doc ? ` · Doc. ***${esc(sale.customer_doc.slice(-4))}` : ''}</div>` : ''}
 <div class="hr"></div>
-<table><tbody>${items.map((i) => `<tr><td colspan="2" class="b">${esc(i.description.replace(/cartão ([A-Z0-9]{6})([A-Z0-9]{4})\b/, (_m, _a, b) => `cartão ••••••${b}`))}${i.visit_date ? `<div class="xs">Para ${esc(fmtD(i.visit_date))}</div>` : ''}</td></tr>
+<table><tbody>${items.map((i) => `<tr><td colspan="2" class="b">${esc(i.description.replace(/cartão ([A-Z0-9]{6})([A-Z0-9]{4})\b/, (_m, _a, b) => `cartão ••••••${b}`))}${i.visit_date ? `<div class="xs">Para ${esc(fmtD(i.visit_date))}</div>` : ''}${i.pickup_point_id ? `<div class="xs">RETIRE NO ${esc((pickName.get(i.pickup_point_id) ?? '').toUpperCase())}</div>` : ''}</td></tr>
 <tr><td class="s">${i.weight_g ? `${(i.weight_g / 1000).toFixed(3).replace('.', ',')} kg x ${brl(i.unit_cents)}/kg` : `${i.qty} x ${brl(i.unit_cents)}`}</td><td class="r b">${brl(i.total_cents)}</td></tr>`).join('')}</tbody></table>
 <div class="hr"></div>
 <div class="row"><span>Subtotal</span><span>${brl(sale.subtotal_cents)}</span></div>
@@ -165,6 +168,19 @@ ${canceled ? `<div class="box"><div class="b">CANCELADA EM ${esc(dt(sale.cancele
 ${terms(settings?.terms_sale, DEFAULT_TERMS.sale)}
 ${settings?.receipt_footer ? `<div class="c s" style="margin-top:2mm">${esc(settings.receipt_footer)}</div>` : ''}
 ${via(n, me)}`);
+
+  // 1b) comanda de retirada por quiosque (compra do totem): o cliente leva ao balcão
+  if (!canceled) for (const pid of pickIds) {
+    const its = items.filter((i) => i.pickup_point_id === pid);
+    const nm = (pickName.get(pid) ?? '').toUpperCase();
+    pages.push(`${head(h)}
+<div class="hr2"></div><div class="inv">RETIRE NO ${esc(nm)}</div>
+<div class="box"><div class="s">PEDIDO</div><div class="huge">Nº ${sale.number}</div><div class="s b">${esc(dt(sale.created_at))}</div></div>
+${its.map((i) => `<div class="row big"><span>${i.qty}x ${esc(i.description)}</span><span></span></div>`).join('')}
+<div class="hr"></div>
+<div class="c b">Apresente este papel no balcão do ${esc(nm)}.</div>
+<div class="c xs" style="margin-top:1mm">Pago no ${esc(pointName)} · Aut. ${esc(auth(sale.id))}</div>${via(n, me)}`);
+  }
 
   // 2) cada ingresso / ticket numa página
   if (!canceled) for (const [i, t] of tickets.entries()) {
@@ -297,7 +313,7 @@ export async function printTest(paper: 80 | 58 = printPrefs.paper()) {
 // Atalho do caixa para Windows: abre o PDV num Chrome só do caixa com --kiosk-printing (imprime direto na impressora
 // PADRÃO do Windows, sem a janela de impressão). O perfil separado é obrigatório: com o Chrome já aberto, o Windows
 // ignoraria a opção.
-export function downloadCashierShortcut(url = `${location.origin}/pdv`) {
+export function downloadCashierShortcut(url = `${location.origin}/pdv`, opts: { kiosk?: boolean; file?: string } = {}) {
   const bat = [
     '@echo off',
     'rem Caixa AMAI Park - abre o PDV e imprime direto na impressora padrao do Windows (Elgin i9)',
@@ -305,12 +321,12 @@ export function downloadCashierShortcut(url = `${location.origin}/pdv`) {
     'if not exist "%CH%" set "CH=%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe"',
     'if not exist "%CH%" set "CH=%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe"',
     'if not exist "%CH%" ( echo Nao achei o Google Chrome instalado. & pause & exit /b 1 )',
-    `start "" "%CH%" --kiosk-printing --user-data-dir="%LOCALAPPDATA%\\AMAI-Caixa" --app=${url}`,
+    `start "" "%CH%" --kiosk-printing --user-data-dir="%LOCALAPPDATA%\\AMAI-Caixa" ${opts.kiosk ? `--kiosk ${url}` : `--app=${url}`}`,
     '',
   ].join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([bat], { type: 'application/octet-stream' }));
-  a.download = 'Caixa AMAI.bat';
+  a.download = opts.file ?? 'Caixa AMAI.bat';
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }

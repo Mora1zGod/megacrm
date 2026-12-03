@@ -22,12 +22,12 @@ const field = 'h-10 w-full rounded-[var(--radius-control)] border border-[var(--
 const POINT_KEY = 'megacrm_pdv_point';
 const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ok */ } };
-const POINT_ICON = { bilheteria: Ticket, quiosque: Store, estacionamento: Car } as const;
+const POINT_ICON = { bilheteria: Ticket, quiosque: Store, estacionamento: Car, totem: Store } as const;
 
 interface CartLine { key: string; product: Product; qty: number; amount_cents?: number; card_code?: string; weight_g?: number }
 
 export function PdvCaixa({ points, products, settings, reloadAll }: { points: Point[]; products: Product[]; settings: Settings | null; reloadAll: () => void }) {
-  const active = points.filter((p) => p.is_active);
+  const active = points.filter((p) => p.is_active && p.kind !== 'totem');   // totem vende sozinho em /totem
   const [pointId, setPointId] = useState<string>(() => lsGet(POINT_KEY) ?? '');
   const point = active.find((p) => p.id === pointId) ?? active[0] ?? null;
   const [session, setSession] = useState<Session | null | undefined>(undefined);

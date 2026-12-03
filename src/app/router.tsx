@@ -49,6 +49,7 @@ const ReportsPage = lazyRetry(() => import('./routes/reports/ReportsPage'));
 const FilesPage = lazyRetry(() => import('./routes/files/FilesPage'));
 const ChatPage = lazyRetry(() => import('./routes/chat/ChatPage'));
 const SalesTvPage = lazyRetry(() => import('./routes/tv/SalesTvPage'));
+const TotemPage = lazyRetry(() => import('./routes/pdv/TotemPage'));
 const AccessDeniedPage = lazyRetry(() => import('./routes/errors/AccessDeniedPage'));
 
 // Páginas públicas (site, portal do associado, recadastramento): carregando = tela clara com o logo — nunca o
@@ -237,6 +238,21 @@ export function AppRouter() {
           }
         />
 
+        {/* Totem de autoatendimento: tela cheia, fora do layout (03/12/2026). */}
+        <Route
+          path="/totem"
+          element={
+            <RequireSetup>
+              <RequireSession>
+                <AccessGate>
+                  <RequirePermission perm="pdv.sell" area="Totem">
+                    <TotemPage />
+                  </RequirePermission>
+                </AccessGate>
+              </RequireSession>
+            </RequireSetup>
+          }
+        />
         {/* Painel TV: tela cheia, fora do layout (sem menu/topo). */}
         <Route
           path="/painel-tv"

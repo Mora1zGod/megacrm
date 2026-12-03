@@ -243,6 +243,27 @@ function CardsTab({ canManage }: { canManage: boolean }) {
 }
 
 // ---------------------------------------------------------------- cadastros
+// Totem: escolhe de quais pontos ele vende (bilheteria = Day Use/recarga, estacionamento, quiosques = comida com "retire no …")
+function TotemSources({ totem, points, save }: { totem: Point; points: Point[]; save: (src: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const [sel, setSel] = useState<string[]>(totem.totem_sources ?? []);
+  const opts = points.filter((p) => p.kind !== 'totem' && p.is_active);
+  return (
+    <>
+      <button type="button" className="text-xs font-medium text-[var(--accent-primary)]" onClick={() => setOpen(true)}>Vende de… ({(totem.totem_sources ?? []).length})</button>
+      {open && (
+        <Dialog open onClose={() => setOpen(false)} title={`${totem.name}: o que vende`} widthClass="max-w-md">
+          <p className="mb-2 text-sm text-[var(--color-text-secondary)]">O totem vende os produtos destes pontos. Comida de quiosque sai no comprovante com "RETIRE NO …". Produto por peso não aparece no totem.</p>
+          <div className="grid gap-1.5">
+            {opts.map((p) => <label key={p.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sel.includes(p.id)} onChange={(e) => setSel((v) => (e.target.checked ? [...v, p.id] : v.filter((x) => x !== p.id)))} />{p.name} <span className="text-xs text-[var(--color-text-muted)]">· {POINT_LABEL[p.kind]}</span></label>)}
+          </div>
+          <div className="mt-4 flex justify-end gap-2"><Button variant="outline" onClick={() => setOpen(false)}>Cancelar</Button><Button onClick={() => { save(sel); setOpen(false); }}>Salvar</Button></div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 function CatalogTab({ points, products, reload }: { points: Point[]; products: Product[]; reload: () => void }) {
   const [edit, setEdit] = useState<Product | 'new' | null>(null);
   const [pname, setPname] = useState('');
@@ -259,12 +280,14 @@ function CatalogTab({ points, products, reload }: { points: Point[]; products: P
             <li key={p.id} className="flex items-center gap-2 rounded-lg border border-[var(--color-border-card)] px-3 py-2">
               <span className="min-w-0 flex-1 truncate">{p.name} <span className="text-xs text-[var(--color-text-muted)]">· {POINT_LABEL[p.kind]}</span></span>
               <button type="button" className="text-xs font-medium text-[var(--accent-primary)]" onClick={() => void savePoint(p.id, { is_active: !p.is_active })}>{p.is_active ? 'Desativar' : 'Ativar'}</button>
+              {p.kind === 'totem' && <TotemSources totem={p} points={points} save={(src) => void savePoint(p.id, { totem_sources: src })} />}
             </li>
           ))}
         </ul>
+        {points.some((p) => p.kind === 'totem') && <p className="text-xs text-[var(--color-text-muted)]">Totem: abra <a className="font-semibold text-[var(--accent-primary)] hover:underline" href="/totem" target="_blank" rel="noreferrer">/totem</a> no computador do totem (logado com um usuário que vende no PDV) e escolha o totem.</p>}
         <div className="mt-2 grid grid-cols-[minmax(0,1fr)_130px] gap-2">
           <input className={field} placeholder="Novo ponto (ex.: Quiosque 2)" value={pname} onChange={(e) => setPname(e.target.value)} />
-          <select className={field} value={pkind} onChange={(e) => setPkind(e.target.value as PointKind)}>{(['bilheteria', 'quiosque', 'estacionamento'] as PointKind[]).map((k) => <option key={k} value={k}>{POINT_LABEL[k]}</option>)}</select>
+          <select className={field} value={pkind} onChange={(e) => setPkind(e.target.value as PointKind)}>{(['bilheteria', 'quiosque', 'estacionamento', 'totem'] as PointKind[]).map((k) => <option key={k} value={k}>{k === 'totem' ? 'Totem' : POINT_LABEL[k]}</option>)}</select>
           <Button className="col-span-2" variant="outline" disabled={pname.trim().length < 2} onClick={() => void savePoint(null, { name: pname, kind: pkind })}><Plus className="h-4 w-4" />Incluir ponto</Button>
         </div>
       </section>
