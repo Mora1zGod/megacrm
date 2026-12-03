@@ -1397,3 +1397,12 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - `useScreenState(chave, inicial)` (`lib/screenCache.ts`): estado que sobrevive a sair e voltar da tela (filtros, página e linhas) — a lista aparece
   na hora e atualiza por trás. Usado em Sócios, Planos e Recadastramentos; lista nova deve usar no lugar de `useState` para linhas/filtros.
 - Boas-vindas: o resultado diz por que o WhatsApp não foi (sem celular / modelo não aprovado com o status / erro do envio) — aviso amarelo na tela.
+- QR do sócio de USO ÚNICO (`20261203600000_catracas_qr_uso_unico.sql`): não existe QR "parado". Portal → "Gerar QR" (`entry_qr_issue` →
+  `soc_gate_qr_issue`): só no DIA da visita em que a pessoa está (ou qualquer dia com agendamento desligado), vale até 23:59 (`qr_expires_at`);
+  gerar de novo troca o código. Passou na catraca (evento 7 depois de gerar) → `soc_gate_qr_used` apaga (sai das catracas em ~30 s).
+  O iDFace só lê QR com `identifier.qrcode_identification_enabled="1"` (faltava: era por isso que o QR não abria) — vai 1x junto do modo QR.
+- Estacionamento no iDFace (`20261203620000_estacionamento_leitor_facial.sql`): `ponto_devices.purpose='estacionamento'` (Aparelhos → Uso
+  "Estacionamento (QR do ticket)"). Modo Push como as catracas: usuário fixo id 1 "ESTACIONAMENTO" + `qrcodes` {id = código, value = código}
+  para cada ticket PAGO de HOJE (`park_gate_reconcile`, estado em `park_gate_state`). Passou com o QR → `controlid-push` chama `park_ticket_use`
+  (ticket 'usado') e o QR sai na conferência seguinte. Pagou → trigger `zz_park_gate_poke` (~30 s). `park_gate_status/resync` na tela (ParkPanel).
+  O leitor em modo online (`parking-gate`) continua valendo para iDAccess.

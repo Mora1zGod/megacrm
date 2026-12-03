@@ -60,6 +60,7 @@ const PHOTOS_PER_CMD = 4; // ~4 fotos de até 1 MB em base64 por pedido
 const GATE_EVERY_MS = 2 * 60_000; // catraca: confere quem entra/sai no máx. a cada 2 min
 const SOC_BUCKET = 'whatsapp-hub-socios';
 const isGate = (d: Device) => d.purpose === 'catraca';
+const isPark = (d: Device) => d.purpose === 'estacionamento';
 // criação de 1 registro só (depois de um lote recusado por "já existe")
 const ONE_KINDS = new Set(['user_one', 'gate_user_one', 'gate_group_one']);
 const EXISTS_RE = /unique|constraint|exist|duplicad/i;
@@ -195,10 +196,11 @@ async function nextCommand(db: any, d: Device, uuid: string, touch: Record<strin
   };
   let first = await pick();
   // Catraca com fila vazia: confere quem deve entrar/sair (a função não faz nada se a fila ainda anda ou se a chave está desligada).
-  if (!first && isGate(d) && d.gate_sync) {
+  if (!first && (isGate(d) || isPark(d)) && d.gate_sync) {
     const last = d.gate_synced_at ? Date.parse(d.gate_synced_at) : 0;
     if (now - last >= GATE_EVERY_MS) {
-      const { data: n, error } = await db.rpc('soc_gate_reconcile', { p_device: d.id, p_limit: 200 });
+      // estacionamento: QRs dos tickets pagos de hoje (park_gate_reconcile); catraca: sócios
+      const { data: n, error } = await db.rpc(isPark(d) ? 'park_gate_reconcile' : 'soc_gate_reconcile', { p_device: d.id, p_limit: 200 });
       if (error) log('gate_reconcile_error', { device: d.id, message: error.message });
       else if (n) { log('gate_reconcile', { device: d.id, queued: n }); first = await pick(); }
     }
@@ -442,8 +444,23 @@ async function ingestLogs(db: any, d: Device, logs: Record<string, unknown>[]): 
           org_id: d.org_id, device_id: d.id, device_log_id: Number(l.id), member_id: w?.member_id ?? null,
           dependent_id: w?.dependent_id ?? null, device_user_id: userId, event, passed_at: markedAt?.toISOString() ?? null,
         }, { onConflict: 'device_id,device_log_id', ignoreDuplicates: true });
-        if (w && event === 7) marks++;
+        if (w && event === 7) {
+          marks++;
+          // QR do sócio é de uso único: passou (depois de gerar) → o QR acaba e sai das catracas na próxima conferência
+          const { error: qe } = await db.rpc('soc_gate_qr_used', { p_device: d.id, p_device_user_id: userId, p_passed_at: markedAt?.toISOString() ?? null });
+          if (qe) log('gate_qr_used_error', { device: d.id, message: qe.message });
+        }
       }
+    } else if (isPark(d)) {
+      // estacionamento: QR do ticket (15 dígitos). Liberou → ticket 'usado' (uma vez) e o QR sai do aparelho na próxima conferência.
+      const code = String(l.qrcode_value ?? l.card_value ?? '').replace(/\D/g, '');
+      if (event === 7 && /^\d{15}$/.test(code)) {
+        const { data: u, error: ue } = await db.rpc('park_ticket_use', { p_org: d.org_id, p_code: code, p_by: `leitor:${d.id}` });
+        const r = u as { ok?: boolean; motivo?: string; nome?: string } | null;
+        note = ue ? ue.message.slice(0, 200) : r?.ok ? `Estacionamento: ${(r.nome ?? '').split(' ')[0]}` : `Estacionamento: ${r?.motivo ?? 'recusado'}`;
+        if (!ue && r?.ok) marks++;
+        await db.from('ponto_devices').update({ gate_synced_at: null }).eq('id', d.id);
+      } else if (code) note = `Estacionamento: QR ${event === 7 ? 'fora do padrão' : 'recusado pelo aparelho'}`;
     } else if (event === 7 && userId > 0 && markedAt) {
       // "online" = chegou logo (até 5 min); batida guardada no aparelho sem internet vira offline
       const online = now - markedAt.getTime() <= 5 * 60_000;

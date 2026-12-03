@@ -390,39 +390,55 @@ function Inicio({ me, api }: { me: Me | null; api: Api }) {
 }
 
 // QR de entrada na catraca (só aparece com "Entrada por QR Code" ligado no CRM)
-type EntryPerson = { id: string; name: string; qr: string | null; when: string };
+type EntryPerson = { id: string; name: string; qr: string | null; when: string; can_issue: boolean; expires_at: string | null; used_today: boolean };
+// QR de entrada de USO ÚNICO: o sócio gera no dia da visita, passa na catraca e ele acaba (gerar de novo troca o código).
 function EntryQr({ api }: { api: Api }) {
-  const [list, setList] = useState<EntryPerson[] | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
-  useEffect(() => { void api<{ enabled: boolean; people: EntryPerson[] }>({ action: 'entry_qr' }).then((r) => { if (r.ok && r.enabled) setList(r.people); }); }, [api]);
-  if (!list?.length) return null;
-  const sel = list.find((p) => p.id === open) ?? null;
-  const whenTxt = (w: string) => w === 'free' ? 'Liberado' : w === 'no_visit' ? 'Marque uma visita para usar' : w === 'blocked' ? 'Bloqueado — fale com o parque'
-    : `Vale no dia ${w.split('-').reverse().join('/')}`;
+  const [d, setD] = useState<{ today: string; people: EntryPerson[] } | null>(null);
+  const [open, setOpen] = useState<{ name: string; qr: string } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const load = useCallback(() => {
+    void api<{ enabled: boolean; today: string; people: EntryPerson[] }>({ action: 'entry_qr' }).then((r) => { if (r.ok && r.enabled) setD({ today: r.today, people: r.people }); });
+  }, [api]);
+  useEffect(load, [load]);
+  if (!d?.people.length) return null;
+  const whenTxt = (p: EntryPerson) => p.when === 'free' ? 'Pode gerar hoje' : p.when === 'no_visit' ? 'Marque uma visita para usar'
+    : p.when === 'blocked' ? 'Bloqueado — fale com o parque' : p.when === d.today ? 'Visita hoje' : `Visita em ${p.when.split('-').reverse().join('/')} — gere no dia`;
+  const issue = async (p: EntryPerson) => {
+    if (p.qr && !window.confirm('Gerar um QR novo? O anterior deixa de valer.')) return;
+    setBusy(p.id); setMsg(null);
+    const r = await api<{ qr: string }>({ action: 'entry_qr_issue', person: p.id });
+    setBusy(null);
+    if (!r.ok) return setMsg(r.error);
+    setOpen({ name: p.name, qr: r.qr });
+    load();
+  };
   return (
     <div className="mt-4 rounded-2xl border border-[#e1e8f1] bg-white p-4 sm:p-5">
       <p className="font-display text-lg font-bold text-[#0a2350]">QR Code de entrada</p>
-      <p className="mt-0.5 text-sm text-[#12243d]/60">Cada pessoa tem o seu. Mostre na catraca. Não compartilhe: o QR é a sua entrada.</p>
+      <p className="mt-0.5 text-sm text-[#12243d]/60">Gere no dia da visita, na hora de entrar. Cada QR vale UMA entrada, só hoje, e só para a pessoa dele — depois de passar na catraca ele deixa de valer.</p>
+      {msg && <p className="mt-2 rounded-lg bg-[#fdeee9] px-3 py-2 text-sm text-[#b53a1d]">{msg}</p>}
       <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-        {list.map((p) => (
-          <li key={p.id}>
-            <button type="button" onClick={() => setOpen(p.id)} disabled={!p.qr}
-              className="flex w-full items-center gap-3 rounded-xl border border-[#e1e8f1] px-3 py-2.5 text-left hover:border-[#1b5fc8]/50 disabled:opacity-60">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#eaf1fb] text-[#1b5fc8]"><IdCard className="h-5 w-5" /></span>
-              <span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold text-[#0a2350]">{p.name}</span>
-                <span className={`block text-xs ${p.when === 'free' || /^\d/.test(p.when) ? 'text-[#2f8a2a]' : 'text-[#b53a1d]'}`}>{whenTxt(p.when)}</span></span>
-              <ChevronRight className="h-4 w-4 shrink-0 text-[#12243d]/35" />
-            </button>
+        {d.people.map((p) => (
+          <li key={p.id} className="flex items-center gap-3 rounded-xl border border-[#e1e8f1] px-3 py-2.5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#eaf1fb] text-[#1b5fc8]"><IdCard className="h-5 w-5" /></span>
+            <span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold text-[#0a2350]">{p.name}</span>
+              <span className={`block text-xs ${p.can_issue ? 'text-[#2f8a2a]' : 'text-[#b53a1d]'}`}>{p.qr ? 'QR ativo — vale 1 entrada hoje' : p.used_today ? 'Já entrou hoje' : whenTxt(p)}</span></span>
+            {p.qr ? (
+              <button type="button" onClick={() => setOpen({ name: p.name, qr: p.qr! })} className="shrink-0 rounded-full bg-[#1b5fc8] px-3 py-1.5 text-xs font-bold text-white">Mostrar</button>
+            ) : p.can_issue ? (
+              <button type="button" disabled={busy === p.id} onClick={() => void issue(p)} className="shrink-0 rounded-full bg-[#1b5fc8] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-60">{busy === p.id ? 'Gerando…' : 'Gerar QR'}</button>
+            ) : null}
           </li>
         ))}
       </ul>
-      {sel?.qr && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-[#0a2350]/70 p-4" onClick={() => setOpen(null)} role="dialog" aria-modal="true" aria-label={`QR de ${sel.name}`}>
+      {open && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-[#0a2350]/70 p-4" onClick={() => setOpen(null)} role="dialog" aria-modal="true" aria-label={`QR de ${open.name}`}>
           <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center" onClick={(e) => e.stopPropagation()}>
-            <p className="font-display text-lg font-bold text-[#0a2350]">{sel.name}</p>
-            <p className="text-sm text-[#12243d]/60">{whenTxt(sel.when)}</p>
-            <EntryQrCode code={sel.qr} />
-            <p className="text-xs text-[#12243d]/55">Aumente o brilho da tela e aproxime da câmera da catraca.</p>
+            <p className="font-display text-lg font-bold text-[#0a2350]">{open.name}</p>
+            <p className="text-sm text-[#12243d]/60">Vale 1 entrada, só hoje</p>
+            <EntryQrCode code={open.qr} />
+            <p className="text-xs text-[#12243d]/55">Aumente o brilho da tela e aproxime da câmera da catraca. Acabou de gerar? Espere uns 30 segundos para a catraca reconhecer.</p>
             <button type="button" onClick={() => setOpen(null)} className="mt-4 h-11 w-full rounded-full bg-[#1b5fc8] font-bold text-white">Fechar</button>
           </div>
         </div>

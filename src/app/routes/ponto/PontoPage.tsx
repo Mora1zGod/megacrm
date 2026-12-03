@@ -13,7 +13,7 @@ import { searchMatch } from '@/lib/search';
 import { fmtDate, fmtDateTime, friendlyError } from '../finance/data';
 import { CompanySelect, EmptyRow, Field, inputCls, TableWrap, tdCls, thCls } from '../finance/ui';
 import {
-  CMD_LABEL, EVENT_LABEL, PONTO_BUCKET, dayStartIso, fmtInTz, isGate, prepareFacePhoto, pushUrl, todayIn, usePontoLookups, usePontoPhoto, validCpf,
+  CMD_LABEL, EVENT_LABEL, PONTO_BUCKET, dayStartIso, fmtInTz, isGate, isPark, prepareFacePhoto, pushUrl, todayIn, usePontoLookups, usePontoPhoto, validCpf,
   type Device, type DeviceCmd, type DeviceLog, type Employee, type Mark, type PontoLookups,
 } from './data';
 
@@ -105,7 +105,7 @@ function MarksTab({ lookups, canManage }: { lookups: PontoLookups; canManage: bo
     if (m.error) toast.error('Não foi possível carregar as batidas', { description: friendlyError(m.error) });
     setMarks((m.data ?? []) as Mark[]);
     // passagens das catracas de sócios não são tentativas de ponto
-    const gates = new Set(lookups.devices.filter(isGate).map((x) => x.id));
+    const gates = new Set(lookups.devices.filter((x) => isGate(x) || isPark(x)).map((x) => x.id));
     setLogs(((l.data ?? []) as DeviceLog[]).filter((x) => !gates.has(x.device_id)));
     setLoading(false);
   }, [day, days, company, canManage, lookups.devices]);
@@ -414,6 +414,7 @@ function DeviceCard({ device: d, lookups, cmds, onChanged }: { device: Device; l
   const errors = cmds.filter((c) => c.status === 'error').slice(0, 5);
   const emp = new Map(lookups.employees.map((e) => [e.id, e.name]));
   const gate = isGate(d);
+  const park = isPark(d);
 
   const rpc = async (fn: 'ponto_device_resync' | 'ponto_device_set_time', ok: string) => {
     setBusy(fn);
@@ -446,7 +447,7 @@ function DeviceCard({ device: d, lookups, cmds, onChanged }: { device: Device; l
           <div className="flex items-center gap-2">
             <span className={cn('h-2.5 w-2.5 rounded-full', !d.is_active ? 'bg-[var(--color-text-muted)]' : online ? 'bg-[var(--color-success)]' : 'bg-[var(--color-error)]')} />
             <h3 className="font-semibold text-[var(--color-text-primary)]">{d.name}</h3>
-            <span className="text-xs text-[var(--color-text-muted)]">{gate ? 'Catraca de sócios' : 'iDFace · ponto'}{d.device_serial ? ` · nº ${d.device_serial}` : ''}</span>
+            <span className="text-xs text-[var(--color-text-muted)]">{gate ? 'Catraca de sócios' : park ? 'Estacionamento · QR do ticket' : 'iDFace · ponto'}{d.device_serial ? ` · nº ${d.device_serial}` : ''}</span>
           </div>
           <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
             {company} · {!d.is_active ? 'Desativado' : d.last_seen_at ? `Última consulta ${fmtDateTime(d.last_seen_at)}${online ? '' : ' — sem contato'}` : 'Ainda não se conectou'}
@@ -454,7 +455,7 @@ function DeviceCard({ device: d, lookups, cmds, onChanged }: { device: Device; l
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {!gate && (
+          {!gate && !park && (
             <Button size="sm" variant="outline" disabled={!!busy || !d.is_active} onClick={() => void rpc('ponto_device_resync', 'Funcionários na fila para o aparelho')}>
               {busy === 'ponto_device_resync' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Reenviar funcionários
             </Button>
@@ -482,12 +483,14 @@ function DeviceCard({ device: d, lookups, cmds, onChanged }: { device: Device; l
           <p className="text-xs text-[var(--color-text-muted)]">
             {gate
               ? 'Depois de 1 minuto a bolinha fica verde. Clique em “Acertar hora” e ligue “Enviar sócios”: em até 2 minutos os cadastros e fotos começam a ir.'
+              : park ? 'Depois de 1 minuto a bolinha fica verde. Clique em “Acertar hora” e ligue “Liberar tickets pagos”: o aparelho passa a ler QR e recebe os tickets pagos de hoje.'
               : 'Depois de 1 minuto a bolinha fica verde. Clique em “Reenviar funcionários” para mandar cadastros e fotos, e em “Acertar hora”.'}
           </p>
         </div>
       )}
 
       {gate && <GatePanel device={d} onChanged={() => { void lookups.reload(); onChanged(); }} />}
+      {park && <ParkPanel device={d} onChanged={() => { void lookups.reload(); onChanged(); }} />}
 
       {errors.length > 0 && (
         <div className="mt-3 space-y-1 text-xs">
@@ -507,14 +510,14 @@ function DeviceDialog({ lookups, onClose }: { lookups: PontoLookups; onClose: ()
   const active = lookups.companies.filter((c) => c.is_active);
   const [name, setName] = useState('');
   const [company, setCompany] = useState((active.find((c) => c.is_default) ?? active[0])?.id ?? '');
-  const [purpose, setPurpose] = useState<'ponto' | 'catraca'>('ponto');
+  const [purpose, setPurpose] = useState<'ponto' | 'catraca' | 'estacionamento'>('ponto');
   const [busy, setBusy] = useState(false);
   const save = async () => {
     if (name.trim().length < 2) return toast.error('Dê um nome ao aparelho (ex.: Portaria).');
     if (!company) return toast.error('Escolha a empresa.');
     setBusy(true);
     const { error } = await getSupabase().from('ponto_devices')
-      .insert({ name: name.trim(), company_id: company, ...(purpose === 'catraca' ? { purpose } : {}) });
+      .insert({ name: name.trim(), company_id: company, ...(purpose !== 'ponto' ? { purpose } : {}) });
     setBusy(false);
     if (error) return toast.error('Não foi possível salvar', { description: friendlyError(error) });
     toast.success('Aparelho cadastrado. Agora configure o endereço Push nele.');
@@ -524,16 +527,18 @@ function DeviceDialog({ lookups, onClose }: { lookups: PontoLookups; onClose: ()
   return (
     <Dialog open onClose={onClose} title="Novo aparelho">
       <div className="space-y-3">
-        <Field label="Nome" htmlFor="pd-name" required><input id="pd-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder={purpose === 'catraca' ? 'Catraca 5 (teste)' : 'Portaria'} className={inputCls} /></Field>
+        <Field label="Nome" htmlFor="pd-name" required><input id="pd-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder={purpose === 'catraca' ? 'Catraca 5 (teste)' : purpose === 'estacionamento' ? 'Entrada do estacionamento' : 'Portaria'} className={inputCls} /></Field>
         <Field label="Uso" htmlFor="pd-purpose" required hint={purpose === 'catraca'
           ? 'Recebe os sócios em dia com foto do rosto. Não recebe funcionários e não registra ponto. Não dá para trocar depois de usado.'
+          : purpose === 'estacionamento' ? 'Abre com o QR do ticket de estacionamento pago no portal (uma vez, só no dia). Não recebe sócios nem funcionários.'
           : 'Registra o ponto dos funcionários (batida legal).'}>
-          <select id="pd-purpose" value={purpose} onChange={(e) => setPurpose(e.target.value as 'ponto' | 'catraca')} className={inputCls}>
+          <select id="pd-purpose" value={purpose} onChange={(e) => setPurpose(e.target.value as 'ponto' | 'catraca' | 'estacionamento')} className={inputCls}>
             <option value="ponto">Ponto dos funcionários</option>
             <option value="catraca">Catraca de sócios</option>
+            <option value="estacionamento">Estacionamento (QR do ticket)</option>
           </select>
         </Field>
-        <Field label="Empresa (estabelecimento)" htmlFor="pd-co" required hint={purpose === 'catraca' ? 'Empresa dona do aparelho.' : 'Funcionários desta empresa são enviados para este aparelho.'}>
+        <Field label="Empresa (estabelecimento)" htmlFor="pd-co" required hint={purpose !== 'ponto' ? 'Empresa dona do aparelho.' : 'Funcionários desta empresa são enviados para este aparelho.'}>
           <CompanySelect id="pd-co" companies={lookups.companies} value={company} onChange={setCompany} allLabel={null} onlyActive />
         </Field>
       </div>
@@ -560,6 +565,58 @@ interface GateStatus {
 }
 
 const GATE_EVENT: Record<number, string> = { ...EVENT_LABEL, 7: 'Entrou' };
+
+type ParkStatus = { on_device: number; paid_today: number; used_today: number; synced_at: string | null; qr_ready: boolean };
+function ParkPanel({ device: d, onChanged }: { device: Device; onChanged: () => void }) {
+  const [st, setSt] = useState<ParkStatus | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    const { data, error } = await getSupabase().rpc('park_gate_status', { p_device: d.id });
+    if (error) { setErr(friendlyError(error)); return; }
+    setErr(null);
+    setSt(data as ParkStatus);
+  }, [d.id]);
+  useEffect(() => { void load(); const t = setInterval(() => void load(), 15_000); return () => clearInterval(t); }, [load]);
+  const setSync = async (on: boolean) => {
+    setBusy('sync');
+    const { error } = await getSupabase().from('ponto_devices').update({ gate_sync: on }).eq('id', d.id);
+    setBusy(null);
+    if (error) return toast.error('Não foi possível salvar', { description: friendlyError(error) });
+    toast.success(on ? 'Ligado. Em até 2 minutos o aparelho passa a ler QR e recebe os tickets pagos de hoje.' : 'Desligado. O CRM para de mandar tickets para este aparelho.');
+    onChanged(); void load();
+  };
+  const resync = async () => {
+    setBusy('resync');
+    const { error } = await getSupabase().rpc('park_gate_resync', { p_device: d.id });
+    setBusy(null);
+    if (error) return toast.error('Não foi possível', { description: friendlyError(error) });
+    toast.success('Vai mandar tudo de novo em até 2 minutos.');
+    onChanged(); void load();
+  };
+  return (
+    <div className="mt-3 space-y-2 rounded-[var(--radius-control)] border border-[var(--color-border-soft)] p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="flex items-center gap-2 font-medium text-[var(--color-text-primary)]">
+          <input type="checkbox" checked={d.gate_sync ?? false} disabled={busy === 'sync' || !d.is_active} onChange={(e) => void setSync(e.target.checked)} />
+          Liberar tickets pagos neste aparelho
+        </label>
+        <Button size="sm" variant="outline" disabled={!!busy || !d.gate_sync} onClick={() => void resync()}>
+          {busy === 'resync' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Reenviar tudo
+        </Button>
+      </div>
+      {err ? <p className="text-xs text-[var(--color-error)]">{err}</p> : st && (
+        <p className="text-[var(--color-text-secondary)]">
+          Hoje: <b>{st.paid_today}</b> ticket(s) pago(s) esperando · <b>{st.used_today}</b> já entraram · <b>{st.on_device}</b> QR(s) no aparelho
+          {!st.qr_ready && d.gate_sync ? ' · configurando a leitura de QR…' : ''}
+        </p>
+      )}
+      <p className="text-xs text-[var(--color-text-muted)]">
+        Cada ticket abre UMA vez e só no dia escolhido. Depois de pago, leva até ~1 minuto para o QR passar a abrir; depois de usado, sai do aparelho em ~1 minuto.
+      </p>
+    </div>
+  );
+}
 
 function GatePanel({ device: d, onChanged }: { device: Device; onChanged: () => void }) {
   const [st, setSt] = useState<GateStatus | null>(null);
