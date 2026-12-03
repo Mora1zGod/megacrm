@@ -76,7 +76,7 @@ export interface MemberRow {
 export interface Summary {
   total: number; vigentes: number; pendentes: number; inadimplentes: number; transferidos: number; encerrados: number;
   facial_pendente: number; bloqueados: number; divergencia: number; com_pocket: number;
-  pocket_ativos?: number; nao_lancados?: number;
+  pocket_ativos?: number; nao_lancados?: number; ativos?: number; inativos?: number; cancelados?: number;
 }
 // situação do sócio no Pocket (bolinha da lista do Pocket; vem da importação)
 export const POCKET_STATUS: Record<string, string> = { pendente: 'Pendente', ativo: 'Ativo', inadimplente: 'Inadimplente', inativo: 'Inativo', transferido: 'Transferido', rescindido: 'Rescindido' };

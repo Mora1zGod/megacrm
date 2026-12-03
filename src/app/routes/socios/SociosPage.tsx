@@ -11,38 +11,36 @@ import { getSupabase } from '@/lib/supabase';
 import { exportExcel } from '@/lib/table-export';
 import { usePermission } from '../../providers/PermissionsProvider';
 import { Dialog } from '@/components/ui/dialog';
-import { ActionBar, AdvancedFilter, RowButtons, StatusDot, StatusLegend, type AdvField, type AdvValue, type BarAction } from './ActionBar';
+import { ActionBar, AdvancedFilter, RowButtons, StatusDot, type AdvField, type AdvValue, type BarAction } from './ActionBar';
 import { ChipsBar, FiltersDrawer, NoteDialog, RowMenu, SidePanel, filterCount, type Chip, type Filters, type RowAction } from './SociosListParts';
 import {
   ACCESS, ADDENDUM, CONTRACT, FACIAL, FAMILY, FINANCIAL, ORIGIN, REGISTRATION, Pill, boxCls, copyText, dbError, fmtDate, waLink,
   inputCls, labelCls, POCKET_STATUS, type ContractStatus, type MemberRow, type Plan, type Summary,
 } from './sociosShared';
 
-// bolinha de situação (como a legenda do Pocket): contrato + financeiro
-const DOTS = { pendente: '#B0B7C3', ativo: '#2E7D32', inadimplente: '#E53935', encerrado: '#111827', transferido: '#F48FB1', rescindido: '#8D2B2B' };
-function memberDot(r: MemberRow): { color: string; label: string } {
-  // Decisão do CRM vence: contrato vigente, encerrado, rescindido ou transferido no CRM mostra a cor do CRM (02/12/2026 — antes o
-  // "Encerrado" continuava verde porque o Pocket dizia ativo). A bolinha do Pocket só aparece enquanto o contrato no CRM ainda está
-  // em aberto (rascunho / aguardando documentos / aguardando aceite).
-  if (r.pocket_status && ['rascunho', 'aguardando_documentos', 'aguardando_aceite'].includes(r.contract_status)) {
-    const c = r.pocket_status === 'inativo' ? DOTS.encerrado : (DOTS as Record<string, string>)[r.pocket_status] ?? DOTS.pendente;
-    return { color: c, label: `Pocket: ${POCKET_STATUS[r.pocket_status] ?? r.pocket_status}` };
-  }
-  if (r.contract_status === 'rescindido') return { color: DOTS.rescindido, label: 'Rescindido' };
-  if (r.contract_status === 'transferido') return { color: DOTS.transferido, label: 'Transferido' };
-  if (r.contract_status === 'encerrado') return { color: DOTS.encerrado, label: 'Encerrado / inativo' };
-  if (r.contract_status === 'vigente') return r.financial_status === 'inadimplente' ? { color: DOTS.inadimplente, label: 'Inadimplente' } : { color: DOTS.ativo, label: 'Ativo (contrato vigente)' };
-  return { color: DOTS.pendente, label: 'Pendente' };
+// Situação em 4 grupos (03/12/2026, pedido do Gabriel): Ativo · Inativo · Inadimplente · Cancelado — mesma regra do banco
+// (20261203220000_socios_situacao_simples.sql). Contrato decidido no CRM vence; o Pocket só conta enquanto o contrato no CRM está em aberto.
+const DOTS = { ativo: '#2E7D32', inativo: '#B0B7C3', inadimplente: '#E53935', cancelado: '#7F1D1D' };
+const OPEN = ['rascunho', 'aguardando_documentos', 'aguardando_aceite'];
+function memberSit(r: MemberRow): 'ativo' | 'inativo' | 'inadimplente' | 'cancelado' {
+  const open = OPEN.includes(r.contract_status);
+  if (r.contract_status === 'rescindido' || r.contract_status === 'transferido' || (open && (r.pocket_status === 'rescindido' || r.pocket_status === 'transferido'))) return 'cancelado';
+  if ((r.contract_status === 'vigente' && r.financial_status === 'inadimplente') || (open && r.pocket_status === 'inadimplente')) return 'inadimplente';
+  if (r.contract_status === 'vigente' || (open && r.pocket_status === 'ativo')) return 'ativo';
+  return 'inativo';
 }
-const LEGEND = [
-  { label: 'Pendente', color: DOTS.pendente }, { label: 'Ativo', color: DOTS.ativo }, { label: 'Inadimplente', color: DOTS.inadimplente },
-  { label: 'Encerrado / inativo', color: DOTS.encerrado }, { label: 'Transferido', color: DOTS.transferido }, { label: 'Rescindido', color: DOTS.rescindido },
-];
+const SIT_LABEL = { ativo: 'Ativo', inativo: 'Inativo', inadimplente: 'Inadimplente', cancelado: 'Cancelado' } as const;
+function memberDot(r: MemberRow): { color: string; label: string } {
+  const k = memberSit(r);
+  const why = k === 'inativo' ? ` — ${CONTRACT[r.contract_status]?.label ?? r.contract_status}` : k === 'cancelado' ? ` — ${r.contract_status === 'transferido' || r.pocket_status === 'transferido' ? 'transferido' : 'rescindido'}` : '';
+  const pocket = OPEN.includes(r.contract_status) && r.pocket_status ? ' (pelo Pocket)' : '';
+  return { color: DOTS[k], label: `${SIT_LABEL[k]}${why}${pocket}` };
+}
 
 // Sócios — tela 1 (listagem). Lista paginada no servidor (soc_members_page), indicadores (soc_members_summary),
 // situações separadas, CPF mascarado, painel do selecionado e ações por linha.
 
-type Quick = 'todos' | 'vigentes' | 'pendentes' | 'inadimplentes' | 'bloqueados' | 'facial_pendente' | 'transferidos' | 'encerrados' | 'divergencia' | 'pocket_ativos' | 'nao_lancados';
+type Quick = 'todos' | 'ativos' | 'inativos' | 'cancelados' | 'vigentes' | 'pendentes' | 'inadimplentes' | 'bloqueados' | 'facial_pendente' | 'transferidos' | 'encerrados' | 'divergencia' | 'pocket_ativos' | 'nao_lancados';
 type Sort = 'numero_desc' | 'numero' | 'nome' | 'nome_desc' | 'vencimento' | 'vencimento_desc' | 'recentes' | 'contrato' | 'contrato_desc';
 const SORTS: Record<Sort, string> = { numero_desc: 'Nº (maior primeiro)', numero: 'Nº (menor primeiro)', nome: 'Nome (A–Z)', nome_desc: 'Nome (Z–A)', vencimento: 'Próximo vencimento', vencimento_desc: 'Vencimento (mais distante)', recentes: 'Cadastrados por último', contrato: 'Situação do contrato', contrato_desc: 'Situação do contrato (Z–A)' };
 // clique no título da coluna: 1º clique = ordem crescente, 2º = decrescente (Nº começa decrescente, como no Pocket)
@@ -254,24 +252,27 @@ export default function SociosPage() {
   const pct = (n: number | undefined) => (s && s.total && n != null ? `${((n / s.total) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%` : '');
   const kpis: { key: Quick; label: string; value: number | undefined; icon: React.ReactNode; tone: string }[] = [
     { key: 'todos', label: 'Total de sócios', value: s?.total, icon: <Users className="h-5 w-5" />, tone: 'text-[var(--accent-primary)] bg-[var(--color-accent-subtle)]' },
-    { key: 'vigentes', label: 'Contrato vigente', value: s?.vigentes, icon: <CheckCircle2 className="h-5 w-5" />, tone: 'text-[var(--color-success)] bg-[rgba(34,197,94,0.12)]' },
-    { key: 'pendentes', label: 'Pendentes', value: s?.pendentes, icon: <Clock className="h-5 w-5" />, tone: 'text-[#B45309] bg-[rgba(245,158,11,0.14)] [[data-theme=dark]_&]:text-[#FBBF24]' },
+    { key: 'ativos', label: 'Ativos', value: s?.ativos, icon: <CheckCircle2 className="h-5 w-5" />, tone: 'text-[var(--color-success)] bg-[rgba(34,197,94,0.12)]' },
+    { key: 'inativos', label: 'Inativos', value: s?.inativos, icon: <Clock className="h-5 w-5" />, tone: 'text-[var(--color-text-secondary)] bg-[var(--color-surface-hover)]' },
     { key: 'inadimplentes', label: 'Inadimplentes', value: s?.inadimplentes, icon: <AlertTriangle className="h-5 w-5" />, tone: 'text-[var(--color-error)] bg-[rgba(239,68,68,0.12)]' },
-    { key: 'transferidos', label: 'Transferidos', value: s?.transferidos, icon: <ArrowLeftRight className="h-5 w-5" />, tone: 'text-[#7C3AED] bg-[rgba(139,92,246,0.14)] [[data-theme=dark]_&]:text-[#C4B5FD]' },
+    { key: 'cancelados', label: 'Cancelados', value: s?.cancelados, icon: <Ban className="h-5 w-5" />, tone: 'text-[#7F1D1D] bg-[rgba(127,29,29,0.10)] [[data-theme=dark]_&]:text-[#FCA5A5]' },
   ];
+  // 5 situações principais à vista; o resto (documentos, facial, Pocket…) fica em "Mais filtros"
   const chips: Chip[] = [
     { key: 'todos', label: 'Todos', count: s?.total },
-    { key: 'vigentes', label: 'Vigentes', count: s?.vigentes, dot: '#22C55E' },
-    { key: 'pendentes', label: 'Pendentes', count: s?.pendentes, dot: '#F59E0B' },
-    { key: 'inadimplentes', label: 'Inadimplentes', count: s?.inadimplentes, dot: '#EF4444' },
-    { key: 'bloqueados', label: 'Acesso bloqueado', count: s?.bloqueados, dot: '#DC2626' },
-    { key: 'facial_pendente', label: 'Facial pendente', count: s?.facial_pendente, dot: '#F97316' },
-    { key: 'transferidos', label: 'Transferidos', count: s?.transferidos, dot: '#8B5CF6' },
-    { key: 'encerrados', label: 'Encerrados / rescindidos', count: s?.encerrados, dot: '#94A3B8' },
-    { key: 'divergencia', label: 'Divergência Pocket', count: s?.divergencia, dot: '#EAB308' },
+    { key: 'ativos', label: 'Ativos', count: s?.ativos, dot: DOTS.ativo },
+    { key: 'inativos', label: 'Inativos', count: s?.inativos, dot: DOTS.inativo },
+    { key: 'inadimplentes', label: 'Inadimplentes', count: s?.inadimplentes, dot: DOTS.inadimplente },
+    { key: 'cancelados', label: 'Cancelados', count: s?.cancelados, dot: DOTS.cancelado },
+  ];
+  const moreQuick: Array<{ key: Quick; label: string; count?: number }> = [
+    { key: 'pendentes', label: 'Aguardando documentos / conferência', count: s?.pendentes },
+    { key: 'facial_pendente', label: 'Facial pendente', count: s?.facial_pendente },
+    { key: 'bloqueados', label: 'Acesso bloqueado', count: s?.bloqueados },
+    { key: 'divergencia', label: 'Divergência com o Pocket', count: s?.divergencia },
     ...(s?.nao_lancados != null ? [
-      { key: 'pocket_ativos', label: 'Ativos no Pocket', count: s.pocket_ativos, dot: DOTS.ativo },
-      { key: 'nao_lancados', label: 'Não lançados no Pocket', count: s.nao_lancados, dot: '#0057D6' },
+      { key: 'pocket_ativos' as Quick, label: 'Ativos no Pocket', count: s.pocket_ativos },
+      { key: 'nao_lancados' as Quick, label: 'Não lançados no Pocket', count: s.nao_lancados },
     ] : []),
   ];
   const nf = filterCount(filters);
@@ -353,13 +354,14 @@ export default function SociosPage() {
   })();
 
   return (
-    <div ref={rootRef} className="@container/soc flex min-h-full flex-col gap-4">
+    <div ref={rootRef} className="@container/soc flex h-full min-h-0 flex-col gap-4 [&>*]:shrink-0">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <span className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-[var(--color-accent-subtle)] text-[var(--accent-primary)] @min-[520px]/soc:inline-flex"><Users className="h-6 w-6" /></span>
           <div className="min-w-0">
             <h1 className="text-xl font-bold text-[var(--color-text-primary)] @min-[700px]/soc:text-2xl">Sócios</h1>
-            <p className="text-sm text-[var(--color-text-secondary)]">Titulares, dependentes, planos e parcelas em um só lugar · roda em paralelo com o Pocket.</p>
+            <p className="text-sm text-[var(--color-text-secondary)]">Titulares, dependentes, planos e parcelas em um só lugar · roda em paralelo com o Pocket
+              <span className="ml-1 inline-flex cursor-help align-middle text-[var(--accent-primary)]" title={`Pocket sem integração homologada: esta lista mostra o que está no CRM (cadastro manual, recadastramento e site)${s && s.com_pocket > 0 ? ` e ${s.com_pocket.toLocaleString('pt-BR')} sócio(s) importado(s) do Pocket` : ''}. Cadastro facial é informado pela equipe até a integração com o relógio.`}><Info className="h-3.5 w-3.5" /><span className="sr-only">Sobre a integração com o Pocket</span></span>.</p>
           </div>
         </div>
         <div className="flex max-w-full flex-wrap gap-2">
@@ -372,14 +374,6 @@ export default function SociosPage() {
         onNew={canManage ? () => navigate('/socios/novo') : undefined}
         onEdit={() => one && navigate(`/socios/${one.id}`)} editDisabled={needOne}
         right={<AdvancedFilter fields={advFields} active={adv} onApply={applyAdv} onClear={clearAdv} />} />
-
-      <div className="flex items-start gap-2 rounded-[var(--radius-control)] border border-[var(--color-border-soft)] bg-[var(--color-surface)] px-3 py-2 text-xs text-[var(--color-text-secondary)]">
-        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" />
-        <span>
-          Pocket: <b className="text-[var(--color-text-primary)]">sem integração homologada</b> — esta lista mostra só o que está no CRM (cadastro manual e recadastramento)
-          {s && s.com_pocket > 0 ? ` e ${s.com_pocket.toLocaleString('pt-BR')} sócio(s) importado(s)` : ''}. Cadastro facial é informado pela equipe até a integração com o relógio.
-        </span>
-      </div>
 
       <div className="grid grid-cols-2 gap-3 @min-[760px]/soc:grid-cols-3 @min-[1100px]/soc:grid-cols-5">
         {kpis.map((k) => (
@@ -397,11 +391,17 @@ export default function SociosPage() {
         ))}
       </div>
 
-      <div className={`grid min-h-0 flex-1 gap-4 ${panelVisible ? '@min-[1280px]/soc:grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
-        <section className={`${boxCls} flex min-w-0 flex-col`}>
+      <div className={`grid min-h-[320px] flex-1 !shrink gap-4 ${panelVisible ? '@min-[1280px]/soc:grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
+        <section className={`${boxCls} flex min-h-0 min-w-0 flex-col overflow-hidden`}>
           <div className="flex flex-col gap-3 border-b border-[var(--color-border-soft)] p-3">
-            <StatusLegend items={LEGEND} />
-            <ChipsBar chips={chips} value={quick} onChange={(k) => setQuick(k as Quick)} />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-0 flex-1"><ChipsBar chips={chips} value={quick} onChange={(k) => setQuick(k as Quick)} /></div>
+              <select aria-label="Mais filtros de situação" value={moreQuick.some((m) => m.key === quick) ? quick : ''} onChange={(e) => setQuick((e.target.value || 'todos') as Quick)}
+                className={`h-9 max-w-full rounded-full border px-3 text-xs font-semibold ${moreQuick.some((m) => m.key === quick) ? 'border-[var(--accent-primary)] bg-[var(--color-accent-subtle)] text-[var(--accent-primary)]' : 'border-[var(--color-border-card)] bg-[var(--color-surface)] text-[var(--color-text-secondary)]'}`}>
+                <option value="">Mais filtros…</option>
+                {moreQuick.map((m) => <option key={m.key} value={m.key}>{m.label}{m.count != null ? ` (${m.count.toLocaleString('pt-BR')})` : ''}</option>)}
+              </select>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-1.5 text-sm text-[var(--color-text-secondary)]">Exibir
                 <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} aria-label="Quantos exibir por página"
@@ -467,7 +467,7 @@ export default function SociosPage() {
             </div>
           )}
 
-          <div className="relative min-h-[240px] flex-1">
+          <div className="relative min-h-[200px] flex-1 overflow-auto overscroll-contain">
             {loading && rows !== null && <div className="absolute inset-x-0 top-0 z-10 h-0.5 animate-pulse bg-[var(--accent-fill)]" aria-hidden />}
             {rows === null ? (
               <div className="flex items-center justify-center gap-2 p-10 text-sm text-[var(--color-text-muted)]"><Loader2 className="h-4 w-4 animate-spin" /> Carregando sócios…</div>
@@ -495,7 +495,7 @@ export default function SociosPage() {
                 {/* Computador/tablet largo: tabela */}
                 <div className="hidden @min-[900px]/soc:block">
                   <table className="w-full table-fixed text-sm">
-                    <thead>
+                    <thead className="sticky top-0 z-10 bg-[var(--color-surface)] shadow-[0_1px_0_var(--color-border-soft)]">
                       <tr className="border-b border-[var(--color-border-soft)] text-left text-xs text-[var(--color-text-muted)]">
                         <th className="w-[70px] px-1.5 py-2.5"><span className="sr-only">Editar / ver</span></th>
                         <th className="w-8 px-1 py-2.5"><input type="checkbox" aria-label="Selecionar todos da página" checked={allOnPage} onChange={(e) => checkPage(e.target.checked)} /></th>
