@@ -329,14 +329,14 @@ function Config({ canManage }: { canManage: boolean }) {
   const [err, setErr] = useState<string | null>(null);
   const [tpl, setTpl] = useState<{ name: string; status: string } | null>(null);
   const [rtpl, setRtpl] = useState<{ name: string; status: string } | null>(null);
-  const [wtpl, setWtpl] = useState<{ name: string; status: string } | null>(null);
+  const [wtpl, setWtpl] = useState<{ name: string; status: string; reason?: string | null } | null>(null);
   const [gateUrl, setGateUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     void getSupabase().from('site_settings').select(SETTINGS_COLS).maybeSingle().then(({ data, error }) => { if (error) setErr(errMsg(error.message)); else setS(data as SiteSettingsRow | null); });
     void getSupabase().functions.invoke('site-admin', { body: { action: 'otp_template_status' } }).then(({ data }) => { if (data?.ok) setTpl({ name: data.name, status: data.status }); });
     void getSupabase().functions.invoke('site-admin', { body: { action: 'reminder_template_status' } }).then(({ data }) => { if (data?.ok) setRtpl({ name: data.name, status: data.status }); });
-    void getSupabase().functions.invoke('site-admin', { body: { action: 'welcome_template_status' } }).then(({ data }) => { if (data?.ok) setWtpl({ name: data.name, status: data.status }); });
+    void getSupabase().functions.invoke('site-admin', { body: { action: 'welcome_template_status' } }).then(({ data }) => { if (data?.ok) setWtpl({ name: data.name, status: data.status, reason: data.reason ?? null }); });
   }, []);
   if (err) return <Panel title="Configurações"><p className="text-sm text-[var(--color-error)]">{err}</p></Panel>;
   if (!s) return <Panel title="Configurações"><Loader2 className="h-5 w-5 animate-spin" /></Panel>;
@@ -388,8 +388,9 @@ function Config({ canManage }: { canManage: boolean }) {
         </div>
         <div className="mt-3 rounded-lg border border-[var(--color-border-card)] p-3 text-sm">
           <p className="flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4" />Boas-vindas no WhatsApp</p>
-          <p className="mt-1 text-[var(--color-text-secondary)]">Modelo de <b>Utilidade</b> (<span className="font-mono">{wtpl?.name ?? 'amai_boas_vindas'}</span>) com nome, plano, nº do passaporte e o link do portal. Vai junto com o e-mail na compra e no "Reenviar boas-vindas".</p>
+          <p className="mt-1 text-[var(--color-text-secondary)]">Modelo de <b>Utilidade</b> (<span className="font-mono">{wtpl?.name ?? 'amai_boas_vindas'}</span>) com nome, plano, nº do passaporte e o botão "Acessar o portal". Vai junto com o e-mail na compra e no "Reenviar boas-vindas".</p>
           <p className="mt-2">Situação: {wtpl ? pill((wtpl.status ?? '').toUpperCase()) : <Loader2 className="inline h-4 w-4 animate-spin" />}</p>
+          {wtpl?.reason && (wtpl.status ?? '').toUpperCase() === 'REJECTED' && <p className="mt-1 text-xs text-[var(--color-error)]">Motivo da Meta: {wtpl.reason}</p>}
           {canManage && (!wtpl || ['NAO_CRIADO', 'REJECTED'].includes((wtpl.status ?? '').toUpperCase())) && <button type="button" className={`${btnPrimary} mt-3`} disabled={busy} onClick={() => void createTpl('welcome')}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{(wtpl?.status ?? '').toUpperCase() === 'REJECTED' ? 'Mandar texto novo para a Meta' : 'Criar modelo na Meta'}</button>}
         </div>
       </Panel>

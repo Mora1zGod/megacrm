@@ -879,7 +879,7 @@ export async function getAdAccountSpend(input: {
 export async function listTemplates(
   apiKey: string,
   accountId: string,
-): Promise<Array<{ id: string | null; name: string | null; status: string | null }>> {
+): Promise<Array<{ id: string | null; name: string | null; status: string | null; reason?: string | null }>> {
   const res = await zfetch(
     apiKey,
     `/whatsapp/templates?accountId=${encodeURIComponent(accountId)}`,
@@ -894,5 +894,7 @@ export async function listTemplates(
     id: pickString(t, ['id', '_id', 'templateId']),
     name: pickString(t, ['name', 'templateName']),
     status: pickString(t, ['status', 'meta_status']),
+    // motivo da recusa da Meta, quando o Zernio repassa (nome do campo ASSUMIDO: vários formatos)
+    reason: pickString(t, ['rejected_reason', 'rejectedReason', 'rejection_reason', 'rejectionReason', 'reason']),
   }));
 }

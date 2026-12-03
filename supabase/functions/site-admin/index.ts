@@ -125,13 +125,16 @@ Deno.serve(async (req) => {
       const need = action.endsWith('_create') ? 'site.manage' : 'site.view';
       if (!(await callerCan(caller, need))) throw new AuthError('Seu perfil não permite isso.', 403);
       const col = kind === 'welcome' ? 'portal_welcome_template' : 'portal_reminder_template';
-      const { data: st } = await db.from('site_settings').select(col).eq('org_id', org).maybeSingle();
+      const { data: st } = await db.from('site_settings').select(`${col}, portal_domain, public_slug`).eq('org_id', org).maybeSingle();
       let name = ((st as Record<string, string> | null)?.[col]) ?? (kind === 'welcome' ? 'amai_boas_vindas' : 'amai_lembrete_parcela');
+      const pd = (st as Record<string, string | null> | null)?.portal_domain ?? null;
+      const slug = (st as Record<string, string | null> | null)?.public_slug ?? 'amai';
+      const portalUrl = pd && /^[a-z0-9-]+\.amaipark\.com$/.test(pd) ? `https://${pd}` : `https://crm.amaipark.com/site/${slug}/portal`;
       let zctx;
       try { zctx = await loadOrgZernioContext(db, org, null); } catch (e) { return fail(e instanceof Error ? e.message : 'WhatsApp oficial não conectado.'); }
       const list = await listTemplates(zctx.apiKey, zctx.accountId).catch(() => null);
       const found = list?.find((t) => t.name === name) ?? null;
-      if (action.endsWith('_status')) return jsonResponse({ ok: true, name, status: found?.status ?? (list ? 'nao_criado' : 'desconhecido') });
+      if (action.endsWith('_status')) return jsonResponse({ ok: true, name, status: found?.status ?? (list ? 'nao_criado' : 'desconhecido'), reason: found?.reason ?? null });
       // recusado pela Meta: manda um texto novo com OUTRO nome (a Meta não deixa reaproveitar o nome recusado) e passa a usar esse
       if (found && String(found.status ?? '').toUpperCase() === 'REJECTED') {
         const base = name.replace(/_v\d+$/, '');
@@ -140,14 +143,18 @@ Deno.serve(async (req) => {
       } else if (found) return jsonResponse({ ok: true, name, status: found.status, already: true });
       // a Meta não aceita variável no começo nem no fim do texto; exemplos obrigatórios para cada {{n}}.
       // Boas-vindas: texto de CONFIRMAÇÃO (utilidade) — sem "seja bem-vindo"/convites, que a Meta classifica como marketing e recusa.
+      // Boas-vindas v3+ (03/12/2026, a v2 foi recusada): só 3 variáveis, texto termina em texto e o link vai num BOTÃO fixo (endereço do
+      // portal) — link dentro de variável é um dos motivos mais comuns de recusa. soc-welcome manda 3 parâmetros para _v3 em diante.
       const body = kind === 'welcome'
-        ? { type: 'body', text: 'Olá, {{1}}. Confirmamos o pagamento do seu {{2}}. Número do passaporte: {{3}}. Para cadastrar as fotos dos integrantes e acompanhar as parcelas, acesse o Portal do Associado com o seu CPF: {{4}} . Guarde esta mensagem.',
-            example: { body_text: [['MARIA', 'AMAI PRIME ANUAL', '930', 'https://crm.amaipark.com/site/amai/portal']] } }
+        ? { type: 'body', text: 'Olá, {{1}}. O pagamento do seu {{2}} foi confirmado e o número do seu passaporte é {{3}}. Para cadastrar as fotos dos integrantes e acompanhar as parcelas, entre no Portal do Associado com o seu CPF pelo botão abaixo.',
+            example: { body_text: [['MARIA', 'AMAI PRIME ANUAL', '930']] } }
         : { type: 'body', text: 'Olá, {{1}}! Passando para lembrar que a {{2}} do seu plano AMAI Park, no valor de R$ {{3}}, vence em {{4}}. Para pagar por Pix, entre no Portal do Associado: {{5}} . Se você já pagou, desconsidere esta mensagem.',
             example: { body_text: [['MARIA', 'Parcela 3/10', '149,25', '10/01/2027', 'https://crm.amaipark.com/site/amai/portal']] } };
       let r: { id: string | null; status: string | null };
       try {
-        r = await createTemplate({ apiKey: zctx.apiKey, accountId: zctx.accountId, name, category: 'UTILITY', language: 'pt_BR', components: [body] });
+        const components: unknown[] = [body];
+        if (kind === 'welcome') components.push({ type: 'buttons', buttons: [{ type: 'url', text: 'Acessar o portal', url: portalUrl }] });
+        r = await createTemplate({ apiKey: zctx.apiKey, accountId: zctx.accountId, name, category: 'UTILITY', language: 'pt_BR', components });
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         console.error(JSON.stringify({ event: `${kind}_template_create_failed`, message: msg.slice(0, 500) }));

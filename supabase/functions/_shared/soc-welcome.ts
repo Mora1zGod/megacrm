@@ -60,7 +60,10 @@ export async function sendMemberWelcome(db: Db, memberId: string, why: string): 
     const tpl = s?.portal_welcome_template || 'amai_boas_vindas';
     if (phone.length >= 10 && await templateApproved(db, m.org_id, tpl)) {
       try {
-        await sendWaTemplate(db, m.org_id, phone, tpl, [first.toUpperCase(), planName, m.titulo ?? '—', portalUrl ?? 'o link que a nossa equipe vai te mandar']);
+        // _v3 em diante: 3 variáveis (o link do portal vai no botão fixo do modelo); antes: 4 (link no texto)
+        const ver = Number(/_v(\d+)$/.exec(tpl)?.[1] ?? 1);
+        const params = [first.toUpperCase(), planName, m.titulo ?? '—'];
+        await sendWaTemplate(db, m.org_id, phone, tpl, ver >= 3 ? params : [...params, portalUrl ?? 'o link que a nossa equipe vai te mandar']);
         sent.push('WhatsApp');
       } catch (e) { fails.push(`WhatsApp: ${e instanceof Error ? e.message.slice(0, 120) : 'falhou'}`); }
     }
