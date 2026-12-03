@@ -156,6 +156,21 @@ function tooManyLookups(ip: string | null): boolean {
   return arr.length > 20;
 }
 
+// Disjuntor contra "teste de cartão" (robô testando cartões roubados com IPs diferentes) — 03/12/2026.
+// Mais de 40 cartões NEGADOS em 10 minutos no site todo → o cartão pausa por 15 minutos (Pix continua). Fica no log.
+let declines: number[] = [];
+let cardPausedUntil = 0;
+function noteDecline() {
+  const now = Date.now();
+  declines = declines.filter((t) => now - t < 10 * 60_000);
+  declines.push(now);
+  if (declines.length > 40 && cardPausedUntil < now) {
+    cardPausedUntil = now + 15 * 60_000;
+    console.error(JSON.stringify({ event: 'site_card_circuit_open', declines_10min: declines.length }));
+  }
+}
+const cardPaused = () => Date.now() < cardPausedUntil;
+
 const cardTries = new Map<string, number[]>();
 function tooManyCardTries(ip: string | null): boolean {
   const k = ip ?? '?';
@@ -616,6 +631,7 @@ Deno.serve(async (req) => {
       const ip = clientIp(req);
       // contagem própria do cartão (abrir/atualizar a página não gasta tentativa de cartão) — 03/12/2026
       if (tooManyCardTries(ip)) return fail('Muitas tentativas de cartão seguidas. Espere alguns minutos.', 429);
+      if (cardPaused()) return fail('O pagamento com cartão está temporariamente indisponível. Pague com Pix ou tente de novo em alguns minutos.', 503);
       if (!(await turnstileOk(orgId, body.captcha, ip))) return fail(CAPTCHA_FAIL, 403);
       const { data } = await db.from('site_orders').select('*').eq('org_id', orgId).eq('code', code).maybeSingle();
       let o = data as Record<string, unknown> | null;
@@ -687,6 +703,7 @@ Deno.serve(async (req) => {
           }
           // motivo técnico da Getnet só no log (ex.: "Transacao negada.getnet://deny"); o cliente vê uma mensagem clara
           console.log(JSON.stringify({ event: 'site_card_getnet_denied', order: code, status: r.status, reason: r.reason }));
+          noteDecline();
           const msg = 'Pagamento não aprovado pelo banco do cartão. Confira número, validade e CVV, veja se o cartão tem limite e está liberado para compras pela internet, ou use outro cartão.';
           await db.from('site_orders').update({ error_message: msg.slice(0, 500) }).eq('id', o.id as string).eq('status', 'aguardando_pagamento');
           return fail(msg, 402);
@@ -694,6 +711,7 @@ Deno.serve(async (req) => {
           const raw = e instanceof Error ? e.message : 'Falha na Getnet.';
           const timeout = e instanceof DOMException && e.name === 'TimeoutError';
           const denied = e instanceof GetnetError && e.status === 400 && !/configurada|401|403/.test(raw);
+          if (denied) noteDecline();
           const msg = timeout ? 'A Getnet demorou para responder. Não tente de novo agora: aguarde alguns minutos e atualize a página (se o pagamento passou, ele aparece aqui).'
             : denied ? 'Pagamento não aprovado pelo banco do cartão. Confira número, validade e CVV, veja se o cartão tem limite e está liberado para compras pela internet, ou use outro cartão.'
               : 'Não conseguimos processar o cartão agora. Tente de novo em alguns minutos ou pague com Pix.';
@@ -750,6 +768,7 @@ Deno.serve(async (req) => {
       } catch (e) {
         const raw = e instanceof Error ? e.message : 'Falha no ASAAS.';
         const timeout = e instanceof DOMException && e.name === 'TimeoutError';
+        if (e instanceof AsaasError) noteDecline();
         const msg = timeout ? 'O processador demorou para responder. Não tente de novo agora: aguarde alguns minutos e atualize a página (se o pagamento passou, ele aparece aqui).'
           : e instanceof AsaasError ? raw.replace(/^O ASAAS recusou: /, 'Cartão não aprovado: ') : 'Não conseguimos processar o cartão agora. Tente de novo em alguns minutos ou pague com Pix.';
         await db.from('site_orders').update({ error_message: msg.slice(0, 500) }).eq('id', o.id as string).eq('status', 'aguardando_pagamento');

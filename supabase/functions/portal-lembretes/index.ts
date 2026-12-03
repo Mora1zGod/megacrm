@@ -32,7 +32,7 @@ Deno.serve(async (req) => {
   const db = getAdminClient();
   const today = dayInAcre(), in3 = dayInAcre(3);
 
-  const { data: sites } = await db.from('site_settings').select('org_id, public_slug, portal_enabled, portal_reminder_template').eq('portal_reminders_enabled', true);
+  const { data: sites } = await db.from('site_settings').select('org_id, public_slug, portal_enabled, portal_reminder_template, portal_domain').eq('portal_reminders_enabled', true);
   const out: Array<Record<string, unknown>> = [];
   for (const s of (sites ?? []) as Array<{ org_id: string; public_slug: string | null; portal_enabled: boolean; portal_reminder_template: string }>) {
     const { data: inst } = await db.from('soc_installments').select('id, member_id, number, label, due_date, amount_cents')
@@ -44,7 +44,8 @@ Deno.serve(async (req) => {
     const byId = new Map(((mem ?? []) as Array<{ id: string; holder_name: string; holder_phone: string | null; holder_email: string | null; contract_status: string }>).map((m) => [m.id, m]));
     const { data: org } = await db.from('organizations').select('name, logo_url').eq('id', s.org_id).maybeSingle();
     const o = (org ?? { name: 'AMAI Park', logo_url: null }) as { name: string; logo_url: string | null };
-    const portalUrl = s.portal_enabled && s.public_slug ? `${await siteBase(s.org_id)}/site/${s.public_slug}/portal` : null;
+    const pd = (s as { portal_domain?: string | null }).portal_domain;
+    const portalUrl = s.portal_enabled ? (pd && /^[a-z0-9-]+\.amaipark\.com$/.test(pd) ? `https://${pd}` : s.public_slug ? `${await siteBase(s.org_id)}/site/${s.public_slug}/portal` : null) : null;
     // modelo do WhatsApp só se estiver APROVADO (senão vai por e-mail)
     const waOk = await templateApproved(db, s.org_id, s.portal_reminder_template);
     let wa = 0, mail = 0, fail = 0;

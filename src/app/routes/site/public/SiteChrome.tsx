@@ -30,7 +30,7 @@ export function Header({ base, logo, whatsapp, portal = false }: { base: string;
   return (
     <header className="sticky top-0 z-50 border-b border-[#d3e2f0] bg-white/95 backdrop-blur">
       <div className="mx-auto flex h-[68px] w-full max-w-7xl items-center gap-4 px-5 sm:px-8 lg:h-[88px]">
-        <Link to={base} aria-label="AMAI Park — início" className="flex min-w-0 shrink-0 items-center gap-2.5">
+        <Link to={base || '/'} aria-label="AMAI Park — início" className="flex min-w-0 shrink-0 items-center gap-2.5">
           <LogoBox src={logo} className="h-14 sm:h-[60px] lg:h-[76px]" />
         </Link>
         <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
@@ -85,7 +85,7 @@ export function Footer({ base, logo, tagline, whatsapp, address, phone, email, c
         <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 hidden aspect-[345/572] h-full bg-[url(/site/rodape/direita.webp)] bg-cover bg-right-bottom bg-no-repeat [mask-image:linear-gradient(to_left,black_55%,transparent)] md:block" />
         <div className="relative mx-auto grid w-full max-w-5xl grid-cols-1 gap-10 px-5 py-12 sm:px-8 md:grid-cols-[1fr_1.1fr] md:gap-16 md:py-14">
           <div className="flex flex-col items-start gap-4">
-            <Link to={base} aria-label="Início" className="inline-flex rounded-xl bg-white p-2 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5)]">
+            <Link to={base || '/'} aria-label="Início" className="inline-flex rounded-xl bg-white p-2 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5)]">
               <img src={logo} alt="AMAI Park" className="h-14 w-auto object-contain" />
             </Link>
             {tagline && <p className="max-w-xs text-sm leading-relaxed text-white/80">{tagline}</p>}
@@ -137,7 +137,7 @@ export function PageHero({ base, crumbs, title, subtitle, image, big }: {
       <div className={`relative mx-auto flex w-full max-w-7xl flex-col px-5 sm:px-8 ${big ? 'gap-4 pb-16 pt-14 sm:pb-20 sm:pt-20' : 'gap-2 pb-8 pt-8 sm:pb-10 sm:pt-10'}`}>
         <nav aria-label="Trilha de navegação">
           <ol className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-white/60">
-            <li><Link className="hover:text-[#cfeaf6]" to={base}>Início</Link></li>
+            <li><Link className="hover:text-[#cfeaf6]" to={base || '/'}>Início</Link></li>
             {crumbs.map((c) => (
               <li key={c.label} className="flex items-center gap-1.5">
                 <ChevronRight className="h-3 w-3" />

@@ -38,7 +38,10 @@ Deno.serve(async (req) => {
     try { body = await req.json(); } catch { return fail('Requisição inválida.'); }
     const action = String(body.action ?? '');
     const org = caller.orgId;
-    const webhookUrl = `${Deno.env.get('SUPABASE_URL') ?? ''}/functions/v1/getnet-webhook?org=${org}`;
+    // endereço curto do aviso (…/getnet-webhook/amai) quando o site tem apelido; o antigo (?org=<uuid>) continua valendo
+    const { data: ss } = await getAdminClient().from('site_settings').select('public_slug').eq('org_id', org).maybeSingle();
+    const slug = (ss as { public_slug?: string | null } | null)?.public_slug;
+    const webhookUrl = `${Deno.env.get('SUPABASE_URL') ?? ''}/functions/v1/getnet-webhook${slug && /^[a-z0-9-]{2,40}$/.test(slug) ? `/${slug}` : `?org=${org}`}`;
 
     if (action === 'config_status') {
       const [id, secret, seller, env, wu, cfgAt, cfgErr] = await Promise.all([

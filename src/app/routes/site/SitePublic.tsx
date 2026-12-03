@@ -14,8 +14,9 @@ import { AtracoesPage, ContatoPage, DocPage, FaqPage, OParquePage, TermosPage } 
 import './public/site.css';
 import { PortalApp } from './portal/PortalApp';
 
-export default function SitePublic() {
-  const { slug = '' } = useParams();
+export default function SitePublic({ hostSlug }: { hostSlug?: string } = {}) {
+  const params = useParams();
+  const slug = hostSlug ?? params.slug ?? '';
   const [sp] = useSearchParams();
   const preview = sp.get('previa') === '1';
   const [data, setData] = useState<SiteData | null>(null);
@@ -74,7 +75,9 @@ export default function SitePublic() {
   }
   if (!data || (preview && !draft && !previewErr)) return <div className="amai-site grid min-h-dvh place-items-center"><Loader2 className="h-9 w-9 animate-spin text-[#1b5fc8]" /></div>;
 
-  const base = `/site/${slug}`;
+  // domínio próprio (loja./associado.amaipark.com): páginas na raiz; no CRM: /site/<apelido>
+  const base = hostSlug ? '' : `/site/${slug}`;
+  const home = base || '/';
   const logo = safeMedia(content.appearance.logo) ?? '/site/logo.png';
   const s = data.site;
   const vis = content.pages;
@@ -83,7 +86,7 @@ export default function SitePublic() {
     vis.regimento.visible && content.regimento.body && { to: 'regimento', label: 'Regimento interno' },
     vis.privacidade.visible && content.privacidade.body && { to: 'privacidade', label: 'Política de privacidade' },
   ].filter(Boolean) as Array<{ to: string; label: string }>;
-  const page = (key: keyof SiteContent['pages'], el: ReactElement) => (vis[key]?.visible ? el : <Navigate to={base} replace />);
+  const page = (key: keyof SiteContent['pages'], el: ReactElement) => (vis[key]?.visible ? el : <Navigate to={home} replace />);
   const prime = <PrimePage base={base} data={data} content={content} plan={plan} tokens={tokens} />;
 
   // Portal do Associado: tela própria (sem o cabeçalho/rodapé do site)
@@ -116,7 +119,7 @@ export default function SitePublic() {
         <Route path="privacidade" element={page('privacidade', <DocPage base={base} doc={content.privacidade} label="Política de privacidade" />)} />
         <Route path="regimento" element={page('regimento', <DocPage base={base} doc={content.regimento} label="Regimento interno" />)} />
         <Route path="termos" element={<TermosPage base={base} c={content} />} />
-        <Route path="*" element={<Navigate to={base} replace />} />
+        <Route path="*" element={<Navigate to={home} replace />} />
       </Routes>
       <Footer base={base} logo={logo} tagline={content.footer.tagline} whatsapp={s.sales_whatsapp} address={s.address} links={footerLinks}
         phone={content.footer.phone || null} email={s.sales_email} social={s.social ?? null}

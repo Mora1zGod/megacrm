@@ -13,6 +13,7 @@ import { getSupabase } from '@/lib/supabase';
 import { brl, maskCpf, type SiteData } from '../siteApi';
 import { LogoBox } from '../public/SiteChrome';
 import { useCaptcha } from '@/components/Captcha';
+import { publicHost, SITE_HOME } from '@/lib/publicHosts';
 import { printHtml, renderDocHtml, renderPolicyHtml, type DocTemplate } from '../../socios/docTemplates';
 import type { Dependent } from '../../socios/sociosShared';
 
@@ -82,7 +83,7 @@ export function PortalApp({ base, slug, data }: { base: string; slug: string; da
           <img src="/portal/arte-p.jpg" alt="Mascotes do AMAI Park no parque aquático" className="h-full w-full object-cover object-[38%_62%] lg:object-[0%_60%]" />
         </picture>
         <div className="relative z-10 -mt-10 flex flex-1 justify-center px-4 pb-8 lg:mt-0 lg:min-h-dvh lg:items-center lg:justify-end lg:px-[6vw] lg:py-10 lg:[@media(max-height:820px)]:py-3">
-          <LoginBox slug={slug} onDone={signIn} logo={logo} homeHref={base} />
+          <LoginBox slug={slug} onDone={signIn} logo={logo} homeHref={publicHost()?.area === 'portal' ? SITE_HOME : (base || '/')} />
         </div>
       </div>
     );
@@ -97,7 +98,7 @@ function Shell({ logo, base, children, right }: { logo: string; base: string; ch
     <div className="amai-site min-h-dvh bg-[#f6f7fb]">
       <header className="sticky top-0 z-40 border-b border-[#e6ebf2] bg-white">
         <div className="mx-auto flex h-16 w-full max-w-[1600px] items-center gap-4 px-4 sm:px-6">
-          <Link to={base} aria-label="Ir para o site"><LogoBox src={logo} className="h-11" /></Link>
+          <Link to={publicHost()?.area === 'portal' ? '/portal' : (base || '/')} aria-label="Ir para o site"><LogoBox src={logo} className="h-11" /></Link>
           <div className="ml-auto flex items-center gap-3">{right}</div>
         </div>
       </header>

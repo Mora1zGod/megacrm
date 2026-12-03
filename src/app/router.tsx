@@ -9,6 +9,7 @@ import { useAppUser } from './providers/AppUserProvider';
 import { usePermission } from './providers/PermissionsProvider';
 import { firstAllowedPath } from './layout/nav-config';
 import { AccessGate } from './AccessGate';
+import { publicHost } from '@/lib/publicHosts';
 
 // Lazy loading the page chunks keeps the initial bundle lean.
 const SetupPage = lazyRetry(() => import('./routes/setup/SetupPage'));
@@ -149,7 +150,28 @@ function RedirectIfAuthenticated({ children }: { children: ReactElement }) {
   return children;
 }
 
+function StripSitePrefix() {
+  const loc = useLocation();
+  const rest = loc.pathname.replace(/^\/site\/[^/]+/, '') || '/';
+  return <Navigate to={`${rest}${loc.search}${loc.hash}`} replace />;
+}
+
 export function AppRouter() {
+  // Domínio público (loja./associado.amaipark.com): só as páginas públicas, na raiz do endereço (03/12/2026)
+  const ph = publicHost();
+  if (ph) {
+    return (
+      <Suspense fallback={<PageFallback />}>
+        <Routes>
+          <Route path="/recadastro/:token" element={<RequireSetup><RecadastroPage /></RequireSetup>} />
+          {ph.area === 'portal' && <Route path="/" element={<Navigate to="/portal" replace />} />}
+          {/* links antigos /site/amai/... abrem o mesmo lugar sem o prefixo */}
+          <Route path="/site/:slug/*" element={<StripSitePrefix />} />
+          <Route path="/*" element={<RequireSetup><SitePublic hostSlug={ph.slug} /></RequireSetup>} />
+        </Routes>
+      </Suspense>
+    );
+  }
   return (
     <Suspense fallback={<PageFallback />}>
       <Routes>

@@ -30,14 +30,16 @@ export async function sendMemberWelcome(db: Db, memberId: string, why: string): 
     if (!EMAIL_RE.test(to) && phone.length < 10) return { ok: false, error: 'O sócio não tem e-mail nem celular válidos. Corrija no cadastro e reenvie.' };
     const [{ data: org }, { data: st }, { data: plan }] = await Promise.all([
       db.from('organizations').select('name, logo_url').eq('id', m.org_id).maybeSingle(),
-      db.from('site_settings').select('public_slug, portal_enabled, portal_welcome_template').eq('org_id', m.org_id).maybeSingle(),
+      db.from('site_settings').select('public_slug, portal_enabled, portal_welcome_template, portal_domain').eq('org_id', m.org_id).maybeSingle(),
       m.plan_id ? db.from('soc_plans').select('name').eq('id', m.plan_id).maybeSingle() : Promise.resolve({ data: null }),
     ]);
     const o = (org ?? { name: 'AMAI Park', logo_url: null }) as { name: string; logo_url: string | null };
     const s = st as { public_slug: string | null; portal_enabled: boolean; portal_welcome_template?: string } | null;
     const planName = (plan as { name?: string } | null)?.name ?? 'seu plano';
     const first = m.holder_name.trim().split(/\s+/)[0] ?? '';
-    const portalUrl = s?.portal_enabled && s.public_slug ? `${await siteBase(m.org_id)}/site/${s.public_slug}/portal` : null;
+    // domínio próprio do portal (associado.amaipark.com) quando configurado; senão o endereço antigo no CRM
+    const pd = (s as { portal_domain?: string | null } | null)?.portal_domain;
+    const portalUrl = s?.portal_enabled ? (pd && /^[a-z0-9-]+\.amaipark\.com$/.test(pd) ? `https://${pd}` : s.public_slug ? `${await siteBase(m.org_id)}/site/${s.public_slug}/portal` : null) : null;
     const people = m.people_count && m.people_count > 0 ? ` para ${m.people_count} pessoa${m.people_count > 1 ? 's' : ''}` : '';
     const paragraphs = [
       `Olá, ${first.toUpperCase()}!`,

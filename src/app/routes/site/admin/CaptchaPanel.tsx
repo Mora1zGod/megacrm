@@ -52,7 +52,7 @@ export function CaptchaPanel({ canManage }: { canManage: boolean }) {
         {canManage && (
           <>
             <p className="text-xs text-[var(--color-text-secondary)]">
-              Na Cloudflare: <b>Turnstile → Add widget</b>, domínio <b>crm.amaipark.com</b>, modo <b>Managed</b>. Copie as duas chaves para cá.
+              Na Cloudflare: <b>Turnstile → Add widget</b>, domínios <b>crm.amaipark.com</b>, <b>loja.amaipark.com</b> e <b>associado.amaipark.com</b>, modo <b>Managed</b>. Copie as duas chaves para cá.
               A Secret Key fica guardada cifrada e não aparece de novo.
             </p>
             <div className="grid gap-3 sm:grid-cols-2">

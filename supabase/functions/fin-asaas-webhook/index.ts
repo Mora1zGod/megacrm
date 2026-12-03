@@ -16,6 +16,7 @@
 // estorno → soc_charge_refunded (parcela volta a 'aberta'), apagada/vencida → só marca a cobrança.
 // ============================================================================
 
+import { orgFromUrl } from '../_shared/org-from-url.ts';
 import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse } from '../_shared/cors.ts';
 import { getCredential } from '../_shared/credentials.ts';
@@ -37,7 +38,7 @@ const PAID_EVENTS = ['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED_
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return jsonResponse({ ok: false }, { status: 405 });
-  const org = new URL(req.url).searchParams.get('org') ?? '';
+  const org = (await orgFromUrl(req, 'fin-asaas-webhook')) ?? '';   // ?org=<uuid> ou …/fin-asaas-webhook/<apelido>
   if (!UUID_RE.test(org)) return jsonResponse({ ok: false, error: 'org inválida' }, { status: 400 });
 
   const expected = await getCredential(org, 'asaas_webhook_token').catch(() => null);

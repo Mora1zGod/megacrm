@@ -41,7 +41,7 @@ export function SettingsTab({ cms, canManage }: { cms: Cms; canManage: boolean }
     } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); } finally { setSaving(false); }
   };
   const seo = (k: 'title' | 'description', v: string) => cms.setDraft({ ...d, seo: { ...d.seo, [k]: v } });
-  const url = siteUrl(form.public_slug);
+  const url = form.site_domain ? `https://${form.site_domain}` : siteUrl(form.public_slug);
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-4 xl:grid-cols-2">
@@ -50,7 +50,18 @@ export function SettingsTab({ cms, canManage }: { cms: Cms; canManage: boolean }
             <div className="flex items-center gap-3 rounded-[var(--radius-control)] bg-[var(--color-surface-hover)] px-3 py-2 text-sm"><span className="flex-1 font-medium">Site no ar</span><Toggle label="Site no ar" on={form.enabled} disabled={ro} onChange={(v) => set('enabled', v)} /></div>
             <F label="Apelido (endereço do site)" help="O site fica em /site/apelido."><input className={fieldCls} disabled={ro} value={form.public_slug ?? ''} onChange={(e) => set('public_slug', e.target.value.toLowerCase())} /></F>
             <F label="Endereço atual"><a href={url} target="_blank" rel="noreferrer" className="flex h-10 items-center gap-1 truncate text-sm font-medium text-[var(--accent-primary)]">{url}<ExternalLink className="h-3.5 w-3.5 shrink-0" /></a></F>
-            <p className="text-xs text-[var(--color-text-muted)]">Domínio próprio (amaipark.com): depende de apontar o DNS. Não é alterado por esta tela — peça quando quiser trocar.</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <F label="Domínio do site de vendas" help="Ex.: loja.amaipark.com — só depois do DNS e da Vercel prontos.">
+                <select className={fieldCls} disabled={ro} value={form.site_domain ?? ''} onChange={(e) => set('site_domain', e.target.value || null)}>
+                  <option value="">Não usar (fica em crm.amaipark.com/site/…)</option><option value="loja.amaipark.com">loja.amaipark.com</option>
+                </select>
+              </F>
+              <F label="Domínio do Portal do Associado" help="Ex.: associado.amaipark.com — vai nos links de boas-vindas e avisos.">
+                <select className={fieldCls} disabled={ro} value={form.portal_domain ?? ''} onChange={(e) => set('portal_domain', e.target.value || null)}>
+                  <option value="">Não usar (fica em crm.amaipark.com/site/…/portal)</option><option value="associado.amaipark.com">associado.amaipark.com</option>
+                </select>
+              </F>
+            </div>
           </div>
         </Panel>
         <Panel icon={<Store className="h-5 w-5" />} title="Contato e empresa">

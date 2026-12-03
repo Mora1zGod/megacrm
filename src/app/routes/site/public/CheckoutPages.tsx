@@ -554,7 +554,7 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
                 <WhatsIcon className="h-5 w-5" />{ck.paid_cta}
               </a>
             )}
-            <Link className="mx-auto text-sm font-semibold text-[#12243d]/60 underline-offset-2 hover:text-[#1b5fc8] hover:underline" to={base}>Voltar ao site</Link>
+            <Link className="mx-auto text-sm font-semibold text-[#12243d]/60 underline-offset-2 hover:text-[#1b5fc8] hover:underline" to={base || '/'}>Voltar ao site</Link>
           </div>
         </div>
         {justPaid && <AllSetModal onClose={() => setJustPaid(false)} />}

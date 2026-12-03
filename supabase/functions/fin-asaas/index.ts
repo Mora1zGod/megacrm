@@ -52,7 +52,9 @@ Deno.serve(async (req) => {
     }
     const db = getAdminClient();
     const action = String(body.action ?? '');
-    const webhookUrl = `${Deno.env.get('SUPABASE_URL') ?? ''}/functions/v1/fin-asaas-webhook?org=${caller.orgId}`;
+    const { data: ss } = await db.from('site_settings').select('public_slug').eq('org_id', caller.orgId).maybeSingle();
+    const slug = (ss as { public_slug?: string | null } | null)?.public_slug;
+    const webhookUrl = `${Deno.env.get('SUPABASE_URL') ?? ''}/functions/v1/fin-asaas-webhook${slug && /^[a-z0-9-]{2,40}$/.test(slug) ? `/${slug}` : `?org=${caller.orgId}`}`;
 
     // ------------------------------------------------------------ configuração
     if (action === 'config_status') {

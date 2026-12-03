@@ -8,6 +8,7 @@
 // Negado → guarda o motivo no pedido (segue aguardando: o cliente pode tentar outro cartão).
 // Respostas: 200 = recebido (inclusive ignorado); 401 = credencial errada; 500 = falha nossa (a Getnet reenvia).
 // ============================================================================
+import { orgFromUrl } from '../_shared/org-from-url.ts';
 import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse } from '../_shared/cors.ts';
 import { getCredential } from '../_shared/credentials.ts';
@@ -45,7 +46,7 @@ function authorizedRecord(j: Record<string, unknown>): Record<string, unknown> |
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return jsonResponse({ ok: false }, { status: 405 });
-  const org = new URL(req.url).searchParams.get('org') ?? '';
+  const org = (await orgFromUrl(req, 'getnet-webhook')) ?? '';   // ?org=<uuid> ou …/getnet-webhook/<apelido>
   if (!UUID_RE.test(org)) return jsonResponse({ ok: false }, { status: 404 });
 
   // ---------------------------------------------------------------- autenticação
