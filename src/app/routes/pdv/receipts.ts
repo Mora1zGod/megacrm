@@ -48,20 +48,20 @@ function css(paper: 80 | 58) {
   return `@page{size:${paper}mm auto;margin:0}
 *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 html,body{margin:0;padding:0;background:#fff;color:#000}
-body{width:${paper}mm;font:600 ${paper === 80 ? 13 : 11}px/1.3 Arial,Helvetica,sans-serif;-webkit-font-smoothing:none;text-rendering:geometricPrecision}
+body{width:${paper}mm;font:600 ${paper === 80 ? 16 : 13}px/1.3 Arial,Helvetica,sans-serif;-webkit-font-smoothing:none;text-rendering:geometricPrecision}
 .pg{width:${w}mm;margin:0 auto;padding:3mm 0 6mm}
 .pg+.pg{break-before:page;page-break-before:always}
-.c{text-align:center}.r{text-align:right}.b{font-weight:800}.s{font-size:.85em}.xs{font-size:.76em;line-height:1.25}
-.big{font-size:1.55em;font-weight:800}.huge{font-size:2em;font-weight:900;letter-spacing:.5px}
+.c{text-align:center}.r{text-align:right}.b{font-weight:800}.s{font-size:.9em}.xs{font-size:.8em;line-height:1.3}
+.big{font-size:1.45em;font-weight:800}.huge{font-size:1.8em;font-weight:900;letter-spacing:.5px}
 .hr{border-top:2px dashed #000;margin:2mm 0}.hr2{border-top:2px solid #000;margin:2mm 0}
 .inv{background:#000;color:#fff;font-weight:800;text-align:center;padding:1.2mm 0;letter-spacing:.6px}
 .box{border:2px solid #000;padding:1.6mm;text-align:center;margin:2mm 0}
 .row{display:flex;justify-content:space-between;gap:2mm}.row>span:first-child{flex:1;min-width:0}
 table{width:100%;border-collapse:collapse}td{vertical-align:top;padding:.4mm 0}
 .qr{width:${paper === 80 ? 46 : 36}mm;height:${paper === 80 ? 46 : 36}mm;margin:2mm auto}.qr svg{width:100%;height:100%}
-.mono{font-family:'Courier New',monospace;font-weight:700;white-space:pre-wrap;font-size:${paper === 80 ? 11 : 9}px;line-height:1.2}
+.mono{font-family:'Courier New',monospace;font-weight:700;white-space:pre-wrap;font-size:${paper === 80 ? 13 : 10.5}px;line-height:1.2}
 .sig{margin-top:9mm;border-top:2px solid #000;text-align:center;font-size:.8em;padding-top:.8mm}
-.logo{display:block;margin:0 auto 1.5mm;max-width:30mm;max-height:14mm;filter:grayscale(1) contrast(1.4)}`;
+.logo{display:block;margin:0 auto 1.5mm;max-width:36mm;max-height:17mm;filter:grayscale(1) contrast(1.4)}`;
 }
 
 function head(h: Header) {
