@@ -28,7 +28,8 @@
     <!-- Site/portal/recadastro públicos: tela clara já no 1º quadro (sem o fundo escuro do CRM enquanto carrega) -->
     <script>
       (function () {
-        if (!/^\/(site|recadastro|cadastro)(\/|$)/.test(location.pathname)) return;
+        // também nos domínios públicos (loja./associado.amaipark.com), que abrem o site na raiz
+        if (!/^\/(site|recadastro|cadastro)(\/|$)/.test(location.pathname) && !/^(loja|associado)\.amaipark\.com$/i.test(location.hostname)) return;
         var d = document.documentElement;
         d.setAttribute('data-theme', 'light'); d.setAttribute('data-public', '1');
         document.querySelector('meta[name="theme-color"]').setAttribute('content', '#FFFFFF');

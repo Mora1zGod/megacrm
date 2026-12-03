@@ -1,9 +1,10 @@
 // Site público + venda dos passaportes — /site/:slug/*  (reprodução de amaipark.com/amai-prime, pacote 02/12/2026)
 // Dados: Edge Function site-public (vitrine de Planos e passaportes + conteúdo PUBLICADO de Parque → Site e vendas).
 // Prévia: ?previa=1 com a equipe logada (site.view) mostra o RASCUNHO, lido direto de site_content pelo RLS.
+import { PublicLoading } from '@/components/PublicLoading';
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { Eye, Loader2 } from 'lucide-react';
+import { Eye } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
 import { callSite, type SiteData, type SitePlan } from './siteApi';
 import { planTokens, safeMedia, withDefaults, type SiteContent } from './siteContent';
@@ -73,7 +74,7 @@ export default function SitePublic({ hostSlug }: { hostSlug?: string } = {}) {
       </div>
     );
   }
-  if (!data || (preview && !draft && !previewErr)) return <div className="amai-site grid min-h-dvh place-items-center"><Loader2 className="h-9 w-9 animate-spin text-[#1b5fc8]" /></div>;
+  if (!data || (preview && !draft && !previewErr)) return <PublicLoading />;
 
   // domínio próprio (loja./associado.amaipark.com): páginas na raiz; no CRM: /site/<apelido>
   const base = hostSlug ? '' : `/site/${slug}`;
