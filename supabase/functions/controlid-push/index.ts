@@ -133,7 +133,13 @@ Deno.serve(async (req) => {
     }
     if (req.method === 'POST' && action === 'result') {
       let body: { uuid?: string; endpoint?: string; response?: unknown; error?: unknown } = {};
-      try { body = await req.json(); } catch { /* corpo vazio */ }
+      const raw = await req.text();
+      try { body = raw ? JSON.parse(raw) : {}; } catch { /* corpo que não é JSON */ }
+      // A doc da Control iD não diz se uuid/endpoint vêm no corpo ou na URL (o exemplo só tem "response"): aceita os dois.
+      if (!body.uuid) body.uuid = url.searchParams.get('uuid') ?? undefined;
+      if (!body.endpoint) body.endpoint = url.searchParams.get('endpoint') ?? undefined;
+      log('result_in', { device: d.id, uuid: body.uuid ?? null, endpoint: body.endpoint ?? null, keys: Object.keys(body), bytes: raw.length,
+                         query: [...url.searchParams.keys()] });
       await handleResult(db, d, body, touch);
       await db.from('ponto_devices').update(touch).eq('id', d.id);
       return empty();
@@ -286,12 +292,27 @@ async function nextCommand(db: any, d: Device, uuid: string, touch: Record<strin
 // deno-lint-ignore no-explicit-any
 async function handleResult(db: any, d: Device, body: { uuid?: string; endpoint?: string; response?: unknown; error?: unknown }, touch: Record<string, unknown>) {
   const uuid = String(body.uuid ?? '');
-  if (!uuid) return;
-  const { data: rows } = await db.from('ponto_device_cmds')
-    .select('id, kind, employee_id, body')
-    .eq('device_id', d.id).eq('uuid', uuid).eq('status', 'sent');
-  const cmds = (rows ?? []) as { id: number; kind: string; employee_id: string | null; body: Record<string, unknown> | null }[];
-  if (!cmds.length) return;
+  type Row = { id: number; kind: string; employee_id: string | null; body: Record<string, unknown> | null; uuid?: string | null };
+  let cmds: Row[] = [];
+  if (uuid) {
+    const { data: rows } = await db.from('ponto_device_cmds')
+      .select('id, kind, employee_id, body, uuid')
+      .eq('device_id', d.id).eq('uuid', uuid).eq('status', 'sent');
+    cmds = (rows ?? []) as Row[];
+  }
+  if (!cmds.length) {
+    // Sem uuid (ou uuid que não bate): o aparelho executa UM comando por vez — é o último entregue a ele
+    // (com o mesmo endpoint, quando o aparelho informa). Pega todas as linhas desse mesmo envio (mesmo uuid).
+    let q = db.from('ponto_device_cmds').select('id, kind, employee_id, body, uuid, endpoint')
+      .eq('device_id', d.id).eq('status', 'sent').order('sent_at', { ascending: false }).limit(1);
+    if (body.endpoint) q = q.eq('endpoint', String(body.endpoint).replace(/\.fcgi$/, ''));
+    const { data: last } = await q;
+    const top = ((last ?? []) as Row[])[0];
+    if (!top) { log('result_unmatched', { device: d.id, uuid }); return; }
+    const { data: same } = await db.from('ponto_device_cmds').select('id, kind, employee_id, body, uuid')
+      .eq('device_id', d.id).eq('status', 'sent').eq('uuid', top.uuid ?? '');
+    cmds = ((same ?? []) as Row[]).length ? (same as Row[]) : [top];
+  }
 
   const errText = body.error ? (typeof body.error === 'string' ? body.error : JSON.stringify(body.error)).slice(0, 500) : null;
   const resp = parseResponse(body.response);
