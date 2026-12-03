@@ -5,7 +5,7 @@ import { withDefaults, type SiteContent } from '../siteContent';
 
 export interface SiteSettingsRow {
   org_id: string; enabled: boolean; public_slug: string | null; sales_whatsapp: string | null; sales_email: string | null; address: string | null;
-  social: { instagram?: string; facebook?: string; youtube?: string }; pix_enabled: boolean; card_enabled: boolean; card_provider?: 'asaas' | 'getnet'; card_max_installments: number;
+  social: { instagram?: string; facebook?: string; youtube?: string; tiktok?: string }; pix_enabled: boolean; card_enabled: boolean; card_provider?: 'asaas' | 'getnet'; card_max_installments: number;
   pix_discount_pct: number; company_doc: string | null; sales_enabled: boolean; featured_plan_id: string | null; ga4_id: string | null; meta_pixel_id: string | null;
   carne_enabled?: boolean; carne_entry_pct?: number; carne_installments?: number; portal_enabled?: boolean; portal_otp_template?: string; portal_reminders_enabled?: boolean; portal_reminder_template?: string;
   visit_enabled?: boolean; visit_days_ahead?: number; visit_daily_capacity?: number | null; visit_closed_weekdays?: number[]; parking_enabled?: boolean; parking_price_cents?: number | null; parking_discounts?: Record<string, number>; parking_days_ahead?: number;

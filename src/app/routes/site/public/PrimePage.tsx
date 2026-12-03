@@ -1,8 +1,8 @@
 // Página do AMAI PRIME (= Home): capa + painel de contratação (etapa 1). Reprodução de amaipark.com/amai-prime (pacote 02/12/2026).
 // Preço, lote, vigência, limite de pessoas e idade de gratuidade vêm do plano em Planos e passaportes (vitrine soc_public_plans).
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlarmClock, ArrowRight, CalendarDays, Check, Flame, Info, Lock, Star, UserRound } from 'lucide-react';
+import { AlarmClock, ArrowRight, Barcode, CalendarDays, Check, CreditCard, Flame, Info, Lock, Star, UserRound, Users, UsersRound } from 'lucide-react';
 import { brl, carneSplit, pixPrice, saveDraft, loadDraft, type SiteData, type SitePlan, type SitePrice } from '../siteApi';
 import { fill, planLabel, peopleShort, safeMedia, type SiteContent, type Tokens } from '../siteContent';
 import { WhatsIcon, wa, WA_HELLO } from './SiteChrome';
@@ -165,15 +165,32 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
 
           {question && <div className="text-center"><h2 className="text-[1.4rem] max-sm:leading-tight sm:text-3xl"><Rich text={question} hl="" /></h2></div>}
 
-          <div className="rounded-[1.5rem] bg-[#10366f] p-4 sm:p-6 lg:p-5">
+          <div className="sm:rounded-[1.5rem] sm:bg-[#10366f] sm:p-6 lg:p-5">
             {panel && <p className="hidden pb-4 text-center font-display text-lg font-bold text-white sm:block sm:text-xl lg:pb-3 lg:[@media(max-height:800px)]:hidden"><Rich text={panel} /></p>}
             {!plan ? (
               <div className="rounded-[1.5rem] bg-white p-6 text-center text-sm text-[#12243d]/70">Nenhum passaporte à venda pelo site neste momento.</div>
             ) : (
               <>
-                <div className="sticky top-[68px] z-20 -mx-4 mb-4 bg-[#10366f] px-4 pb-3 pt-1 sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:px-0 lg:pb-0 lg:pt-0">
-                  <p className="pb-2 text-center text-[11px] font-bold uppercase tracking-wide text-white/60">Quantas pessoas</p>
-                  <ul className="grid auto-cols-fr grid-flow-col gap-1.5 sm:gap-2.5">
+                <div className="mb-4 sm:sticky sm:top-[68px] sm:z-20 sm:-mx-6 sm:bg-[#10366f] sm:px-6 sm:pb-3 sm:pt-1 lg:static lg:mx-0 lg:px-0 lg:pb-0 lg:pt-0">
+                  <p className="hidden pb-2 text-center text-[11px] font-bold uppercase tracking-wide text-white/60 sm:block">Quantas pessoas</p>
+                  {/* celular: grade de cartões com ícone (modelo das telas do Gabriel, 03/12/2026) */}
+                  <ul className="grid grid-cols-3 gap-2.5 sm:hidden">
+                    {slots.map((n) => {
+                      const on = n === people; const avail = byPeople.has(n);
+                      return (
+                        <li key={n}>
+                          <button type="button" aria-pressed={on} disabled={!avail} onClick={() => pickPeople(n)}
+                            className={`flex h-[84px] w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border-2 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${on
+                              ? 'border-[#1b5fc8] bg-[#1b5fc8] text-white shadow-[0_8px_18px_-8px_rgba(27,95,200,0.8)]'
+                              : 'border-[#d3e2f0] bg-white text-[#0a2350] hover:border-[#1b5fc8]/50'}`}>
+                            {n === 1 ? <UserRound className="h-6 w-6" strokeWidth={1.8} /> : n === 2 ? <Users className="h-6 w-6" strokeWidth={1.8} /> : <UsersRound className="h-6 w-6" strokeWidth={1.8} />}
+                            <span className="font-display text-[13px] font-bold">{n} {n === 1 ? 'pessoa' : 'pessoas'}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <ul className="hidden auto-cols-fr grid-flow-col gap-1.5 sm:grid sm:gap-2.5">
                     {slots.map((n) => {
                       const on = n === people; const avail = byPeople.has(n);
                       return (
@@ -194,7 +211,7 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
                       );
                     })}
                   </ul>
-                  <p className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-white/70">
+                  <p className="mt-2 hidden flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-white/70 sm:flex">
                     <span className="flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-xs text-white">
                       <UserRound className="h-3.5 w-3.5" />Seu {first(plan.name)} terá <strong className="font-bold text-[#f6c60e]">{people} {people === 1 ? 'pessoa' : 'pessoas'}</strong> no total.
                     </span>
@@ -202,19 +219,24 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 rounded-[1.5rem] bg-white p-4 sm:gap-5 sm:p-6 lg:grid-cols-[300px_1fr]">
-                  {/* resumo compacto (celular) */}
-                  <div className="rounded-[1.5rem] border border-[#d3e2f0] px-3.5 py-2 sm:hidden">
-                    <p className="flex items-center justify-between gap-2">
-                      <span className="flex min-w-0 items-center gap-1.5 font-display text-[15px] font-bold leading-tight text-[#0a2350]">
-                        <Check className="h-3.5 w-3.5 shrink-0 text-[#ef5b35]" strokeWidth={3} aria-label="Você selecionou" />{people === 1 ? 'Plano Individual' : `Família até ${people}`}
+                <div className="grid grid-cols-1 gap-4 sm:gap-5 sm:rounded-[1.5rem] sm:bg-white sm:p-6 lg:grid-cols-[300px_1fr]">
+                  {/* resumo do celular: plano escolhido, vigência, preço e Pix */}
+                  <div className="rounded-2xl border-2 border-[#f6c60e]/70 bg-white p-4 shadow-[0_10px_30px_-18px_rgba(10,35,80,0.5)] sm:hidden">
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#e7f1fa] text-[#1b5fc8]"><Users className="h-5 w-5" /></span>
+                      <span className="min-w-0">
+                        <span className="block font-display text-[15px] font-bold leading-tight text-[#0a2350]">{first(plan.name)} — {people} {people === 1 ? 'pessoa' : 'pessoas'}</span>
+                        <span className="block text-xs text-[#12243d]/55">{[tokens.vigencia, price?.lote != null ? `Lote ${price.lote}` : null].filter(Boolean).join(' · ')}</span>
                       </span>
-                      {price?.lote != null && <span className="shrink-0 whitespace-nowrap rounded-full bg-[#e7f1fa] px-2 py-0.5 text-[10px] font-bold text-[#0a2350]">Lote {price.lote}</span>}
-                    </p>
-                    <p className="mt-0.5 flex items-baseline justify-between gap-2 text-[11px] text-[#12243d]/55">
-                      <span>{peopleShort(people)}</span>
-                      {price && <span className="shrink-0 font-display text-sm font-bold text-[#0a2350] tabular-nums">{brl(price.price_cents)}</span>}
-                    </p>
+                    </div>
+                    {price && <p className="mt-3 text-center font-display text-[1.7rem] font-extrabold leading-none text-[#0a2350] tabular-nums">{brl(price.price_cents)}</p>}
+                    {price && pay.pix && pay.pct > 0 && (
+                      <p className="mt-3 rounded-xl bg-[#43a83c]/10 px-3 py-2 text-center">
+                        <span className="block text-[11px] font-semibold text-[#12243d]/60">No Pix ({String(pay.pct).replace('.', ',')}% de desconto):</span>
+                        <span className="block font-display text-xl font-extrabold text-[#2b8a26] tabular-nums">{brl(pixPrice(price.price_cents, pay.pct))}</span>
+                      </p>
+                    )}
+                    {free && <p className="mt-2 text-center text-xs font-semibold text-[#43a83c]">{free}</p>}
                   </div>
                   {/* resumo (tablet/computador) */}
                   <div className="hidden flex-col rounded-[1.5rem] border border-[#d3e2f0] p-4 sm:flex">
@@ -236,7 +258,7 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
                     </div>
                   </div>
                   <div>
-                    <p className="text-sm font-bold text-[#0a2350]">Escolha a forma de pagamento</p>
+                    <p className="font-display text-lg font-bold text-[#0a2350] sm:font-sans sm:text-sm">Como você prefere pagar?</p>
                     {!data.can_buy || !(pay.pix || pay.card) ? (
                       <div className="mt-3 rounded-[1.5rem] border-2 border-dashed border-[#d3e2f0] px-4 py-4 text-sm text-[#12243d]/70">
                         {content.checkout.sales_closed_text}
@@ -249,18 +271,18 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
                     ) : (
                       <div ref={payRef} role="radiogroup" aria-label="Forma de pagamento" className="mt-3 flex scroll-mt-40 flex-col gap-2.5 lg:grid lg:grid-cols-2">
                         {pay.pix && price && (
-                          <PayOption on={method === 'pix'} onClick={() => pickMethod('pix')} title="PIX à vista"
+                          <PayOption icon={<PixIcon className="h-6 w-6 text-[#32bcad]" />} badge={pay.pct > 0 ? `${String(pay.pct).replace('.', ',')}% de desconto` : undefined} on={method === 'pix'} onClick={() => pickMethod('pix')} title="PIX à vista"
                             sub={pay.pct > 0 ? `${String(pay.pct).replace('.', ',')}% de desconto` : 'Pagamento à vista'}
                             total={`Total: ${brl(pixPrice(price.price_cents, pay.pct))}`} />
                         )}
                         {pay.card && price && (
-                          <PayOption on={method === 'card'} onClick={() => pickMethod('card')} title="Cartão de crédito"
+                          <PayOption icon={<CreditCard className="h-6 w-6 text-[#1b5fc8]" />} on={method === 'card'} onClick={() => pickMethod('card')} title="Cartão de crédito"
                             sub={pay.maxInst > 1 ? `Em até ${pay.maxInst}x de ${brl(Math.ceil(price.price_cents / pay.maxInst))} sem juros` : `À vista: ${brl(price.price_cents)}`} />
                         )}
                         {pay.carne && price && (() => {
                           const k = carneSplit(price.price_cents, pay.carne.entry_pct, pay.carne.installments);
                           return (
-                            <PayOption on={method === 'carne'} onClick={() => pickMethod('carne')} title="Carnê de boleto"
+                            <PayOption icon={<Barcode className="h-6 w-6 text-[#0a2350]" />} on={method === 'carne'} onClick={() => pickMethod('carne')} title="Carnê de boleto"
                               sub={`Entrada de ${String(k.pct).replace('.', ',')}% à vista + saldo em até ${k.n}x no boleto`}
                               detail={method === 'carne' ? `Entrada de ${String(k.pct).replace('.', ',')}%: ${brl(k.entry)} + ${k.n}x de ${brl(k.each)}` : undefined} />
                           );
@@ -284,12 +306,17 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
 
 const first = (name: string) => name.split(' ').slice(0, 2).join(' ').replace(/^AMAI /, '') || name;
 
-function PayOption({ on, onClick, title, sub, total, detail }: { on: boolean; onClick: () => void; title: string; sub: string; total?: string; detail?: string }) {
+function PixIcon({ className }: { className?: string }) {
+  return <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}><path d="M12 2.6 7.9 6.7a2.4 2.4 0 0 1 1.7.7L12 9.8l2.4-2.4a2.4 2.4 0 0 1 1.7-.7zM5.6 8.2 2.6 11.2a1.1 1.1 0 0 0 0 1.6l3 3h1.3a1.6 1.6 0 0 0 1.1-.5l2.4-2.4a1.4 1.4 0 0 1 2 0l2.4 2.4a1.6 1.6 0 0 0 1.1.5h1.5l3-3a1.1 1.1 0 0 0 0-1.6l-3-3h-1.5a1.6 1.6 0 0 0-1.1.5l-2.4 2.4a1.4 1.4 0 0 1-2 0L8 8.7a1.6 1.6 0 0 0-1.1-.5zm2.3 9.1L12 21.4l4.1-4.1a2.4 2.4 0 0 1-1.7-.7L12 14.2l-2.4 2.4a2.4 2.4 0 0 1-1.7.7z" /></svg>;
+}
+
+function PayOption({ on, onClick, title, sub, total, detail, icon, badge }: { on: boolean; onClick: () => void; title: string; sub: string; total?: string; detail?: string; icon?: ReactNode; badge?: string }) {
   return (
     <button type="button" role="radio" aria-checked={on} onClick={onClick}
       className={`flex w-full cursor-pointer items-center gap-3 rounded-[1.5rem] border-2 px-4 py-2.5 text-left transition-colors sm:py-3 lg:[@media(max-height:740px)]:py-2 ${on ? 'border-[#f6c60e] bg-[#f6c60e]/10' : 'border-[#d3e2f0] bg-white hover:border-[#0f6d7c]/40'}`}>
+      {icon && <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#f4f8fc]">{icon}</span>}
       <span className="min-w-0 flex-1">
-        <span className="block font-display text-[15px] font-bold leading-tight text-[#0a2350]">{title}</span>
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-display text-[15px] font-bold leading-tight text-[#0a2350]">{title}{badge && <span className="rounded-full bg-[#43a83c]/12 px-2 py-0.5 font-sans text-[10px] font-bold text-[#2b8a26]">{badge}</span>}</span>
         <span className="mt-0.5 block text-xs leading-snug text-[#12243d]/60 tabular-nums">{sub}</span>
         {total && <span className="mt-1 block font-display text-lg font-extrabold leading-tight text-[#43a83c] tabular-nums">{total}</span>}
         {detail && <span className="mt-1.5 block rounded-lg bg-white/80 px-2.5 py-1.5 text-xs font-semibold leading-snug text-[#0a2350] tabular-nums">{detail}</span>}

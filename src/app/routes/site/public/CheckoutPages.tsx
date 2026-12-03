@@ -23,7 +23,7 @@ async function lookupCepFast(cep: string) {
 }
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, CircleCheck, Clock, Copy, CreditCard, FileText, Loader2, Lock, Pencil, QrCode, RefreshCw, ShieldCheck, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CircleCheck, Clock, Copy, CreditCard, FileText, Loader2, Lock, Pencil, QrCode, RefreshCw, ScanFace, Share2, ShieldCheck, Users, X } from 'lucide-react';
 import { lookupCep } from '@/lib/cnpj-lookup';
 import {
   brl, callSite, cpfOk, dateOk, lastOrder, loadDraft, maskCep, maskCpf, maskDate, maskPhone, ORDER_STATUS, carneSplit, pixPrice, rememberedCpf, rememberOrder, orderTok, rememberOrderTok,
@@ -300,6 +300,39 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
 
 // Documentos do contrato DENTRO do site (como no Pocket): o modelo publicado em Planos preenchido com os dados do comprador,
 // em abas Contrato / Regimento / Privacidade. O HTML é gerado aqui e mostrado num quadro sem scripts (sandbox).
+// Documento dentro do site (contrato/política): no celular (≤ 640 px) sem moldura, margem de 16 px, texto à esquerda com hifenização,
+// letra 15,5 px, campos em branco cada um na sua linha com o traço na largura disponível, logo em cima do "AMAI PARK". No computador
+// fica igual ao documento oficial (os traços continuam "________________"). Impressão bloqueada.
+const DOC_FRAME = 'h-[60vh] w-full rounded-[1rem] border border-[#d3e2f0] bg-white max-sm:-mx-4 max-sm:h-[calc(100dvh-8.5rem)] max-sm:w-[calc(100%+2rem)] max-sm:rounded-none max-sm:border-0 max-sm:border-t';
+const DOC_MOBILE_CSS = `
+  @media print { html, body { display: none !important; } }
+  .bl::before { content: '________________'; } .mi { display: inline; }
+  @media (max-width: 640px) {
+    body { padding: 16px !important; font-size: 15.5px !important; line-height: 1.5 !important; }
+    p, li, ul.ls li, ol.ls li { text-align: left !important; hyphens: auto; -webkit-hyphens: auto; overflow-wrap: break-word; }
+    .ttl h1 { font-size: 21px !important; line-height: 1.25; } .ttl .s1, .ttl .s3 { font-size: 13px !important; } .ttl .s2 { font-size: 15px !important; }
+    .rot, h2, .cap { font-size: 14px !important; } .ficha, .meta, table.dp { font-size: 14.5px !important; }
+    .meta { text-align: left !important; } .meta .sep { display: none; }
+    .meta .mi { display: flex; align-items: flex-end; gap: 8px; white-space: nowrap; margin: 6px 0; }
+    .meta .mi .bl, .ficha .bl { flex: 1; } .ficha div:has(.bl) { display: flex; align-items: flex-end; gap: 8px; white-space: nowrap; }
+    .bl { display: inline-block; min-width: 56px; width: 9em; max-width: 100%; height: 1.1em; border-bottom: 1px solid #555; vertical-align: baseline; }
+    .meta .mi .bl, .ficha .bl { width: auto; }
+    .bl::before { content: ''; }
+    .hd { display: flex !important; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: 12px !important; }
+    .hd img { order: -1; height: 44px !important; } .hd .r { text-align: center !important; } .hd .r:empty { display: none; }
+    .wm img { width: 90%; }
+  }`;
+function mobileDoc(html: string): string {
+  const at = html.indexOf('<body');   // só no corpo: o cabeçalho tem CSS (rodapé de impressão com "____")
+  if (at < 0) return html;
+  const out = html.slice(0, at) + html.slice(at)
+    .replace(/<span class="blank">_+<\/span>/g, '<span class="blank bl"></span>')
+    .replace(/<div class="meta">([\s\S]*?)<\/div>/g, (_m, inner: string) =>
+      `<div class="meta">${inner.split(/\s+[•·|]\s+/).map((x) => `<span class="mi">${x.replace(/_{4,}/g, '<span class="bl"></span>')}</span>`).join('<span class="sep"> • </span>')}</div>`)
+    .replace(/_{10,}/g, '<span class="bl"></span>');
+  return out.replace('</head>', `<style>${DOC_MOBILE_CSS}</style></head>`);
+}
+
 function DocsViewer({ plan, people, total, holder, regimento, privacidade, base }: {
   plan: SitePlan; people: number; total: number; holder: NonNullable<ReturnType<typeof loadDraft>>['holder'];
   regimento: { title: string; body: string } | null; privacidade: { title: string; version: string; published: string; body: string; subtitle?: string; header_right?: string; footer?: string } | null; base: string;
@@ -335,13 +368,13 @@ function DocsViewer({ plan, people, total, holder, regimento, privacidade, base 
         </div>
       )}
       {tab === 'contrato' && (html
-        ? <iframe title="Contrato" sandbox="" srcDoc={html.replace('</head>', '<style>@media print{html,body{display:none!important}}</style></head>')} className="h-[60vh] w-full rounded-[1rem] border border-[#d3e2f0] bg-white" />
+        ? <iframe title="Contrato" sandbox="" srcDoc={mobileDoc(html)} className={DOC_FRAME} />
         : plan.contract
           ? <a href={plan.contract.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-[1rem] border border-[#d3e2f0] px-4 py-3 text-sm font-semibold text-[#1b5fc8]"><FileText className="h-4 w-4" />{plan.contract.title || 'Contrato'}</a>
           : <p className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm text-[#b53a1d]">O contrato deste plano ainda não foi publicado. Fale com a nossa equipe antes de comprar.</p>)}
       {tab === 'regimento' && regimento && <div className="h-[60vh] overflow-auto whitespace-pre-line rounded-[1rem] border border-[#d3e2f0] bg-white p-5 text-sm leading-relaxed text-[#12243d]/85"><p className="mb-3 font-bold text-[#0a2350]">{regimento.title}</p>{regimento.body}</div>}
       {tab === 'privacidade' && privacidade && (/^## /m.test(privacidade.body)
-        ? <iframe title="Política de privacidade" sandbox="" srcDoc={renderPolicyHtml(privacidade)} className="h-[60vh] w-full rounded-[1rem] border border-[#d3e2f0] bg-white" />
+        ? <iframe title="Política de privacidade" sandbox="" srcDoc={mobileDoc(renderPolicyHtml(privacidade))} className={DOC_FRAME} />
         : <div className="h-[60vh] overflow-auto whitespace-pre-line rounded-[1rem] border border-[#d3e2f0] bg-white p-5 text-sm leading-relaxed text-[#12243d]/85"><p className="mb-3 font-bold text-[#0a2350]">{privacidade.title}</p>{privacidade.body}</div>)}
       <p className="mt-3 text-xs text-[#12243d]/55">Você recebe a via do contrato no Portal do Associado depois da compra. <a className="underline" href={`${base}/termos`} target="_blank" rel="noreferrer">Termos de uso</a></p>
     </div>
@@ -367,12 +400,13 @@ function Dialog({ title, children, onClose }: { title: string; children: ReactNo
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); }, []);
   return (
-    <dialog ref={ref} onClose={onClose} onCancel={onClose} className="m-auto w-[min(44rem,calc(100vw-2rem))] rounded-[1.5rem] p-0 shadow-2xl backdrop:bg-[#0a2350]/60 backdrop:backdrop-blur-sm">
-      <div className="flex items-center justify-between gap-3 border-b border-[#d3e2f0] px-6 py-4">
+    // celular (até 640 px): tela cheia, título fixo e o conteúdo rola por dentro (03/12/2026)
+    <dialog ref={ref} onClose={onClose} onCancel={onClose} className="m-auto w-[min(44rem,calc(100vw-2rem))] rounded-[1.5rem] p-0 shadow-2xl backdrop:bg-[#0a2350]/60 backdrop:backdrop-blur-sm max-sm:m-0 max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:w-full max-sm:max-w-full max-sm:rounded-none max-sm:open:flex max-sm:open:flex-col">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#d3e2f0] px-6 py-4 max-sm:py-2 max-sm:pl-4 max-sm:pr-2">
         <p className="font-display text-lg font-bold text-[#0a2350]">{title}</p>
-        <button type="button" aria-label="Fechar" onClick={() => ref.current?.close()} className="rounded-full p-1.5 text-[#12243d]/60 hover:bg-[#e7f1fa]"><X className="h-5 w-5" /></button>
+        <button type="button" aria-label="Fechar" onClick={() => ref.current?.close()} className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-[#12243d]/60 hover:bg-[#e7f1fa]"><X className="h-5 w-5" /></button>
       </div>
-      <div className="max-h-[70vh] overflow-y-auto px-6 py-5">{children}</div>
+      <div className="max-h-[70vh] overflow-y-auto px-6 py-5 max-sm:max-h-none max-sm:min-h-0 max-sm:flex-1 max-sm:px-4 max-sm:py-4">{children}</div>
     </dialog>
   );
 }
@@ -494,11 +528,19 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
               </div>
             )}
             {data.portal && !order.carne && (
-              <Link to={`${base}/portal`} className="flex w-full items-center justify-center gap-2.5 rounded-full bg-[#1b5fc8] px-6 py-4 font-display text-base font-bold text-white transition-opacity hover:opacity-90">
-                <Users className="h-5 w-5" />Abrir o Portal do Associado
+              <Link to={`${base}/portal`} className="flex w-full items-center justify-center gap-2.5 rounded-full bg-[#f6c60e] px-6 py-4 font-display text-base font-bold text-[#0a2350] transition-colors hover:bg-[#ffdf6b]">
+                Acessar o Portal do Associado<ArrowRight className="h-5 w-5" />
               </Link>
             )}
             <NextSteps paid />
+            <button type="button" onClick={() => {
+              const url = `${window.location.origin}${base}`;
+              const text = `Agora a gente é AMAI PARK! Garanti nosso ${order.plan_name}. Veja: ${url}`;
+              if (navigator.share) void navigator.share({ title: 'AMAI PARK', text, url }).catch(() => undefined);
+              else window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+            }} className="flex w-full items-center justify-center gap-2.5 rounded-full border-2 border-[#1b5fc8]/40 bg-white px-6 py-3.5 font-display text-sm font-bold text-[#1b5fc8] transition-colors hover:border-[#1b5fc8]">
+              <Share2 className="h-4 w-4" />Compartilhar com a família
+            </button>
             {wa(data.site.sales_whatsapp) && (
               <a href={wa(data.site.sales_whatsapp, waMsg)!} target="_blank" rel="noopener noreferrer" className="flex w-full items-center justify-center gap-2.5 rounded-full bg-[#25D366] px-6 py-4 font-display text-base font-bold text-white transition-opacity hover:opacity-90">
                 <WhatsIcon className="h-5 w-5" />{ck.paid_cta}
@@ -659,7 +701,31 @@ function AsaasCardForm({ order, slug, cpf, tok, maxInst, onDone }: { order: Site
   );
 }
 
+// Compra aprovada (03/12/2026, tela 6 do Gabriel): o que fazer agora, numerado e com ícone.
 function NextSteps({ paid }: { paid: boolean }) {
+  if (paid) {
+    const items: Array<[ReactNode, string]> = [
+      [<Users key="u" className="h-5 w-5" />, 'Complete o cadastro da sua família no Portal do Associado'],
+      [<FileText key="f" className="h-5 w-5" />, 'Confira os dados e envie os documentos pedidos'],
+      [<ScanFace key="s" className="h-5 w-5" />, 'Mande a foto do rosto e aguarde a liberação do reconhecimento facial'],
+      [<WhatsIcon key="w" className="h-5 w-5" />, 'Receba as novidades por WhatsApp e e-mail'],
+    ];
+    return (
+      <div className="border-t border-[#d3e2f0] pt-4">
+        <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#1b5fc8]">Próximos passos</p>
+        <ol className="mt-3 flex flex-col">
+          {items.map(([icon, t], i) => (
+            <li key={t} className="relative flex items-center gap-3 py-2">
+              {i < items.length - 1 && <span aria-hidden="true" className="absolute left-[15px] top-[38px] h-[calc(100%-26px)] border-l-2 border-dotted border-[#1b9bb8]/50" />}
+              <span className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#1b9bb8] font-display text-sm font-bold text-white">{i + 1}</span>
+              <span className="text-[#1b5fc8]">{icon}</span>
+              <span className="text-sm text-[#0a2350]">{t}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    );
+  }
   const steps: Array<[string, boolean]> = [['Contrato e termos aceitos, com data e hora registradas.', true], ['Pagamento confirmado.', paid], ['Liberação do acesso e boas-vindas por e-mail.', paid]];
   return (
     <div className="border-t border-[#d3e2f0] pt-4">

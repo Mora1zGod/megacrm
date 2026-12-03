@@ -62,8 +62,8 @@ export function SettingsTab({ cms, canManage }: { cms: Cms; canManage: boolean }
         </Panel>
         <Panel icon={<Share2 className="h-5 w-5" />} title="Redes sociais" subtitle="Só links https://">
           <div className="grid gap-3">
-            {(['instagram', 'facebook', 'youtube'] as const).map((k) => (
-              <F key={k} label={k === 'youtube' ? 'YouTube' : k[0].toUpperCase() + k.slice(1)}><input className={fieldCls} disabled={ro} placeholder="https://…" value={form.social?.[k] ?? ''} onChange={(e) => set('social', { ...(form.social ?? {}), [k]: e.target.value.trim() || undefined })} /></F>
+            {(['instagram', 'facebook', 'tiktok', 'youtube'] as const).map((k) => (
+              <F key={k} label={k === 'youtube' ? 'YouTube' : k === 'tiktok' ? 'TikTok' : k[0].toUpperCase() + k.slice(1)}><input className={fieldCls} disabled={ro} placeholder="https://…" value={form.social?.[k] ?? ''} onChange={(e) => set('social', { ...(form.social ?? {}), [k]: e.target.value.trim() || undefined })} /></F>
             ))}
           </div>
         </Panel>
