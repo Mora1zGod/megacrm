@@ -430,6 +430,7 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
             <li>Instale o driver da Elgin i9 (site da Elgin) e ligue a impressora no USB.</li>
             <li>Windows → Configurações → Impressoras: desligue "Permitir que o Windows gerencie minha impressora padrão" e marque a <b>Elgin i9 como padrão</b>.</li>
             <li>Preferências de impressão da Elgin i9: papel <b>80 × 297 mm</b> (ou "Roll Paper 80 mm"), margens zero e <b>corte de papel ao fim de cada página</b> (cada ingresso sai destacado).</li>
+            <li>Saiu <b>apagado/cinza</b>? Nas Preferências de impressão da Elgin i9, aumente a <b>densidade</b> (pode aparecer como "Densidade", "Darkness" ou "Escurecimento") e deixe a qualidade em <b>preto e branco/texto</b>, sem "economia" nem meio-tom. Na janela de impressão do Chrome, Escala <b>100%</b>.</li>
             <li>Clique em <b>Baixar atalho do caixa</b>, coloque o arquivo na Área de Trabalho e abra o caixa sempre por ele. Ele abre o PDV num Chrome só do caixa com impressão direta (<code>--kiosk-printing</code>).</li>
             <li>Nesse Chrome do caixa, entre no CRM (o login é separado do seu Chrome normal), volte aqui, marque "Imprimir sozinho" e clique em <b>Imprimir página de teste</b>: tem que sair 2 papéis separados, sem abrir janela.</li>
           </ol>
