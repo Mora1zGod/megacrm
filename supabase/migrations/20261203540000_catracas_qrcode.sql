@@ -2,7 +2,8 @@
 -- Catracas: entrada por QR Code (teste) além do rosto (03/12/2026).
 -- ----------------------------------------------------------------------------
 -- Pedido do Gabriel: plano A é o facial, mas quer testar o QR na catraca — com chave para BLOQUEAR.
--- * site_settings.gate_qr_enabled (padrão DESLIGADO) — Portal do associado → "Entrada por QR Code". Ligado: cada pessoa (titular e dependente)
+-- * A catraca fica SEMPRE no modo QR alfanumérico (o Day Use vai entrar sempre por QR — pedido do Gabriel, 03/12/2026).
+-- * site_settings.gate_qr_enabled (padrão DESLIGADO) = QR do SÓCIO — Portal do associado → "QR Code do sócio". Ligado: cada pessoa (titular e dependente)
 --   ganha um QR próprio (soc_gate_ids.qr_value, 28 letras aleatórias "AMAI…"), o portal mostra os QRs e as catracas recebem os códigos.
 --   Desligado: o portal esconde e a próxima conferência APAGA os QRs das catracas (o rosto continua).
 -- * Mesmas regras do rosto: contrato vigente, em dia e — com agendamento ligado — só no dia da visita (a janela begin/end é do usuário, vale
@@ -126,8 +127,8 @@ BEGIN
   UPDATE _gate_want w SET device_user_id = i.device_user_id, qr_value = CASE WHEN v_qr_on THEN i.qr_value END
     FROM soc_gate_ids i WHERE i.person_id = w.person_id;
 
-  -- 0) QR ligado: põe a catraca no modo alfanumérico (1x)
-  IF v_qr_on AND d.gate_qr_mode_at IS NULL THEN
+  -- 0) catraca sempre no modo QR alfanumérico (1x): o Day Use vai entrar SEMPRE por QR; a chave só decide o QR do SÓCIO
+  IF d.gate_qr_mode_at IS NULL THEN
     INSERT INTO ponto_device_cmds (org_id, device_id, kind, endpoint, body)
     VALUES (d.org_id, d.id, 'raw', 'set_configuration', jsonb_build_object('face_id', jsonb_build_object('qrcode_legacy_mode_enabled', '0')));
     UPDATE ponto_devices SET gate_qr_mode_at = now() WHERE id = d.id;
@@ -220,8 +221,7 @@ CREATE OR REPLACE FUNCTION whatsapp_hub._site_qr_poke()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = whatsapp_hub, pg_temp AS $$
 BEGIN
   IF NEW.gate_qr_enabled IS DISTINCT FROM OLD.gate_qr_enabled OR NEW.visit_enabled IS DISTINCT FROM OLD.visit_enabled THEN
-    UPDATE ponto_devices SET gate_synced_at = NULL, gate_qr_mode_at = CASE WHEN NEW.gate_qr_enabled THEN gate_qr_mode_at ELSE NULL END
-     WHERE org_id = NEW.org_id AND purpose = 'catraca';
+    UPDATE ponto_devices SET gate_synced_at = NULL WHERE org_id = NEW.org_id AND purpose = 'catraca';
   END IF;
   RETURN NULL;
 END $$;

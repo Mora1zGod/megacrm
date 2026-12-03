@@ -1376,8 +1376,10 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   recusada); `soc-welcome` manda 3 parâmetros quando o nome termina em `_v3` ou maior.
 - Mensagens da tela (`20261203520000_catracas_mensagens.sql`): `soc_gate_set_messages(device, auth, deny, unknown)` → `set_configuration`
   identifier.custom_*_message (+enable_*), guardadas em `ponto_devices.gate_messages`. Uma mensagem por tipo (o aparelho não sabe o motivo).
-- QR Code (`20261203540000_catracas_qrcode.sql`, TESTE — plano A é o rosto): `site_settings.gate_qr_enabled` (padrão desligado; Portal do associado →
+- QR Code (`20261203540000_catracas_qrcode.sql`): catraca SEMPRE em modo QR alfanumérico (Day Use vai entrar por QR). `site_settings.gate_qr_enabled` = QR do SÓCIO (padrão desligado; Portal do associado →
   "Entrada por QR Code"). Ligado: `soc_gate_ids.qr_value` ("AMAI"+24 hex) por pessoa, catraca em modo alfanumérico (face_id.qrcode_legacy_mode_enabled
   "0", 1x → `gate_qr_mode_at`) e objeto `qrcodes` {id = nº da pessoa, value, user_id}; quem não tem foto também vai (entra só por QR). Desligado:
   a conferência apaga os qrcodes (`gate_qr_del`). Portal: `portal-associado` `entry_qr` (QR + "Liberado/Vale no dia/Marque uma visita") no Início.
 - Portal no celular: menu 3×2 com ícone em cima (nome inteiro); `html { text-size-adjust: 100% }` — navegador do Outlook/WhatsApp não aumenta o texto.
+- Parcelas do sócio (aba Parcelas): lápis = alterar valor/vencimento/nome no portal (`label`) de parcela em aberto; "Refazer parcelas em aberto" =
+  cancela as abertas sem cobrança Pix/boleto em aberto (ficam no histórico) e lança as novas ("Parcela k/N") no lugar, com entrada % opcional.

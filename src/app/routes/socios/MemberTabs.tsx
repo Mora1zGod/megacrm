@@ -350,7 +350,12 @@ export function InstallmentsTab({ ctx, addendum, onChanged }: { ctx: Ctx; addend
   const { member, inst, canFinance } = ctx;
   const { charges, missing: chargesMissing, reload: reloadCharges } = useMemberCharges(member.id);
   const [gen, setGen] = useState(false);
+  const [redo, setRedo] = useState(false);
+  const [editInst, setEditInst] = useState<Installment | null>(null);
   const [cancel, setCancel] = useState<Installment | null>(null);
+  // parcela com cobrança Pix/Boleto em aberto não se mexe (cancele a cobrança antes)
+  const hasOpenCharge = (i: Installment) => charges.some((c) => c.installment_id === i.id && (c.status === 'open' || c.status === 'pending'));
+  const redoable = inst.filter((i) => i.status === 'aberta' && !hasOpenCharge(i));
   const paidSum = inst.filter((i) => i.status === 'paga').reduce((s, i) => s + i.amount_cents, 0);
   const open = inst.filter((i) => ['aberta', 'vencida'].includes(instState(i)));
   const late = inst.filter((i) => instState(i) === 'vencida');
@@ -368,7 +373,9 @@ export function InstallmentsTab({ ctx, addendum, onChanged }: { ctx: Ctx; addend
   }
   return (
     <div className="flex flex-col gap-4">
-      <Card title="Parcelas de aquisição" icon={<CalendarPlus className="h-4 w-4" />} actions={canFinance && <Button size="sm" variant="outline" onClick={() => setGen(true)}><CalendarPlus className="h-3.5 w-3.5" /> Gerar parcelas</Button>}>
+      <Card title="Parcelas de aquisição" icon={<CalendarPlus className="h-4 w-4" />} actions={canFinance && <span className="flex flex-wrap gap-2">
+        {redoable.length > 0 && <Button size="sm" variant="outline" onClick={() => setRedo(true)}><RotateCcw className="h-3.5 w-3.5" /> Refazer parcelas em aberto</Button>}
+        <Button size="sm" variant="outline" onClick={() => setGen(true)}><CalendarPlus className="h-3.5 w-3.5" /> Gerar parcelas</Button></span>}>
         <div className="mb-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-[var(--color-text-secondary)]">
           <span>Pago <b className="text-[var(--color-text-primary)]">{brl(paidSum)}</b></span>
           <span>Em aberto <b className="text-[var(--color-text-primary)]">{brl(open.reduce((s, i) => s + i.amount_cents, 0))}</b></span>
@@ -381,7 +388,7 @@ export function InstallmentsTab({ ctx, addendum, onChanged }: { ctx: Ctx; addend
               const st = instState(i);
               return (
                 <li key={i.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-sm">
-                  <span className="w-16 font-medium text-[var(--color-text-primary)]">{i.number === 0 ? 'Entrada' : `${i.number}ª`}</span>
+                  <span className="w-24 font-medium text-[var(--color-text-primary)]">{i.label || (i.number === 0 ? 'Entrada' : `${i.number}ª`)}</span>
                   <span className="w-24 text-[var(--color-text-secondary)]">{fmtDate(i.due_date)}</span>
                   <span className="w-28 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">{brl(i.amount_cents)}</span>
                   <span className={`min-w-[110px] font-semibold ${INST_COLOR[st]}`}>{INST_LABEL[st]}{i.paid_at ? ` em ${fmtDate(i.paid_at)}` : ''}</span>
@@ -390,6 +397,7 @@ export function InstallmentsTab({ ctx, addendum, onChanged }: { ctx: Ctx; addend
                   {canFinance && !charges.some((c) => c.installment_id === i.id && (c.status === 'open' || c.status === 'pending')) && <span className={`${chargesMissing ? 'ml-auto ' : ''}flex gap-1`}>
                     {i.status === 'aberta' ? <>
                       <Button size="sm" variant="outline" onClick={() => void setStatus(i, 'paga')}><Check className="h-3.5 w-3.5" /> Paga</Button>
+                      <Button size="icon" variant="ghost" aria-label="Alterar valor ou vencimento" onClick={() => setEditInst(i)}><Pencil /></Button>
                       <Button size="icon" variant="ghost" aria-label="Cancelar parcela" onClick={() => setCancel(i)}><X /></Button>
                     </> : <Button size="sm" variant="ghost" onClick={() => void setStatus(i, 'aberta')}><RotateCcw className="h-3.5 w-3.5" /> Reabrir</Button>}
                   </span>}
@@ -407,6 +415,8 @@ export function InstallmentsTab({ ctx, addendum, onChanged }: { ctx: Ctx; addend
         ) : <div className="text-sm text-[var(--color-text-muted)]">Sem manutenção mensal cadastrada para este produto.</div>}
       </Card>
       {gen && <GenerateDialog member={member} existing={inst} onClose={() => setGen(false)} onDone={() => { setGen(false); ctx.reload(); }} />}
+      {redo && <GenerateDialog member={member} existing={inst} replace={redoable} onClose={() => setRedo(false)} onDone={() => { setRedo(false); ctx.reload(); }} />}
+      {editInst && <EditInstallmentDialog inst={editInst} onClose={() => setEditInst(null)} onDone={() => { setEditInst(null); ctx.reload(); }} />}
       {cancel && (
         <Dialog open onClose={() => setCancel(null)} title="Cancelar parcela">
           <p className="text-sm text-[var(--color-text-secondary)]">Cancelar a parcela {cancel.number === 0 ? 'de entrada' : `${cancel.number}ª`} de {brl(cancel.amount_cents)} ({fmtDate(cancel.due_date)})? Ela não é apagada: fica cancelada no histórico e pode ser reaberta.</p>
@@ -417,8 +427,41 @@ export function InstallmentsTab({ ctx, addendum, onChanged }: { ctx: Ctx; addend
   );
 }
 
-function GenerateDialog({ member, existing, onClose, onDone }: { member: Member; existing: Installment[]; onClose: () => void; onDone: () => void }) {
-  const total = member.acquisition_cents ?? null;
+// Alterar uma parcela em aberto (valor, vencimento, nome que aparece no portal). Fica no histórico do sócio.
+function EditInstallmentDialog({ inst, onClose, onDone }: { inst: Installment; onClose: () => void; onDone: () => void }) {
+  const [value, setValue] = useState(maskMoney(String(inst.amount_cents)));
+  const [due, setDue] = useState(inst.due_date);
+  const [label, setLabel] = useState(inst.label ?? '');
+  const [saving, setSaving] = useState(false);
+  async function save() {
+    const v = parseBRL(value);
+    if (!v || v <= 0) { toast.error('Informe o valor.'); return; }
+    if (!due) { toast.error('Informe o vencimento.'); return; }
+    setSaving(true);
+    const { error } = await getSupabase().from('soc_installments')
+      .update({ amount_cents: v, due_date: due, label: label.trim() ? label.trim().slice(0, 40) : null }).eq('id', inst.id).eq('status', 'aberta');
+    setSaving(false);
+    if (error) { toast.error('Não foi possível alterar', { description: dbError(error.message) }); return; }
+    toast.success('Parcela alterada.');
+    onDone();
+  }
+  return (
+    <Dialog open onClose={() => { if (!saving) onClose(); }} title={`Alterar ${inst.label || (inst.number === 0 ? 'entrada' : `${inst.number}ª parcela`)}`}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className={labelCls}>Valor<input className={inputCls} inputMode="decimal" value={value} onChange={(x) => setValue(maskMoney(x.target.value))} /></label>
+        <label className={labelCls}>Vencimento<input className={inputCls} type="date" value={due} onChange={(x) => setDue(x.target.value)} /></label>
+        <label className={`${labelCls} sm:col-span-2`}>Nome no portal (opcional)<input className={inputCls} maxLength={40} value={label} onChange={(x) => setLabel(x.target.value)} placeholder="Ex.: Parcela 1/10" /></label>
+      </div>
+      <p className="mt-2 text-xs text-[var(--color-text-muted)]">O Pix/boleto gerado depois já sai com o valor novo. O banco só gera Pix a partir de R$ 5,00.</p>
+      <div className="mt-4 flex justify-end gap-2"><Button variant="outline" onClick={onClose} disabled={saving}>Voltar</Button><Button onClick={() => void save()} loading={saving}>Salvar</Button></div>
+    </Dialog>
+  );
+}
+
+function GenerateDialog({ member, existing, replace, onClose, onDone }: { member: Member; existing: Installment[]; replace?: Installment[]; onClose: () => void; onDone: () => void }) {
+  // replace = "Refazer parcelas em aberto": cancela essas (ficam no histórico como canceladas) e lança as novas no lugar
+  const replaceSum = (replace ?? []).reduce((s, i) => s + i.amount_cents, 0);
+  const total = replace ? replaceSum : member.acquisition_cents ?? null;
   const [entrada, setEntrada] = useState('');
   const [entradaDue, setEntradaDue] = useState('');
   const [count, setCount] = useState('10');
@@ -426,36 +469,43 @@ function GenerateDialog({ member, existing, onClose, onDone }: { member: Member;
   const [first, setFirst] = useState('');
   const [saving, setSaving] = useState(false);
   const start = existing.reduce((m, i) => Math.max(m, i.number), 0) + 1;
+  const [entPct, setEntPct] = useState(replace ? '0' : '25');
   const n = Math.max(0, Math.min(120, Number(count) || 0));
   const v = parseBRL(value);
   const e = parseBRL(entrada);
   const sum = (e ?? 0) + (v ?? 0) * n;
   function fillFromContract() {
     if (!total) return;
-    const ent = Math.round(total * 0.25);
-    const per = Math.floor((total - ent) / 10);
-    // centavos que sobram vão para a entrada (soma exata = valor contratado)
-    const entAdj = total - per * 10;
-    setEntrada(maskMoney(String(entAdj)));
-    setValue(maskMoney(String(per)));
-    setCount('10');
+    const nn = Math.max(1, Math.min(120, Number(count) || 10));
+    const pct = Math.max(0, Math.min(100, Number(entPct) || 0)) / 100;
+    const ent = Math.round(total * pct);
+    const per = Math.floor((total - ent) / nn);
+    // centavos que sobram vão para a entrada (ou para a 1ª parcela, sem entrada) — soma exata = total
+    const sobra = total - ent - per * nn;
+    if (ent > 0) { setEntrada(maskMoney(String(ent + sobra))); setValue(maskMoney(String(per))); }
+    else { setEntrada(''); setValue(maskMoney(String(per + (sobra ? 0 : 0)))); if (sobra) toast.message(`Sobram ${brl(sobra)} de arredondamento: ajuste a 1ª parcela pelo lápis depois.`); }
+    setCount(String(nn));
   }
   async function save() {
     if (n > 0 && (!v || !first)) { toast.error('Informe o valor e o 1º vencimento das parcelas.'); return; }
     if (e && !entradaDue) { toast.error('Informe o vencimento da entrada.'); return; }
-    if (e && existing.some((i) => i.number === 0)) { toast.error('Este sócio já tem parcela de entrada.'); return; }
-    const rows: { member_id: string; number: number; due_date: string; amount_cents: number }[] = [];
-    if (e) rows.push({ member_id: member.id, number: 0, due_date: entradaDue, amount_cents: e });
+    if (e && existing.some((i) => i.number === 0 && !(replace ?? []).some((r) => r.id === i.id))) { toast.error('Este sócio já tem parcela de entrada.'); return; }
+    const rows: { member_id: string; number: number; due_date: string; amount_cents: number; label?: string }[] = [];
+    if (e) rows.push({ member_id: member.id, number: replace?.some((r) => r.number === 0) ? start + n : 0, due_date: entradaDue, amount_cents: e, label: 'Entrada' });
     for (let k = 0; k < n; k += 1) {
       const d = new Date(`${first}T12:00:00`);
       const day = d.getDate();
       d.setDate(1); d.setMonth(d.getMonth() + k);
       const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
       d.setDate(Math.min(day, last));
-      rows.push({ member_id: member.id, number: start + k, due_date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, amount_cents: v! });
+      rows.push({ member_id: member.id, number: start + k, due_date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, amount_cents: v!, label: `Parcela ${k + 1}/${n}` });
     }
     if (!rows.length) { toast.error('Nada para gerar.'); return; }
     setSaving(true);
+    if (replace?.length) {
+      const { error: ce } = await getSupabase().from('soc_installments').update({ status: 'cancelada' }).in('id', replace.map((r) => r.id)).eq('status', 'aberta');
+      if (ce) { setSaving(false); toast.error('Não foi possível cancelar as parcelas antigas', { description: dbError(ce.message) }); return; }
+    }
     const { error } = await getSupabase().from('soc_installments').insert(rows);
     setSaving(false);
     if (error) { toast.error('Não foi possível gerar', { description: dbError(error.message) }); return; }
@@ -463,11 +513,18 @@ function GenerateDialog({ member, existing, onClose, onDone }: { member: Member;
     onDone();
   }
   return (
-    <Dialog open onClose={() => { if (!saving) onClose(); }} title="Gerar parcelas de aquisição" widthClass="max-w-xl">
+    <Dialog open onClose={() => { if (!saving) onClose(); }} title={replace ? 'Refazer parcelas em aberto' : 'Gerar parcelas de aquisição'} widthClass="max-w-xl">
+      {replace && (
+        <Notice tone="warn">{replace.length} parcela(s) em aberto, total <b>{brl(replaceSum)}</b>, vão ficar <b>canceladas</b> (continuam no histórico) e as novas entram no lugar.
+          Parcela com Pix/boleto em aberto não entra aqui: cancele a cobrança antes.</Notice>
+      )}
       {total != null && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] bg-[var(--color-surface-raised)] p-3 text-sm">
           <span className="text-[var(--color-text-secondary)]">Valor contratado: <b className="text-[var(--color-text-primary)]">{brl(total)}</b></span>
-          <Button size="sm" variant="outline" onClick={fillFromContract}>Entrada 25% + 10x</Button>
+          <span className="flex items-center gap-2">
+            <label className="flex items-center gap-1 text-xs text-[var(--color-text-secondary)]">Entrada<input className={`${inputCls} h-8 w-16`} inputMode="numeric" value={entPct} onChange={(x) => setEntPct(onlyDigits(x.target.value).slice(0, 3))} />%</label>
+            <Button size="sm" variant="outline" onClick={fillFromContract}>Dividir em {count || 10}x</Button>
+          </span>
         </div>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
