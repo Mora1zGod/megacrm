@@ -80,7 +80,6 @@ export default function SitePublic() {
   const vis = content.pages;
   // rodapé no modelo de amaipark.com: só os documentos (o menu do topo já leva às páginas)
   const footerLinks = [
-    { to: 'termos', label: 'Termos de uso' },
     vis.regimento.visible && content.regimento.body && { to: 'regimento', label: 'Regimento interno' },
     vis.privacidade.visible && content.privacidade.body && { to: 'privacidade', label: 'Política de privacidade' },
   ].filter(Boolean) as Array<{ to: string; label: string }>;
