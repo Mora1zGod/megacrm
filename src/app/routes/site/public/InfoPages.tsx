@@ -2,7 +2,7 @@
 // Textos e fotos vêm do conteúdo PUBLICADO (Parque → Site e vendas → Páginas e conteúdo).
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ChevronDown, FileText, Leaf, MapPin, Ruler, ShieldCheck, Users } from 'lucide-react';
+import { ArrowRight, ChevronDown, Leaf, MapPin, Ruler, ShieldCheck, Users } from 'lucide-react';
 import { policyBlocks } from '../../socios/docTemplates';
 import { PARK_PHOTOS, photo } from '../siteApi';
 import { fill, safeMedia, type SiteContent, type Tokens } from '../siteContent';
@@ -212,8 +212,10 @@ export function DocPage({ base, doc, label }: { base: string; doc: DocContent; l
   const paras = doc.body.split(/\n+/).filter((x) => x.trim());
   const isHead = (t: string) => /^\d+(\.\d+)*[.)]?\s/.test(t) && t.length < 120 || (t === t.toUpperCase() && t.length < 120 && /[A-Z]/.test(t));
   return (
-    <main className="flex-1">
-      <PageHero base={base} crumbs={[{ label: 'Documentos e políticas', to: `${base}/termos` }, { label }]} title={doc.title} subtitle={doc.version || null} />
+    // só leitura: sem selecionar, copiar, arrastar nem menu do botão direito (Gabriel, 03/12/2026)
+    <main className="flex-1 select-none" style={{ WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}
+      onCopy={(e) => e.preventDefault()} onCut={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} onDragStart={(e) => e.preventDefault()}>
+      <PageHero base={base} crumbs={[{ label }]} title={doc.title} subtitle={doc.version || null} />
       <section className="bg-[#e7f1fa] py-14 sm:py-16">
         <div className="mx-auto w-full max-w-3xl px-5 sm:px-8">
           {marked ? (
@@ -239,29 +241,6 @@ export function DocPage({ base, doc, label }: { base: string; doc: DocContent; l
             </div>
           )}
           {doc.published && <p className="mt-10 text-xs text-[#12243d]/50">Publicado em {doc.published}</p>}
-        </div>
-      </section>
-    </main>
-  );
-}
-
-export function TermosPage({ base, c }: { base: string; c: SiteContent }) {
-  const docs = [
-    c.pages.regimento.visible && c.regimento.body ? { to: 'regimento', title: c.regimento.title, text: 'Regras de acesso, agendamento, permanência, segurança e conduta no parque.' } : null,
-    c.pages.privacidade.visible && c.privacidade.body ? { to: 'privacidade', title: c.privacidade.title, text: 'Como o AMAI Park trata os seus dados pessoais, conforme a LGPD.' } : null,
-  ].filter(Boolean) as Array<{ to: string; title: string; text: string }>;
-  return (
-    <main className="flex-1">
-      <PageHero base={base} crumbs={[{ label: 'Documentos e políticas' }]} title="Documentos e políticas" />
-      <section className="bg-[#e7f1fa] py-14 sm:py-16">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-5 sm:px-8">
-          {docs.map((d) => (
-            <Link key={d.to} to={`${base}/${d.to}`} className="flex items-center gap-4 rounded-[1.5rem] border border-[#d3e2f0] bg-white p-5 hover:border-[#1b5fc8]">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#1b5fc8]/10 text-[#1b5fc8]"><FileText className="h-5 w-5" /></span>
-              <span className="min-w-0"><span className="block font-display font-bold text-[#0a2350]">{d.title}</span><span className="block text-sm text-[#12243d]/60">{d.text}</span></span>
-            </Link>
-          ))}
-          <p className="text-sm text-[#12243d]/60">O contrato do plano é apresentado durante a contratação, para leitura e aceite.</p>
         </div>
       </section>
     </main>

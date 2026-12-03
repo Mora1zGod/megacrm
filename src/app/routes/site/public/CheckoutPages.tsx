@@ -312,6 +312,7 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
 const DOC_FRAME = 'h-[60vh] w-full rounded-[1rem] border border-[#d3e2f0] bg-white max-sm:-mx-4 max-sm:h-[calc(100dvh-8.5rem)] max-sm:w-[calc(100%+2rem)] max-sm:rounded-none max-sm:border-0 max-sm:border-t';
 const DOC_MOBILE_CSS = `
   @media print { html, body { display: none !important; } }
+  html, body, * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }
   .bl::before { content: '________________'; } .mi { display: inline; }
   @media (max-width: 640px) {
     body { padding: 16px !important; font-size: 15.5px !important; line-height: 1.5 !important; }
@@ -339,7 +340,7 @@ function mobileDoc(html: string): string {
   return out.replace('</head>', `<style>${DOC_MOBILE_CSS}</style></head>`);
 }
 
-function DocsViewer({ plan, people, total, holder, regimento, privacidade, base }: {
+function DocsViewer({ plan, people, total, holder, regimento, privacidade }: {
   plan: SitePlan; people: number; total: number; holder: NonNullable<ReturnType<typeof loadDraft>>['holder'];
   regimento: { title: string; body: string } | null; privacidade: { title: string; version: string; published: string; body: string; subtitle?: string; header_right?: string; footer?: string } | null; base: string;
 }) {
@@ -364,7 +365,8 @@ function DocsViewer({ plan, people, total, holder, regimento, privacidade, base 
     return renderDocHtml({ ...t, status: 'vigente', kind: 'contrato' }, vars, [], `${plan.name} — o nº do passaporte e do contrato saem depois do pagamento`);
   }, [plan, people, total, holder]);
   return (
-    <div>
+    <div className="select-none" style={{ WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}
+      onCopy={(e) => e.preventDefault()} onCut={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
       {tabs.length > 1 && (
         <div className="mb-3 flex flex-wrap gap-2">
           {tabs.map((t) => (
@@ -382,7 +384,7 @@ function DocsViewer({ plan, people, total, holder, regimento, privacidade, base 
       {tab === 'privacidade' && privacidade && (/^## /m.test(privacidade.body)
         ? <iframe title="Política de privacidade" sandbox="" srcDoc={mobileDoc(renderPolicyHtml(privacidade))} className={DOC_FRAME} />
         : <div className="h-[60vh] overflow-auto whitespace-pre-line rounded-[1rem] border border-[#d3e2f0] bg-white p-5 text-sm leading-relaxed text-[#12243d]/85"><p className="mb-3 font-bold text-[#0a2350]">{privacidade.title}</p>{privacidade.body}</div>)}
-      <p className="mt-3 text-xs text-[#12243d]/55">Você recebe a via do contrato no Portal do Associado depois da compra. <a className="underline" href={`${base}/termos`} target="_blank" rel="noreferrer">Termos de uso</a></p>
+      <p className="mt-3 text-xs text-[#12243d]/55">Você recebe a via do contrato no Portal do Associado depois da compra.</p>
     </div>
   );
 }

@@ -11,7 +11,7 @@ import { planTokens, safeMedia, withDefaults, type SiteContent } from './siteCon
 import { Footer, Header } from './public/SiteChrome';
 import { PrimePage } from './public/PrimePage';
 import { ConfiraPage, DadosPage, MinhasComprasPage, PedidoPage, RetornoPage } from './public/CheckoutPages';
-import { AtracoesPage, ContatoPage, DocPage, FaqPage, OParquePage, TermosPage } from './public/InfoPages';
+import { AtracoesPage, ContatoPage, DocPage, FaqPage, OParquePage } from './public/InfoPages';
 import './public/site.css';
 import { PortalApp } from './portal/PortalApp';
 
@@ -119,7 +119,8 @@ export default function SitePublic({ hostSlug }: { hostSlug?: string } = {}) {
         <Route path="contato" element={page('contato', <ContatoPage base={base} c={content} whatsapp={s.sales_whatsapp} address={s.address} email={s.sales_email} />)} />
         <Route path="privacidade" element={page('privacidade', <DocPage base={base} doc={content.privacidade} label="Política de privacidade" />)} />
         <Route path="regimento" element={page('regimento', <DocPage base={base} doc={content.regimento} label="Regimento interno" />)} />
-        <Route path="termos" element={<TermosPage base={base} c={content} />} />
+        {/* sem página "Documentos e políticas": só Regimento e Política, cada um na sua (Gabriel, 03/12/2026) */}
+        <Route path="termos" element={<Navigate to={`${base}/regimento`} replace />} />
         <Route path="*" element={<Navigate to={home} replace />} />
       </Routes>
       <Footer base={base} logo={logo} tagline={content.footer.tagline} whatsapp={s.sales_whatsapp} address={s.address} links={footerLinks}
