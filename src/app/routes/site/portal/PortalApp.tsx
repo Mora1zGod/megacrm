@@ -86,7 +86,9 @@ export function PortalApp({ base, slug, data }: { base: string; slug: string; da
       </div>
     );
   }
-  return <Account slug={slug} token={token} logo={logo} base={base} portalBase={portalBase} onSignOut={signOut} />;
+  // key = token: trocar de passaporte recarrega tudo com o passaporte novo
+  return <Account key={token} slug={slug} token={token} logo={logo} base={base} portalBase={portalBase} onSignOut={signOut}
+    onToken={(t) => { store.set(sessionStorage, TOKEN_KEY, t); setToken(t); }} />;
 }
 
 function Shell({ logo, base, children, right }: { logo: string; base: string; children: ReactNode; right?: ReactNode }) {
@@ -257,21 +259,39 @@ const MENU = [
   { to: 'documentos', icon: FileCheck2, t: 'Documentos', s: 'Termos e regulamentos' },
 ] as const;
 
-function Account({ slug, token, logo, base, portalBase, onSignOut }: { slug: string; token: string; logo: string; base: string; portalBase: string; onSignOut: () => void }) {
+function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { slug: string; token: string; logo: string; base: string; portalBase: string; onSignOut: () => void; onToken: (t: string) => void }) {
   const loc = useLocation();
   const [me, setMe] = useState<Me | null>(null);
+  const [passports, setPassports] = useState<Array<{ id: string; titulo: string | null; plan: string | null }>>([]);
+  const [current, setCurrent] = useState<string>('');
+  const [switching, setSwitching] = useState(false);
   const api = useCallback(async <T,>(body: Record<string, unknown>) => {
     const r = await callPortal<T>(slug, { ...body, token });
     if (!r.ok && r.status === 401) onSignOut();
     return r;
   }, [slug, token, onSignOut]);
   useEffect(() => { void api<Me>({ action: 'me' }).then((r) => { if (r.ok) setMe(r); }); }, [api]);
+  // mesmo CPF com mais de um passaporte: escolhe qual ver (troca sem pedir a senha de novo)
+  useEffect(() => { void api<{ current: string; passports: Array<{ id: string; titulo: string | null; plan: string | null }> }>({ action: 'passports' }).then((r) => { if (r.ok) { setPassports(r.passports); setCurrent(r.current); } }); }, [api]);
+  const switchTo = async (id: string) => {
+    if (!id || id === current) return;
+    setSwitching(true);
+    const r = await api<{ token: string }>({ action: 'switch_passport', member_id: id });
+    setSwitching(false);
+    if (r.ok) onToken(r.token);
+  };
   const logout = async () => { await api({ action: 'logout' }); onSignOut(); };
   const active = loc.pathname.split('/portal/')[1]?.split('/')[0] || 'inicio';
   return (
     <Shell logo={logo} base={base} right={
       <>
-        <span className="hidden max-w-[220px] truncate text-sm font-semibold text-[#0a2350] sm:block">{me?.member.name ?? ''}</span>
+        {passports.length > 1 ? (
+          <label className="flex items-center gap-1.5 text-xs font-semibold text-[#0a2350]"><span className="hidden sm:inline">Passaporte</span>
+            <select aria-label="Escolher passaporte" value={current} disabled={switching} onChange={(e) => void switchTo(e.target.value)}
+              className="h-8 max-w-[210px] rounded-full border border-[#d3e2f0] bg-white px-2.5 text-xs font-bold text-[#0a2350]">
+              {passports.map((p) => <option key={p.id} value={p.id}>nº {p.titulo ?? '—'}{p.plan ? ` · ${p.plan}` : ''}</option>)}
+            </select></label>
+        ) : <span className="hidden max-w-[220px] truncate text-sm font-semibold text-[#0a2350] sm:block">{me?.member.name ?? ''}</span>}
         <button type="button" onClick={() => void logout()} className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#d3e2f0] px-3 py-1.5 text-xs font-bold text-[#0a2350] hover:border-[#1b5fc8]"><LogOut className="h-3.5 w-3.5" />Sair</button>
       </>
     }>

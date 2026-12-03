@@ -12,7 +12,7 @@
 //
 // Ações públicas: login, verify, request_code, set_password
 // Ações com sessão ({ token }): me, logout, payments, pay, docs, doc_url, people, upload_photo, visits, book_visit, cancel_visit,
-//   parking, set_plates, add_person
+//   parking, set_plates, add_person, passports, switch_passport
 // ============================================================================
 import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
@@ -113,10 +113,19 @@ async function countEvents(db: Db, col: 'ip' | 'cpf_hash', val: string | null, k
   const { count } = await q;
   return count ?? 0;
 }
-async function findMember(db: Db, org: string, cpf: string): Promise<Member | null> {
+// O mesmo CPF pode ter mais de um passaporte (03/12/2026): o login entra no que já tem senha criada (o mais novo deles);
+// sem senha em nenhum, no mais novo. Depois, no portal, "Trocar de passaporte" (switch_passport) troca sem pedir senha de novo.
+async function memberList(db: Db, org: string, cpf: string): Promise<Member[]> {
   const { data } = await db.from('soc_members').select(MEMBER_COLS).eq('org_id', org).eq('holder_cpf', cpf)
-    .not('contract_status', 'in', `(${ENDED.join(',')})`).order('created_at', { ascending: false }).limit(1);
-  return ((data ?? [])[0] as Member | undefined) ?? null;
+    .not('contract_status', 'in', `(${ENDED.join(',')})`).order('created_at', { ascending: false }).limit(20);
+  return (data ?? []) as Member[];
+}
+async function findMember(db: Db, org: string, cpf: string): Promise<Member | null> {
+  const list = await memberList(db, org, cpf);
+  if (list.length <= 1) return list[0] ?? null;
+  const { data: acc } = await db.from('portal_accounts').select('member_id').in('member_id', list.map((m) => m.id)).not('pass_hash', 'is', null);
+  const withPass = new Set(((acc ?? []) as Array<{ member_id: string }>).map((a) => a.member_id));
+  return list.find((m) => withPass.has(m.id)) ?? list[0];
 }
 
 // ---------------------------------------------------------------- envio do código
@@ -458,7 +467,7 @@ Deno.serve(async (req) => {
     // ============================================================ daqui para baixo: com sessão
     const m = await requireSession(db, site, body.token);
     // equipe vendo como o associado: toda ação fica registrada com quem foi (menos as leituras de tela)
-    if (m.staff && !['me', 'payments', 'people', 'docs', 'visits'].includes(action)) await event(db, org, m.id, 'equipe_acao', true, ip, null, { by: m.staff, action });
+    if (m.staff && !['me', 'payments', 'people', 'docs', 'visits', 'passports'].includes(action)) await event(db, org, m.id, 'equipe_acao', true, ip, null, { by: m.staff, action });
 
     if (action === 'logout') {
       await db.from('portal_sessions').update({ revoked_at: new Date().toISOString() }).eq('token_hash', await sha256hex(String(body.token)));
@@ -594,6 +603,32 @@ Deno.serve(async (req) => {
 
     // Plano comprado para N pessoas: o próprio associado inclui quem falta (nome, parentesco, nascimento; CPF opcional).
     // Trocar/retirar continua só pelo atendimento. O banco ainda confere o limite de pagantes do plano (_soc_dep_rules).
+    // passaportes do mesmo CPF (para trocar sem sair do portal)
+    if (action === 'passports') {
+      const list = await memberList(db, org, digits(m.holder_cpf));
+      const planIds = [...new Set(list.map((x) => x.plan_id).filter(Boolean))] as string[];
+      const { data: pl } = planIds.length ? await db.from('soc_plans').select('id, name').in('id', planIds) : { data: [] };
+      const names = new Map(((pl ?? []) as Array<{ id: string; name: string }>).map((x) => [x.id, x.name]));
+      return jsonResponse({ ok: true, current: m.id, passports: list.map((x) => ({ id: x.id, titulo: x.titulo, plan: x.plan_id ? names.get(x.plan_id) ?? null : null, people: x.people_count })) });
+    }
+    if (action === 'switch_passport') {
+      const target = String(body.member_id ?? '');
+      if (!UUID_RE.test(target) || target === m.id) return fail('Passaporte não encontrado.', 404);
+      const list = await memberList(db, org, digits(m.holder_cpf));
+      if (!list.some((x) => x.id === target)) return fail('Passaporte não encontrado.', 404);
+      const tok = b64url(randomBytes(32));
+      const oldHash = await sha256hex(String(body.token ?? ''));
+      const { data: cur } = await db.from('portal_sessions').select('expires_at, ip, user_agent, staff_user_id').eq('token_hash', oldHash).maybeSingle();
+      const c = cur as { expires_at: string; ip: string | null; user_agent: string | null; staff_user_id: string | null } | null;
+      if (!c) return fail('Sua sessão terminou. Entre de novo.', 401);
+      // mesma validade da sessão atual (não estica o tempo) e a mesma marca de equipe, se houver
+      await db.from('portal_sessions').insert({ org_id: org, member_id: target, token_hash: await sha256hex(tok), ip, user_agent: (c.user_agent ?? ua).slice(0, 300),
+        expires_at: c.expires_at, staff_user_id: c.staff_user_id });
+      await db.from('portal_sessions').update({ revoked_at: new Date().toISOString() }).eq('token_hash', oldHash);
+      await event(db, org, target, 'passaporte_trocado', true, ip, null, { de: m.titulo });
+      return jsonResponse({ ok: true, token: tok });
+    }
+
     if (action === 'add_person') {
       const name = String(body.name ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
       const rel = String(body.relationship ?? '');
