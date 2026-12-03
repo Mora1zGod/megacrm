@@ -117,6 +117,16 @@ function Parking() {
   const check = useCallback(async (c: string) => {
     if (!c.trim()) return;
     setBusy(true);
+    const digits = c.replace(/\D/g, '');
+    // QR do estacionamento PAGO (15 números): libera UMA vez, só no dia — mesma regra do leitor da cancela
+    if (/^\d{15}$/.test(digits)) {
+      const { data, error } = await getSupabase().rpc('park_ticket_check', { p_code: digits });
+      setBusy(false);
+      if (error) { toast.error(errMsg(error.message)); return; }
+      const t = data as { ok: boolean; motivo?: string; nome?: string; titulo?: string };
+      setRes({ ok: t.ok, result: t.ok ? 'ok' : (t.motivo ?? 'negado'), member_id: null, holder_name: t.nome ?? null, titulo: t.titulo ?? null, plan: null, contract_status: null, plates: null, visit_today: false });
+      setCode(''); return;
+    }
     const { data, error } = await getSupabase().rpc('soc_parking_check', { p_code: c.trim() });
     setBusy(false);
     if (error) { toast.error(errMsg(error.message)); return; }
@@ -144,7 +154,7 @@ function Parking() {
   }, [scan, check]);
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Panel icon={<ScanLine className="h-5 w-5" />} title="Conferir QR do estacionamento" subtitle="Leia o QR do portal do associado ou digite o código de 12 letras embaixo dele.">
+      <Panel icon={<ScanLine className="h-5 w-5" />} title="Conferir QR do estacionamento" subtitle="Leia o QR do portal ou digite o número embaixo dele (15 números). Use quando o leitor da cancela estiver parado: libera a entrada uma vez.">
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void check(code); }}>
           <input className={`${fieldCls} font-mono uppercase`} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Código do QR" aria-label="Código do QR" />
           <button type="submit" className={btnPrimary} disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Conferir</button>
@@ -259,6 +269,7 @@ function Config({ canManage }: { canManage: boolean }) {
   const [tpl, setTpl] = useState<{ name: string; status: string } | null>(null);
   const [rtpl, setRtpl] = useState<{ name: string; status: string } | null>(null);
   const [wtpl, setWtpl] = useState<{ name: string; status: string } | null>(null);
+  const [gateUrl, setGateUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     void getSupabase().from('site_settings').select(SETTINGS_COLS).maybeSingle().then(({ data, error }) => { if (error) setErr(errMsg(error.message)); else setS(data as SiteSettingsRow | null); });
@@ -282,6 +293,15 @@ function Config({ canManage }: { canManage: boolean }) {
     (kind === 'otp' ? setTpl : kind === 'reminder' ? setRtpl : setWtpl)({ name: data.name, status: data.status }); toast.success('Modelo enviado para aprovação da Meta.');
   };
   const st = (tpl?.status ?? '').toUpperCase();
+  const cents = (v: string) => { const d = v.replace(/[^\d,]/g, '').replace(',', '.'); return d ? Math.round(Number(d) * 100) : null; };
+  const genGate = async () => {
+    if (s.parking_gate_token_hash && !window.confirm('Trocar o endereço do leitor? O endereço antigo para de funcionar.')) return;
+    const raw = new Uint8Array(32); crypto.getRandomValues(raw);
+    const token = btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))), (b) => b.toString(16).padStart(2, '0')).join('');
+    await patch({ parking_gate_token_hash: hash }, 'Endereço do leitor gerado.');
+    setGateUrl(`https://api-crm.amaipark.com/functions/v1/parking-gate/${token}`);
+  };
   const rst = (rtpl?.status ?? '').toUpperCase();
   const pill = (x: string) => <Pill tone={x === 'APPROVED' ? 'ok' : x === 'REJECTED' ? 'bad' : x === 'NAO_CRIADO' ? 'off' : 'warn'}>{x === 'APPROVED' ? 'Aprovado' : x === 'REJECTED' ? 'Recusado pela Meta' : x === 'NAO_CRIADO' ? 'Ainda não criado' : x === 'DESCONHECIDO' ? 'Não consegui consultar' : 'Em análise na Meta'}</Pill>;
   const closed = s.visit_closed_weekdays ?? [];
@@ -303,13 +323,13 @@ function Config({ canManage }: { canManage: boolean }) {
           <p className="flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4" />Modelo do aviso no WhatsApp oficial</p>
           <p className="mt-1 text-[var(--color-text-secondary)]">Modelo de <b>Utilidade</b> (<span className="font-mono">{rtpl?.name ?? s.portal_reminder_template ?? 'amai_lembrete_parcela'}</span>) com nome, parcela, valor, data e o link do portal. Enquanto não for aprovado, o aviso vai pelo e-mail do associado.</p>
           <p className="mt-2">Situação: {rtpl ? pill(rst) : <Loader2 className="inline h-4 w-4 animate-spin" />}</p>
-          {canManage && (!rtpl || rst === 'NAO_CRIADO') && <button type="button" className={`${btnPrimary} mt-3`} disabled={busy} onClick={() => void createTpl('reminder')}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Criar modelo na Meta</button>}
+          {canManage && (!rtpl || rst === 'NAO_CRIADO' || rst === 'REJECTED') && <button type="button" className={`${btnPrimary} mt-3`} disabled={busy} onClick={() => void createTpl('reminder')}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{rst === 'REJECTED' ? 'Mandar texto novo para a Meta' : 'Criar modelo na Meta'}</button>}
         </div>
         <div className="mt-3 rounded-lg border border-[var(--color-border-card)] p-3 text-sm">
           <p className="flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4" />Boas-vindas no WhatsApp</p>
           <p className="mt-1 text-[var(--color-text-secondary)]">Modelo de <b>Utilidade</b> (<span className="font-mono">{wtpl?.name ?? 'amai_boas_vindas'}</span>) com nome, plano, nº do passaporte e o link do portal. Vai junto com o e-mail na compra e no "Reenviar boas-vindas".</p>
           <p className="mt-2">Situação: {wtpl ? pill((wtpl.status ?? '').toUpperCase()) : <Loader2 className="inline h-4 w-4 animate-spin" />}</p>
-          {canManage && (!wtpl || (wtpl.status ?? '').toUpperCase() === 'NAO_CRIADO') && <button type="button" className={`${btnPrimary} mt-3`} disabled={busy} onClick={() => void createTpl('welcome')}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Criar modelo na Meta</button>}
+          {canManage && (!wtpl || ['NAO_CRIADO', 'REJECTED'].includes((wtpl.status ?? '').toUpperCase())) && <button type="button" className={`${btnPrimary} mt-3`} disabled={busy} onClick={() => void createTpl('welcome')}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{(wtpl?.status ?? '').toUpperCase() === 'REJECTED' ? 'Mandar texto novo para a Meta' : 'Criar modelo na Meta'}</button>}
         </div>
       </Panel>
       <Panel icon={<CalendarDays className="h-5 w-5" />} title="Agendamento de visitas">
@@ -320,6 +340,9 @@ function Config({ canManage }: { canManage: boolean }) {
           <F label="Vagas por dia (pessoas)" help="Vazio = sem limite."><input type="number" className={fieldCls} disabled={ro} min={1} defaultValue={s.visit_daily_capacity ?? ''}
             onBlur={(e) => { const v = e.target.value ? Math.max(1, Math.round(Number(e.target.value))) : null; if (v !== (s.visit_daily_capacity ?? null)) void patch({ visit_daily_capacity: v }, 'Salvo.'); }} /></F>
         </div>
+        <F label="Taxa para reagendar (R$)" help="Vazio ou 0 = reagendar é grátis. Com taxa, o associado paga um Pix e a nova data só vale quando o Pix cai.">
+          <input className={`${fieldCls} mt-3 max-w-[180px]`} inputMode="numeric" disabled={ro} defaultValue={s.visit_reschedule_fee_cents ? (s.visit_reschedule_fee_cents / 100).toFixed(2).replace('.', ',') : ''}
+            onBlur={(e) => { const c = cents(e.target.value); if (c !== (s.visit_reschedule_fee_cents ?? null)) void patch({ visit_reschedule_fee_cents: c }, 'Salvo.'); }} /></F>
         <p className="mt-3 text-sm font-medium">Dias em que o parque NÃO abre</p>
         <div className="mt-1 flex flex-wrap gap-1.5">
           {WD.map((w, i) => {
@@ -329,9 +352,30 @@ function Config({ canManage }: { canManage: boolean }) {
           })}
         </div>
       </Panel>
-      <Panel icon={<Car className="h-5 w-5" />} title="Estacionamento">
-        <div className="flex items-center gap-3 rounded-[var(--radius-control)] bg-[var(--color-surface-hover)] px-3 py-2 text-sm"><span className="flex-1 font-medium">QR do estacionamento no portal</span><Toggle label="Estacionamento" on={!!s.parking_enabled} disabled={ro} onChange={(v) => void patch({ parking_enabled: v }, v ? 'Estacionamento ligado.' : 'Estacionamento desligado.')} /></div>
-        <p className="mt-2 text-xs text-[var(--color-text-muted)]">A conferência é feita pela equipe na aba Estacionamento (câmera ou código). Não há integração com cancela.</p>
+      <Panel icon={<Car className="h-5 w-5" />} title="Estacionamento pago" subtitle="O sócio escolhe o dia e paga pelo Pix; o QR vale UMA entrada, só naquele dia. O leitor Control iD da cancela libera sozinho.">
+        <div className="flex items-center gap-3 rounded-[var(--radius-control)] bg-[var(--color-surface-hover)] px-3 py-2 text-sm"><span className="flex-1 font-medium">Vender estacionamento no portal</span><Toggle label="Estacionamento" on={!!s.parking_enabled} disabled={ro} onChange={(v) => void patch({ parking_enabled: v }, v ? 'Estacionamento ligado.' : 'Estacionamento desligado.')} /></div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <F label="Valor da entrada (R$)"><input className={fieldCls} inputMode="numeric" disabled={ro} defaultValue={s.parking_price_cents != null ? (s.parking_price_cents / 100).toFixed(2).replace('.', ',') : ''}
+            onBlur={(e) => { const c = cents(e.target.value); if (c !== (s.parking_price_cents ?? null)) void patch({ parking_price_cents: c }, 'Salvo.'); }} /></F>
+          <F label="Comprar até quantos dias à frente"><input type="number" className={fieldCls} disabled={ro} min={0} max={365} defaultValue={s.parking_days_ahead ?? 30}
+            onBlur={(e) => { const v = Math.min(365, Math.max(0, Math.round(Number(e.target.value) || 0))); if (v !== s.parking_days_ahead) void patch({ parking_days_ahead: v }, 'Salvo.'); }} /></F>
+        </div>
+        <p className="mt-3 text-sm font-medium">Desconto por passaporte (%)</p>
+        <div className="mt-1 grid gap-2 sm:grid-cols-4">
+          {([['prime', 'AMAI PRIME'], ['amai10', 'AMAI 10'], ['infinity', 'AMAI Infinity'], ['vitalicio', 'Vitalício']] as const).map(([k, l]) => (
+            <F key={k} label={l}><input type="number" className={fieldCls} disabled={ro} min={0} max={100} defaultValue={(s.parking_discounts ?? {})[k] ?? 0}
+              onBlur={(e) => { const v = Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0))); if (v !== ((s.parking_discounts ?? {})[k] ?? 0)) void patch({ parking_discounts: { ...(s.parking_discounts ?? {}), [k]: v } }, 'Salvo.'); }} /></F>
+          ))}
+        </div>
+        <div className="mt-4 rounded-lg border border-[var(--color-border-card)] p-3 text-sm">
+          <p className="flex items-center gap-2 font-medium"><ScanLine className="h-4 w-4" />Leitor da cancela (Control iD, modo online)</p>
+          <F label="Modelo do aparelho"><select className={`${fieldCls} mt-1 max-w-[260px]`} disabled={ro} value={s.parking_gate_action ?? 'sec_box'} onChange={(e) => void patch({ parking_gate_action: e.target.value as 'door' | 'sec_box' }, 'Salvo.')}>
+            <option value="sec_box">iDAccess Nano / iDAccess Pro / iDFlex</option><option value="door">iDAccess (porta 1)</option></select></F>
+          <p className="mt-2 text-[var(--color-text-secondary)]">{s.parking_gate_token_hash ? 'Endereço do leitor já gerado. Gerar de novo troca o endereço (o leitor antigo para de funcionar).' : 'Ainda sem endereço para o leitor.'}</p>
+          {gateUrl && <p className="mt-2 break-all rounded-lg bg-[var(--color-surface-hover)] p-2 font-mono text-xs">{gateUrl}</p>}
+          {gateUrl && <p className="mt-1 text-xs text-[var(--color-error)]">Copie agora: este endereço não aparece de novo. Cadastre no aparelho como servidor do modo online.</p>}
+          {canManage && <button type="button" className={`${btn} mt-2`} onClick={() => void genGate()}>Gerar endereço do leitor</button>}
+        </div>
       </Panel>
       <Panel icon={<Settings2 className="h-5 w-5" />} title="Carnê do site">
         <p className="text-sm text-[var(--color-text-secondary)]">Entrada {s.carne_entry_pct ?? 25}% + {s.carne_installments ?? 10} parcelas no boleto — {s.carne_enabled ? 'ligado' : 'desligado'}. Ajuste em <Link className="font-medium text-[var(--accent-primary)]" to="/parque/site?aba=checkout">Site e vendas → Checkout</Link>.</p>

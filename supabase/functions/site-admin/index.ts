@@ -95,16 +95,22 @@ Deno.serve(async (req) => {
       if (!(await callerCan(caller, need))) throw new AuthError('Seu perfil não permite isso.', 403);
       const col = kind === 'welcome' ? 'portal_welcome_template' : 'portal_reminder_template';
       const { data: st } = await db.from('site_settings').select(col).eq('org_id', org).maybeSingle();
-      const name = ((st as Record<string, string> | null)?.[col]) ?? (kind === 'welcome' ? 'amai_boas_vindas' : 'amai_lembrete_parcela');
+      let name = ((st as Record<string, string> | null)?.[col]) ?? (kind === 'welcome' ? 'amai_boas_vindas' : 'amai_lembrete_parcela');
       let zctx;
       try { zctx = await loadOrgZernioContext(db, org, null); } catch (e) { return fail(e instanceof Error ? e.message : 'WhatsApp oficial não conectado.'); }
       const list = await listTemplates(zctx.apiKey, zctx.accountId).catch(() => null);
       const found = list?.find((t) => t.name === name) ?? null;
       if (action.endsWith('_status')) return jsonResponse({ ok: true, name, status: found?.status ?? (list ? 'nao_criado' : 'desconhecido') });
-      if (found) return jsonResponse({ ok: true, name, status: found.status, already: true });
-      // a Meta não aceita variável no começo nem no fim do texto; exemplos obrigatórios para cada {{n}}
+      // recusado pela Meta: manda um texto novo com OUTRO nome (a Meta não deixa reaproveitar o nome recusado) e passa a usar esse
+      if (found && String(found.status ?? '').toUpperCase() === 'REJECTED') {
+        const base = name.replace(/_v\d+$/, '');
+        let n = 2; while (list?.some((t) => t.name === `${base}_v${n}`)) n++;
+        name = `${base}_v${n}`;
+      } else if (found) return jsonResponse({ ok: true, name, status: found.status, already: true });
+      // a Meta não aceita variável no começo nem no fim do texto; exemplos obrigatórios para cada {{n}}.
+      // Boas-vindas: texto de CONFIRMAÇÃO (utilidade) — sem "seja bem-vindo"/convites, que a Meta classifica como marketing e recusa.
       const body = kind === 'welcome'
-        ? { type: 'body', text: 'Olá, {{1}}! Seja bem-vindo(a) ao AMAI Park. Seu {{2}} está ativo e o número do seu passaporte é {{3}}. No Portal do Associado você cadastra a foto dos integrantes, agenda visitas e acompanha os pagamentos: {{4}} . No primeiro acesso, use seu CPF e clique em Primeiro acesso.',
+        ? { type: 'body', text: 'Olá, {{1}}. Confirmamos o pagamento do seu {{2}}. Número do passaporte: {{3}}. Para cadastrar as fotos dos integrantes e acompanhar as parcelas, acesse o Portal do Associado com o seu CPF: {{4}} . Guarde esta mensagem.',
             example: { body_text: [['MARIA', 'AMAI PRIME ANUAL', '930', 'https://crm.amaipark.com/site/amai/portal']] } }
         : { type: 'body', text: 'Olá, {{1}}! Passando para lembrar que a {{2}} do seu plano AMAI Park, no valor de R$ {{3}}, vence em {{4}}. Para pagar por Pix, entre no Portal do Associado: {{5}} . Se você já pagou, desconsidere esta mensagem.',
             example: { body_text: [['MARIA', 'Parcela 3/10', '149,25', '10/01/2027', 'https://crm.amaipark.com/site/amai/portal']] } };
@@ -116,6 +122,7 @@ Deno.serve(async (req) => {
         console.error(JSON.stringify({ event: `${kind}_template_create_failed`, message: msg.slice(0, 500) }));
         return fail(`A Meta/Zernio recusou o modelo: ${msg.slice(0, 300)}`, 502);
       }
+      await db.from('site_settings').update({ [col]: name }).eq('org_id', org);
       await db.from('site_audit').insert({ org_id: org, actor: caller.userId, action: kind === 'welcome' ? 'modelo_boas_vindas_enviado' : 'modelo_lembrete_enviado', detail: { name, status: r.status } }).then(() => null, () => null);
       return jsonResponse({ ok: true, name, status: r.status ?? 'PENDING' });
     }

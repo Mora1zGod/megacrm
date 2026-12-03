@@ -380,10 +380,12 @@ function Inicio({ me, api }: { me: Me | null; api: Api }) {
 
 // ---------------------------------------------------------------- agendamento
 interface Person { id: string; name: string; kind: string; relationship: string }
-interface Visit { id: string; visit_date: string; people: Array<{ name: string }>; people_count: number; status: string }
+interface Visit { id: string; visit_date: string; people: Array<{ name: string }>; people_count: number; status: string; reschedule_to?: string | null; reschedule_fee_cents?: number | null; reschedule_pix?: string | null; rescheduled_from?: string | null }
 function Agendamento({ api, me }: { api: Api; me: Me | null }) {
   const [tab, setTab] = useState<'novo' | 'meus'>('novo');
-  const [d, setD] = useState<{ visits: Visit[]; today: string; rules: { enabled: boolean; days_ahead: number; closed_weekdays: number[] }; people: Person[] } | null>(null);
+  const [d, setD] = useState<{ visits: Visit[]; today: string; rules: { enabled: boolean; days_ahead: number; closed_weekdays: number[]; reschedule_fee_cents?: number }; people: Person[] } | null>(null);
+  const [newDate, setNewDate] = useState('');
+  const [resch, setResch] = useState(false);
   const [date, setDate] = useState('');
   const [sel, setSel] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -399,7 +401,23 @@ function Agendamento({ api, me }: { api: Api; me: Me | null }) {
     if (!r.ok) return setMsg({ ok: false, t: r.error });
     setMsg({ ok: true, t: `Visita agendada para ${fmtD(date)}.` }); load();
   };
-  const cancel = async (id: string) => { const r = await api({ action: 'cancel_visit', id }); if (!r.ok) setMsg({ ok: false, t: r.error }); load(); };
+  const cancel = async (id: string) => {
+    if (!window.confirm('Cancelar esta visita?')) return;
+    const r = await api({ action: 'cancel_visit', id });
+    setMsg(r.ok ? { ok: true, t: 'Visita cancelada. Você já pode marcar outra.' } : { ok: false, t: r.error }); setResch(false); load();
+  };
+  const reschedule = async (id: string) => {
+    setBusy(true); setMsg(null);
+    const r = await api<{ done: boolean; pix_payload: string | null; fee_cents: number }>({ action: 'reschedule_visit', id, date: newDate });
+    setBusy(false);
+    if (!r.ok) return setMsg({ ok: false, t: r.error });
+    setResch(false);
+    setMsg(r.done ? { ok: true, t: `Visita reagendada para ${fmtD(newDate)}.` } : { ok: true, t: `Pague o Pix da taxa (${brl(r.fee_cents)}) para confirmar a nova data ${fmtD(newDate)}.` });
+    load();
+  };
+  // um agendamento por vez: a visita marcada (hoje ou à frente) aparece no lugar do formulário
+  const next = d.visits.filter((v) => v.status === 'agendada' && v.visit_date >= d.today).sort((a, b) => a.visit_date.localeCompare(b.visit_date))[0] ?? null;
+  const fee = d.rules.reschedule_fee_cents ?? 0;
   const ST: Record<string, string> = { agendada: 'Agendada', cancelada: 'Cancelada', compareceu: 'Compareceu', faltou: 'Não compareceu' };
   return (
     <Panel>
@@ -407,15 +425,44 @@ function Agendamento({ api, me }: { api: Api; me: Me | null }) {
       <div className="rounded-2xl border border-[#e1e8f1] bg-white p-4 sm:p-6">
         <div role="tablist" className="mb-5 flex gap-6 border-b border-[#eef2f7]">
           {([['novo', 'Novo Agendamento'], ['meus', 'Meus Agendamentos']] as const).map(([k, l]) => (
-            <button key={k} role="tab" aria-selected={tab === k} type="button" onClick={() => setTab(k)}
+            <button key={k} role="tab" aria-selected={tab === k} type="button" onClick={() => { setTab(k); setMsg(null); }}
               className={`-mb-px cursor-pointer border-t-[3px] px-1.5 pb-2.5 pt-2 text-sm ${tab === k ? 'border-[#f07c1e] text-[#f07c1e]' : 'border-transparent text-[#12243d]/80'}`}>{l}</button>
           ))}
         </div>
         {tab === 'novo' ? (
-          !d.rules.enabled || !me?.features.visits ? <p className="text-sm text-[#12243d]/70">O agendamento pelo portal está fechado no momento. Fale com a Central de Atendimento.</p> : (
+          !d.rules.enabled || !me?.features.visits ? <p className="text-sm text-[#12243d]/70">O agendamento pelo portal está fechado no momento. Fale com a Central de Atendimento.</p> : next ? (
+            <div className="max-w-xl">
+              <div className="rounded-xl border border-[#1b5fc8]/25 bg-[#f2f6fb] p-4">
+                <p className="text-sm text-[#12243d]/70">Sua visita marcada</p>
+                <p className="mt-0.5 font-display text-2xl font-bold text-[#0a2350]">{fmtD(next.visit_date)}</p>
+                <p className="mt-1 text-sm text-[#12243d]/70">{next.people.map((p) => p.name.split(' ')[0]).join(', ')}</p>
+                {next.reschedule_to && next.reschedule_pix && (
+                  <div className="mt-3 rounded-lg bg-white p-3 text-sm">
+                    <p className="font-semibold text-[#0a2350]">Reagendamento para {fmtD(next.reschedule_to)} aguardando o Pix da taxa ({brl(next.reschedule_fee_cents ?? 0)}).</p>
+                    <PixBox payload={next.reschedule_pix} />
+                  </div>
+                )}
+                {!resch ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" className={`${btnBlue} h-9 px-5 text-xs`} onClick={() => { setResch(true); setNewDate(''); setMsg(null); }}>Reagendar{fee > 0 ? ` (taxa ${brl(fee)})` : ''}</button>
+                    <button type="button" className="inline-flex h-9 cursor-pointer items-center rounded-full border border-[#ef5b35]/50 px-5 text-xs font-bold text-[#b53a1d] hover:bg-[#ef5b35]/5" onClick={() => void cancel(next.id)}>Cancelar visita</button>
+                  </div>
+                ) : (
+                  <div className="mt-3 flex flex-wrap items-end gap-2">
+                    <label className="text-sm text-[#12243d]">Nova data
+                      <input type="date" className={`${inputCls} mt-1 h-10 max-w-[200px]`} min={d.today} max={max} value={newDate} onChange={(e) => setNewDate(e.target.value)} /></label>
+                    <button type="button" className={`${btnBlue} h-10 px-5 text-xs`} disabled={busy || !newDate} onClick={() => void reschedule(next.id)}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{fee > 0 ? `Gerar Pix da taxa (${brl(fee)})` : 'Confirmar nova data'}</button>
+                    <button type="button" className="h-10 px-3 text-xs font-bold text-[#12243d]/70" onClick={() => setResch(false)}>Voltar</button>
+                  </div>
+                )}
+              </div>
+              {msg && <p role="status" className={`mt-3 rounded-lg px-3 py-2 text-sm font-semibold ${msg.ok ? 'bg-[#43a83c]/10 text-[#2b7a26]' : 'bg-[#ef5b35]/10 text-[#b53a1d]'}`}>{msg.t}</p>}
+              <p className="mt-3 text-xs text-[#12243d]/55">É um agendamento por vez. Depois da visita (a partir do dia seguinte) você marca a próxima.</p>
+            </div>
+          ) : (
             <div className="grid gap-6 lg:grid-cols-2">
               <label className="text-sm text-[#12243d]">Data agendamento
-                <input type="date" className={`${inputCls} [@media(max-height:820px)]:h-10 mt-1 max-w-sm`} min={d.today} max={max} value={date} onChange={(e) => setDate(e.target.value)} />
+                <input type="date" className={`${inputCls} [@media(max-height:820px)]:h-10 mt-1 max-w-sm`} min={d.today} max={max} value={date} onChange={(e) => { setDate(e.target.value); setMsg(null); }} />
                 {d.rules.closed_weekdays.length > 0 && <span className="mt-1 block text-xs text-[#12243d]/55">O parque não abre: {d.rules.closed_weekdays.map((w) => ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][w]).join(', ')}.</span>}
               </label>
               <div>
@@ -627,40 +674,94 @@ function Integrantes({ api, me }: { api: Api; me: Me | null }) {
   );
 }
 
-// ---------------------------------------------------------------- estacionamento
-function Estacionamento({ api, me }: { api: Api; me: Me | null }) {
-  const [d, setD] = useState<{ qr: string; code: string; plates: string[]; titulo: string | null; name: string } | null>(null);
+// ---------------------------------------------------------------- Pix (QR + copia e cola)
+function PixBox({ payload }: { payload: string }) {
+  const [copied, setCopied] = useState(false);
+  const svg = useMemo(() => { const q = qrcode(0, 'M'); q.addData(payload); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }, [payload]);
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-3">
+      <div className="w-[150px] shrink-0 [&_svg]:h-auto [&_svg]:w-full" role="img" aria-label="QR Code do Pix" dangerouslySetInnerHTML={{ __html: svg }} />
+      <button type="button" onClick={() => { void navigator.clipboard?.writeText(payload); setCopied(true); setTimeout(() => setCopied(false), 2500); }} className={`${btnBlue} h-9 px-4 text-xs`}>
+        <Copy className="h-4 w-4" />{copied ? 'Copiado!' : 'Copiar Pix copia e cola'}
+      </button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- estacionamento (pago, por dia, QR de uso único)
+interface ParkTicket { id: string; visit_date: string; status: string; amount_cents: number; code: string | null; pix_payload: string | null; invoice_url: string | null; used_at: string | null }
+function TicketQr({ code }: { code: string }) {
+  const svg = useMemo(() => { const q = qrcode(0, 'M'); q.addData(code); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); }, [code]);
+  return <div className="mx-auto w-full max-w-[220px] [&_svg]:h-auto [&_svg]:w-full" role="img" aria-label="QR Code do estacionamento" dangerouslySetInnerHTML={{ __html: svg }} />;
+}
+function Estacionamento({ api }: { api: Api; me: Me | null }) {
+  const [d, setD] = useState<{ today: string; days_ahead: number; price_cents: number | null; discount_pct: number; amount_cents: number | null; tickets: ParkTicket[]; name: string; titulo: string | null } | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [plates, setPlates] = useState('');
+  const [date, setDate] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { void api<NonNullable<typeof d>>({ action: 'parking' }).then((r) => { if (r.ok) { setD(r); setPlates(r.plates.join(', ')); } else setErr(r.error); }); }, [api]);
-  const svg = useMemo(() => { if (!d) return ''; const q = qrcode(0, 'M'); q.addData(d.qr); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); }, [d]);
-  const save = async () => {
+  const load = useCallback(() => { void api<NonNullable<typeof d>>({ action: 'parking' }).then((r) => { if (r.ok) { setD(r); setDate((x) => x || r.today); } else setErr(r.error); }); }, [api]);
+  useEffect(load, [load]);
+  // enquanto tem Pix aguardando, confere a cada 8 s (o QR aparece sozinho quando o pagamento cai)
+  const waiting = !!d?.tickets.some((t) => t.status === 'aguardando');
+  useEffect(() => { if (!waiting) return; const t = setInterval(load, 8000); return () => clearInterval(t); }, [waiting, load]);
+  const buy = async () => {
     setBusy(true); setErr(null);
-    const r = await api<NonNullable<typeof d>>({ action: 'set_plates', plates: plates.split(/[,\s;]+/).filter(Boolean) });
+    const r = await api<NonNullable<typeof d>>({ action: 'parking_buy', date });
     setBusy(false);
-    if (!r.ok) setErr(r.error); else { setD(r); setPlates(r.plates.join(', ')); }
+    if (!r.ok) setErr(r.error); else setD(r);
   };
+  const ST: Record<string, [string, string]> = { aguardando: ['Aguardando o Pix', 'bg-[#f6c60e]/20 text-[#7a5d00]'], pago: ['Pago — vale 1 entrada', 'bg-[#43a83c]/10 text-[#2b7a26]'],
+    usado: ['Usado', 'bg-[#12243d]/5 text-[#12243d]/60'], expirado: ['Vencido', 'bg-[#12243d]/5 text-[#12243d]/60'] };
+  if (!d && !err) return <Panel><Loading /></Panel>;
+  if (!d) return <Panel><Title t="Estacionamento" s="" /><Err m={err} /></Panel>;
+  const max = new Date(Date.parse(`${d.today}T12:00:00Z`) + d.days_ahead * 86400e3).toISOString().slice(0, 10);
+  const active = d.tickets.filter((t) => t.status === 'aguardando' || t.status === 'pago');
+  const old = d.tickets.filter((t) => t.status === 'usado' || t.status === 'expirado');
   return (
     <Panel>
-      <Title t="Estacionamento" s="Mostre este QR Code na entrada do estacionamento do parque." />
-      {!d && !err ? <Loading /> : !d ? <Err m={err} /> : (
-        <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
-          <div className="rounded-2xl border border-[#e1e8f1] bg-white p-5 text-center">
-            <div className="mx-auto w-full max-w-[260px] [&_svg]:h-auto [&_svg]:w-full" role="img" aria-label="QR Code do estacionamento" dangerouslySetInnerHTML={{ __html: svg }} />
-            <p className="mt-2 font-mono text-sm font-bold tracking-wider text-[#0a2350]">{d.code}</p>
-            <p className="text-xs text-[#12243d]/60">{d.name}{d.titulo ? ` · Título ${d.titulo}` : ''}</p>
-          </div>
-          <div className="rounded-2xl border border-[#e1e8f1] bg-white p-5">
-            <p className="font-bold text-[#0a2350]">Placas dos seus veículos</p>
-            <p className="mt-1 text-xs text-[#12243d]/60">Até 3 placas, separadas por vírgula. Ajuda a equipe na conferência.</p>
-            <input className={`${inputCls} mt-3 uppercase`} value={plates} onChange={(e) => setPlates(e.target.value.toUpperCase())} placeholder="ABC1D23, XYZ9876" />
-            <div className="mt-3"><Err m={err} /></div>
-            <button type="button" className={`${btnBlue} mt-3`} disabled={busy} onClick={() => void save()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Salvar placas</button>
-            {me && me.member.overdue_installments > 0 && <p className="mt-4 text-xs text-[#b53a1d]">Há parcela vencida no seu plano: a entrada pode ser conferida pela equipe.</p>}
-          </div>
+      <Title t="Estacionamento" s="Escolha o dia, pague pelo Pix e use o QR Code na cancela. Cada QR vale UMA entrada, só no dia escolhido." />
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="rounded-2xl border border-[#e1e8f1] bg-white p-5">
+          <p className="font-bold text-[#0a2350]">Comprar entrada</p>
+          {d.price_cents == null ? <p className="mt-2 text-sm text-[#12243d]/70">O valor do estacionamento ainda não foi definido. Fale com a Central de Atendimento.</p> : (
+            <>
+              <p className="mt-1 text-sm text-[#12243d]/70">
+                Valor: <b className="text-[#0a2350]">{brl(d.amount_cents ?? 0)}</b>
+                {d.discount_pct > 0 && <span className="ml-1.5 text-xs">({brl(d.price_cents)} com {d.discount_pct}% de desconto do seu passaporte)</span>}
+              </p>
+              <label className="mt-3 block text-sm text-[#12243d]">Dia da visita
+                <input type="date" className={`${inputCls} mt-1 max-w-[220px]`} min={d.today} max={max} value={date} onChange={(e) => setDate(e.target.value)} /></label>
+              <div className="mt-3"><Err m={err} /></div>
+              <button type="button" className={`${btnBlue} mt-3`} disabled={busy || !date} onClick={() => void buy()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{(d.amount_cents ?? 0) > 0 ? 'Gerar Pix' : 'Gerar QR'}</button>
+            </>
+          )}
         </div>
-      )}
+        <div className="flex flex-col gap-3">
+          {active.length === 0 && <div className="rounded-2xl border border-dashed border-[#d3e2f0] bg-white p-5 text-sm text-[#12243d]/60">Nenhuma entrada comprada para os próximos dias.</div>}
+          {active.map((t) => (
+            <div key={t.id} className="rounded-2xl border border-[#e1e8f1] bg-white p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-display text-lg font-bold text-[#0a2350]">{fmtD(t.visit_date)}</p>
+                <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${ST[t.status]?.[1] ?? ''}`}>{ST[t.status]?.[0] ?? t.status}</span>
+              </div>
+              {t.status === 'aguardando' && (t.pix_payload ? <><p className="mt-2 text-sm text-[#12243d]/70">Pague {brl(t.amount_cents)} pelo Pix. O QR da cancela aparece aqui assim que o pagamento cair.</p><PixBox payload={t.pix_payload} /></>
+                : t.invoice_url ? <a href={t.invoice_url} target="_blank" rel="noopener noreferrer" className={`${btnBlue} mt-3 h-9 px-4 text-xs`}>Abrir o Pix</a> : null)}
+              {t.status === 'pago' && t.code && (
+                <div className="mt-3 text-center">
+                  <TicketQr code={t.code} />
+                  <p className="mt-1 font-mono text-sm font-bold tracking-wider text-[#0a2350]">{t.code}</p>
+                  <p className="text-xs text-[#12243d]/60">{d.name}{d.titulo ? ` · Passaporte ${d.titulo}` : ''} · vale 1 entrada em {fmtD(t.visit_date)}</p>
+                </div>
+              )}
+            </div>
+          ))}
+          {old.length > 0 && (
+            <details className="rounded-2xl border border-[#e1e8f1] bg-white p-4 text-sm"><summary className="cursor-pointer font-semibold text-[#0a2350]">Entradas anteriores ({old.length})</summary>
+              <ul className="mt-2 divide-y divide-[#eef2f7]">{old.map((t) => <li key={t.id} className="flex justify-between py-1.5"><span>{fmtD(t.visit_date)}</span><span className="text-[#12243d]/60">{ST[t.status]?.[0] ?? t.status}</span></li>)}</ul>
+            </details>
+          )}
+        </div>
+      </div>
     </Panel>
   );
 }

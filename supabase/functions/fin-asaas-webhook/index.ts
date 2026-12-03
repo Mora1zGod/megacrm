@@ -77,6 +77,26 @@ Deno.serve(async (req) => {
   const ext = typeof pay.externalReference === 'string' ? pay.externalReference : '';
   if (ext.startsWith('site:')) return await handleSiteOrder(db, org, ext.slice(5), event, pay);
   if (ext.startsWith('soc:')) return await handleMemberCharge(db, org, ext.slice(4), event, pay);
+  if (ext.startsWith('resch:')) {
+    // reagendamento pago (pagamento já conferido no ASAAS acima): a data nova passa a valer
+    const vid = ext.slice(6);
+    if (!UUID_RE.test(vid) || !PAID_EVENTS.includes(event)) return jsonResponse({ ok: true, ignored: event });
+    const { data: vv } = await db.from('soc_visits').select('id, org_id').eq('id', vid).maybeSingle();
+    if (!vv || (vv as { org_id: string }).org_id !== org) return jsonResponse({ ok: true, ignored: 'visita desconhecida' });
+    const { error } = await db.rpc('visit_reschedule_apply', { p_visit: vid, p_value_cents: asaasToCents(pay.value) });
+    if (error) { console.error(JSON.stringify({ event: 'resch_apply_error', message: error.message })); return jsonResponse({ ok: false }, { status: 500 }); }
+    return jsonResponse({ ok: true });
+  }
+  if (ext.startsWith('park:')) {
+    // estacionamento pago pelo portal (pagamento já conferido no ASAAS acima)
+    const tid = ext.slice(5);
+    if (!UUID_RE.test(tid) || !PAID_EVENTS.includes(event)) return jsonResponse({ ok: true, ignored: event });
+    const { data: tk } = await db.from('soc_parking_tickets').select('id, org_id').eq('id', tid).maybeSingle();
+    if (!tk || (tk as { org_id: string }).org_id !== org) return jsonResponse({ ok: true, ignored: 'ticket desconhecido' });
+    const { error } = await db.rpc('park_ticket_paid', { p_ticket: tid, p_value_cents: asaasToCents(pay.value) });
+    if (error) { console.error(JSON.stringify({ event: 'park_paid_error', message: error.message })); return jsonResponse({ ok: false }, { status: 500 }); }
+    return jsonResponse({ ok: true });
+  }
   let { data: charge } = await db.from('fin_charges').select('id, org_id, status').eq('provider', 'asaas').eq('provider_id', providerId).maybeSingle();
   // Fallback: externalReference = id da cobrança no CRM (corrida entre criar e o 1º evento).
   if (!charge && typeof pay.externalReference === 'string' && UUID_RE.test(pay.externalReference)) {

@@ -12,7 +12,7 @@
 //
 // Ações públicas: login, verify, request_code, set_password
 // Ações com sessão ({ token }): me, logout, payments, pay, docs, doc_url, people, upload_photo, visits, book_visit, cancel_visit,
-//   parking, set_plates, add_person, passports, switch_passport
+//   parking, parking_buy, add_person, passports, switch_passport
 // ============================================================================
 import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
@@ -32,7 +32,6 @@ const MEMBER_COLS = 'id, org_id, holder_name, holder_cpf, holder_phone, holder_e
 const ENDED = ['rescindido', 'transferido'];
 const SLUG_RE = /^[a-z0-9-]{2,40}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PLATE_RE = /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/;
 const BUCKET = 'whatsapp-hub-socios';
 const PBKDF2_ITER = 310_000;
 const SESSION_HOURS = 12;
@@ -251,21 +250,9 @@ async function people(db: Db, m: Member) {
     ...((data ?? []) as Array<{ id: string; name: string; relationship: string }>).map((d) => ({ id: d.id, name: d.name, kind: 'dependente', relationship: d.relationship }))];
 }
 
-// ---------------------------------------------------------------- cobrança da parcela (mesma regra do soc-cobranca da equipe)
-async function payInstallment(db: Db, m: Member, instId: string, billingType: 'PIX' | 'BOLETO') {
-  const { data: instData } = await db.from('soc_installments').select('id, member_id, number, label, due_date, amount_cents, status').eq('id', instId).maybeSingle();
-  const inst = instData as { id: string; member_id: string; number: number; label: string | null; due_date: string; amount_cents: number; status: string } | null;
-  if (!inst || inst.member_id !== m.id) throw new PortalError('Parcela não encontrada.', 404);
-  if (inst.status !== 'aberta') throw new PortalError(inst.status === 'paga' ? 'Esta parcela já está paga.' : 'Esta parcela está cancelada.');
-  if (billingType === 'BOLETO' && inst.amount_cents < 500) throw new PortalError('Boleto só a partir de R$ 5,00. Use Pix.');
-  const { data: open } = await db.from('soc_charges').select('id, billing_type, invoice_url, bank_slip_url, pix_payload, status, due_date').eq('installment_id', inst.id).in('status', ['pending', 'open']).limit(1);
-  const cur = (open ?? [])[0] as Record<string, unknown> | undefined;
-  if (cur) {
-    if (cur.billing_type === billingType && cur.status === 'open') return cur;
-    throw new PortalError('Esta parcela já tem uma cobrança em aberto. Use a que já foi gerada ou fale com a Central para trocar.');
-  }
+// cliente do ASAAS pelo CPF do titular (procura antes de criar; guarda no sócio)
+async function asaasCustomer(db: Db, ctx: Awaited<ReturnType<typeof loadAsaas>>, m: Member): Promise<string> {
   const cpf = digits(m.holder_cpf);
-  const ctx = await loadAsaas(m.org_id);
   let customerId = m.asaas_customer_id;
   if (!customerId) {
     const found = await asaasFetch(ctx, `/customers?cpfCnpj=${cpf}&limit=1`);
@@ -283,6 +270,24 @@ async function payInstallment(db: Db, m: Member, instId: string, billingType: 'P
     if (!customerId) throw new PortalError('Não foi possível gerar a cobrança agora. Tente de novo.', 502);
     await db.from('soc_members').update({ asaas_customer_id: customerId }).eq('id', m.id);
   }
+  return customerId as string;
+}
+
+// ---------------------------------------------------------------- cobrança da parcela (mesma regra do soc-cobranca da equipe)
+async function payInstallment(db: Db, m: Member, instId: string, billingType: 'PIX' | 'BOLETO') {
+  const { data: instData } = await db.from('soc_installments').select('id, member_id, number, label, due_date, amount_cents, status').eq('id', instId).maybeSingle();
+  const inst = instData as { id: string; member_id: string; number: number; label: string | null; due_date: string; amount_cents: number; status: string } | null;
+  if (!inst || inst.member_id !== m.id) throw new PortalError('Parcela não encontrada.', 404);
+  if (inst.status !== 'aberta') throw new PortalError(inst.status === 'paga' ? 'Esta parcela já está paga.' : 'Esta parcela está cancelada.');
+  if (billingType === 'BOLETO' && inst.amount_cents < 500) throw new PortalError('Boleto só a partir de R$ 5,00. Use Pix.');
+  const { data: open } = await db.from('soc_charges').select('id, billing_type, invoice_url, bank_slip_url, pix_payload, status, due_date').eq('installment_id', inst.id).in('status', ['pending', 'open']).limit(1);
+  const cur = (open ?? [])[0] as Record<string, unknown> | undefined;
+  if (cur) {
+    if (cur.billing_type === billingType && cur.status === 'open') return cur;
+    throw new PortalError('Esta parcela já tem uma cobrança em aberto. Use a que já foi gerada ou fale com a Central para trocar.');
+  }
+  const ctx = await loadAsaas(m.org_id);
+  const customerId = await asaasCustomer(db, ctx, m);
   const today = dayInAcre();
   const due = inst.due_date < today ? today : inst.due_date;
   const { data: chData, error: chErr } = await db.from('soc_charges').insert({
@@ -676,8 +681,10 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'visits') {
-      const { data } = await db.from('soc_visits').select('id, visit_date, people, people_count, status, created_at').eq('member_id', m.id).order('visit_date', { ascending: false }).limit(60);
-      return jsonResponse({ ok: true, visits: data ?? [], today: dayInAcre(), rules: { enabled: site.s.visit_enabled, days_ahead: site.s.visit_days_ahead, closed_weekdays: site.s.visit_closed_weekdays }, people: await people(db, m) });
+      const { data } = await db.from('soc_visits').select('id, visit_date, people, people_count, status, created_at, reschedule_to, reschedule_fee_cents, reschedule_pix, rescheduled_from').eq('member_id', m.id).order('visit_date', { ascending: false }).limit(60);
+      const { data: fee } = await db.from('site_settings').select('visit_reschedule_fee_cents').eq('org_id', org).maybeSingle();
+      return jsonResponse({ ok: true, visits: data ?? [], today: dayInAcre(), rules: { enabled: site.s.visit_enabled, days_ahead: site.s.visit_days_ahead, closed_weekdays: site.s.visit_closed_weekdays,
+        reschedule_fee_cents: (fee as { visit_reschedule_fee_cents: number | null } | null)?.visit_reschedule_fee_cents ?? 0 }, people: await people(db, m) });
     }
 
     if (action === 'book_visit') {
@@ -711,6 +718,47 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: true });
     }
 
+    // reagendar: troca a data da visita marcada (com taxa = Pix; a data nova só vale quando o Pix cai)
+    if (action === 'reschedule_visit') {
+      if (!site.s.visit_enabled) return fail('O agendamento pelo portal está fechado no momento.');
+      const id = String(body.id ?? ''); const date = String(body.date ?? '');
+      if (!UUID_RE.test(id)) return fail('Agendamento não encontrado.', 404);
+      const today = dayInAcre();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < today) return fail('Escolha hoje ou uma data futura.');
+      if (date > dayInAcre(site.s.visit_days_ahead)) return fail(`Dá para agendar até ${site.s.visit_days_ahead} dias para frente.`);
+      if ((site.s.visit_closed_weekdays ?? []).includes(new Date(`${date}T12:00:00Z`).getUTCDay())) return fail('O parque não abre nesse dia da semana. Escolha outra data.');
+      const { data: vd } = await db.from('soc_visits').select('id, visit_date, people_count, status').eq('id', id).eq('member_id', m.id).maybeSingle();
+      const v = vd as { id: string; visit_date: string; people_count: number; status: string } | null;
+      if (!v || v.status !== 'agendada' || v.visit_date < today) return fail('Esta visita não pode mais ser reagendada.');
+      if (date === v.visit_date) return fail('Escolha uma data diferente da atual.');
+      if (site.s.visit_daily_capacity) {
+        const { data: day } = await db.from('soc_visits').select('people_count').eq('org_id', org).eq('visit_date', date).eq('status', 'agendada');
+        const used = ((day ?? []) as Array<{ people_count: number }>).reduce((a, x) => a + x.people_count, 0);
+        if (used + v.people_count > site.s.visit_daily_capacity) return fail('Não há mais vagas nesse dia. Escolha outra data.');
+      }
+      const { data: fs } = await db.from('site_settings').select('visit_reschedule_fee_cents').eq('org_id', org).maybeSingle();
+      const fee = (fs as { visit_reschedule_fee_cents: number | null } | null)?.visit_reschedule_fee_cents ?? 0;
+      if (!fee) {
+        await db.from('soc_visits').update({ reschedule_to: date, reschedule_fee_cents: 0 }).eq('id', v.id);
+        const { error } = await db.rpc('visit_reschedule_apply', { p_visit: v.id, p_value_cents: 0 });
+        if (error) return fail(/soc_visits_one_per_day/.test(error.message) ? 'Você já tem visita nesse dia.' : 'Não foi possível reagendar. Tente de novo.');
+        await event(db, org, m.id, 'visita_reagendada', true, ip, null, { de: v.visit_date, para: date });
+        return jsonResponse({ ok: true, done: true });
+      }
+      if (fee < 500) return fail('O banco só gera Pix a partir de R$ 5,00. Fale com a Central de Atendimento.');
+      const ctx = await loadAsaas(org);
+      const customer = await asaasCustomer(db, ctx, m);
+      const pay = await asaasFetch(ctx, '/payments', { method: 'POST', body: JSON.stringify({
+        customer, billingType: 'PIX', value: centsToAsaas(fee), dueDate: today, externalReference: `resch:${v.id}`,
+        description: `AMAI PARK — Reagendamento da visita de ${v.visit_date.split('-').reverse().join('/')} para ${date.split('-').reverse().join('/')}`,
+      }) });
+      let pix: string | null = null;
+      try { const qr = await asaasFetch(ctx, `/payments/${pay.id}/pixQrCode`); pix = typeof qr.payload === 'string' ? qr.payload : null; } catch { /* fatura mostra o Pix */ }
+      await db.from('soc_visits').update({ reschedule_to: date, reschedule_fee_cents: fee, reschedule_payment_id: String(pay.id), reschedule_pix: pix }).eq('id', v.id);
+      await event(db, org, m.id, 'visita_reagendamento_pedido', true, ip, null, { de: v.visit_date, para: date, taxa: fee });
+      return jsonResponse({ ok: true, done: false, pix_payload: pix, invoice_url: (pay.invoiceUrl as string) ?? null, fee_cents: fee });
+    }
+
     if (action === 'cancel_visit') {
       const id = String(body.id ?? '');
       if (!UUID_RE.test(id)) return fail('Agendamento não encontrado.', 404);
@@ -721,28 +769,71 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: true });
     }
 
-    if (action === 'parking' || action === 'set_plates') {
+    // ---------------------------------------------------------- estacionamento PAGO (03/12/2026)
+    // Escolhe o dia → Pix do ASAAS (park:<ticket>) → pago, o QR (15 dígitos) vale UMA entrada naquele dia (leitor Control iD).
+    // Preço fixo do CRM com desconto pela família do passaporte (ex.: Infinity 50%).
+    if (action === 'parking' || action === 'parking_buy') {
       if (!site.s.parking_enabled) return fail('O estacionamento pelo portal ainda não está liberado.');
-      const { data: cur } = await db.from('soc_parking_passes').select('id, code, plates').eq('member_id', m.id).is('revoked_at', null).maybeSingle();
-      let pass = cur as { id: string; code: string; plates: string[] } | null;
-      if (!pass) {
-        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-        for (let i = 0; i < 4 && !pass; i++) {
-          const code = Array.from(randomBytes(12), (b) => chars[b % chars.length]).join('');
-          const { data } = await db.from('soc_parking_passes').insert({ org_id: org, member_id: m.id, code }).select('id, code, plates').single();
-          pass = data as typeof pass;
+      const { data: ps } = await db.from('site_settings').select('parking_price_cents, parking_discounts, parking_days_ahead').eq('org_id', org).maybeSingle();
+      const cfg = ps as { parking_price_cents: number | null; parking_discounts: Record<string, number> | null; parking_days_ahead: number } | null;
+      const { data: plan } = m.plan_id ? await db.from('soc_plans').select('family').eq('id', m.plan_id).maybeSingle() : { data: null };
+      const family = (plan as { family?: string } | null)?.family ?? '';
+      const pct = Math.min(100, Math.max(0, Number((cfg?.parking_discounts ?? {})[family] ?? 0)));
+      const price = cfg?.parking_price_cents ?? null;
+      const amount = price == null ? null : Math.round(price * (100 - pct) / 100);
+      const today = dayInAcre();
+      const ahead = cfg?.parking_days_ahead ?? 30;
+      if (action === 'parking_buy') {
+        if (price == null) return fail('O valor do estacionamento ainda não foi definido pelo parque.');
+        const date = String(body.date ?? '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < today) return fail('Escolha hoje ou uma data futura.');
+        if (date > dayInAcre(ahead)) return fail(`Dá para comprar até ${ahead} dias para frente.`);
+        // já tem um Pix em aberto para o mesmo dia: devolve o mesmo
+        const { data: openT } = await db.from('soc_parking_tickets').select('id').eq('member_id', m.id).eq('visit_date', date).eq('status', 'aguardando').limit(1);
+        if (!(openT ?? []).length) {
+          const { count: n } = await db.from('soc_parking_tickets').select('id', { count: 'exact', head: true }).eq('member_id', m.id).eq('visit_date', date).in('status', ['aguardando', 'pago']);
+          if ((n ?? 0) >= 3) return fail('Você já tem 3 entradas para esse dia.');
+          if (amount! > 0 && amount! < 500) return fail('O banco só gera Pix a partir de R$ 5,00. Fale com a Central de Atendimento.');
+          let code = '';
+          for (let k = 0; k < 5 && !code; k++) {
+            const r = new Uint32Array(2); crypto.getRandomValues(r);
+            const c = String(1 + (r[0] % 9)) + String((BigInt(r[0]) << 32n | BigInt(r[1])) % 100000000000000n).padStart(14, '0');
+            const { count: dup } = await db.from('soc_parking_tickets').select('id', { count: 'exact', head: true }).eq('code', c);
+            if (!dup) code = c;
+          }
+          if (!code) return fail('Não foi possível gerar agora. Tente de novo.', 500);
+          const { data: t, error: te } = await db.from('soc_parking_tickets').insert({ org_id: org, member_id: m.id, visit_date: date, code, price_cents: price, discount_pct: pct, amount_cents: amount,
+            status: amount === 0 ? 'pago' : 'aguardando', paid_at: amount === 0 ? new Date().toISOString() : null }).select('id').single();
+          if (te || !t) return fail('Não foi possível gerar agora. Tente de novo.', 500);
+          const tid = (t as { id: string }).id;
+          if (amount! > 0) {
+            try {
+              const ctx = await loadAsaas(org);
+              const customer = await asaasCustomer(db, ctx, m);
+              const pay = await asaasFetch(ctx, '/payments', { method: 'POST', body: JSON.stringify({
+                customer, billingType: 'PIX', value: centsToAsaas(amount!), dueDate: today,
+                description: `AMAI PARK — Estacionamento ${date.split('-').reverse().join('/')}${m.titulo ? ` (passaporte ${m.titulo})` : ''}`, externalReference: `park:${tid}`,
+              }) });
+              let pix: string | null = null;
+              try { const qr = await asaasFetch(ctx, `/payments/${pay.id}/pixQrCode`); pix = typeof qr.payload === 'string' ? qr.payload : null; } catch { /* a fatura mostra o Pix */ }
+              await db.from('soc_parking_tickets').update({ asaas_payment_id: String(pay.id), pix_payload: pix, invoice_url: (pay.invoiceUrl as string) ?? null }).eq('id', tid);
+            } catch (e) {
+              await db.from('soc_parking_tickets').update({ status: 'cancelado' }).eq('id', tid);
+              throw e;
+            }
+          }
+          await event(db, org, m.id, 'estacionamento_comprado', true, ip, null, { date, valor: amount });
         }
-        if (!pass) return fail('Não foi possível gerar o QR agora. Tente de novo.', 500);
       }
-      if (action === 'set_plates') {
-        const plates = (Array.isArray(body.plates) ? (body.plates as unknown[]) : []).map((p) => String(p).toUpperCase().replace(/[^A-Z0-9]/g, '')).filter(Boolean);
-        if (plates.length > 3) return fail('No máximo 3 placas.');
-        if (plates.some((p) => !PLATE_RE.test(p))) return fail('Placa inválida. Use o formato ABC1D23 ou ABC1234.');
-        await db.from('soc_parking_passes').update({ plates: [...new Set(plates)] }).eq('id', pass.id);
-        pass.plates = [...new Set(plates)];
-        await event(db, org, m.id, 'placas_alteradas', true, ip);
-      }
-      return jsonResponse({ ok: true, qr: `AMAIEST:${pass.code}`, code: pass.code, plates: pass.plates, titulo: m.titulo, name: m.holder_name });
+      const { data: tk } = await db.from('soc_parking_tickets').select('id, visit_date, status, code, amount_cents, pix_payload, invoice_url, used_at')
+        .eq('member_id', m.id).gte('visit_date', dayInAcre(-30)).neq('status', 'cancelado').order('visit_date', { ascending: false }).limit(20);
+      const tickets = ((tk ?? []) as Array<Record<string, unknown>>).map((t) => ({
+        id: t.id, visit_date: t.visit_date, status: t.status, amount_cents: t.amount_cents, used_at: t.used_at,
+        // o código (QR) só depois de pago; o Pix só enquanto aguarda
+        code: t.status === 'pago' || t.status === 'usado' ? t.code : null,
+        pix_payload: t.status === 'aguardando' ? t.pix_payload : null, invoice_url: t.status === 'aguardando' ? t.invoice_url : null,
+      }));
+      return jsonResponse({ ok: true, today, days_ahead: ahead, price_cents: price, discount_pct: pct, amount_cents: amount, tickets, titulo: m.titulo, name: m.holder_name });
     }
 
     return fail('Ação desconhecida.');
