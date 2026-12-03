@@ -1469,3 +1469,9 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   fechar caixa com contagem) e `PdvPage` (Vendas e caixas do dia, Cartões, Cadastros, Configurações). TEF: `docs/TEF-agente.md` (agente em
   127.0.0.1:7171, token de pareamento por computador em localStorage, `/v1/status|payment|cancel`; venda que não grava estorna o TEF sozinha).
   Teste: `pw_pdv.js` (1440/390).
+- Tela nova dos aparelhos (03/12/2026, `routes/ponto/Devices.tsx`, Configurações → Comunicação e integrações → Aparelhos Control iD; o
+  `PontoPage` só reexporta `DevicesSettings`): 4 indicadores (ativos, offline +3 min, com fila, entradas de hoje × ontem pelos `ponto_device_logs`
+  evento 7), busca + filtros (status, empresa, tipo, ordenar) e uma linha por aparelho que abre o detalhe (desenho do aparelho, dados, "Enviar
+  sócios"/"Liberar tickets", Reenviar, Ajustar hora, **Testar conexão** = espera o aparelho consultar o CRM de novo, resumo, Logs recentes =
+  consultas + comandos + passagens, Informações e configuração = Push/PowerShell/mensagens/tirar todos). Status: Ativo · Atenção (erro em 6 h ou
+  fila parada +10 min) · Offline · Desativado · Aguardando 1ª conexão. Layout por container query (`@[1180px]`/`@[1000px]`). Teste: `pw_devices.js`.
