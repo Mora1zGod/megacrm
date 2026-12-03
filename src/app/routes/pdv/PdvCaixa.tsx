@@ -1,0 +1,547 @@
+// PDV → Caixa: escolher o ponto (Bilheteria / Quiosque / Estacionamento), abrir o caixa, vender e fechar.
+// Preço vem do banco (a tela só manda produto + quantidade; recarga manda o valor). Leitor RFID = teclado: o campo do cartão recebe os
+// 10 caracteres + Enter. TEF: chama o agente local (pinpad) e só grava a venda com o NSU aprovado; se a venda falhar depois, pede o
+// estorno ao agente.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import qrcode from 'qrcode-generator';
+import {
+  ArrowDownToLine, ArrowUpFromLine, Banknote, Car, CreditCard, Loader2, Lock, Minus, Nfc, Plus, Printer, QrCode, Receipt, ScanLine, Search,
+  ShoppingBasket, Store, Ticket, Trash2, Wallet, X,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { maskMoney, parseBRL } from '@/lib/money';
+import {
+  brl, cardCode, db, fmtD, fmtT, METHOD_LABEL, POINT_LABEL, rpc, tef, todayAcre,
+  type CardInfo, type PayMethod, type Point, type Product, type SaleResult, type Session, type Settings, type Summary,
+} from './pdvApi';
+
+const field = 'h-10 w-full rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] px-3 text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--accent-primary)] focus:outline-none';
+const POINT_KEY = 'megacrm_pdv_point';
+const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ok */ } };
+const POINT_ICON = { bilheteria: Ticket, quiosque: Store, estacionamento: Car } as const;
+
+interface CartLine { key: string; product: Product; qty: number; amount_cents?: number; card_code?: string }
+
+export function PdvCaixa({ points, products, settings, reloadAll }: { points: Point[]; products: Product[]; settings: Settings | null; reloadAll: () => void }) {
+  const active = points.filter((p) => p.is_active);
+  const [pointId, setPointId] = useState<string>(() => lsGet(POINT_KEY) ?? '');
+  const point = active.find((p) => p.id === pointId) ?? active[0] ?? null;
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const loadSession = useCallback(async () => {
+    if (!point) { setSession(null); return; }
+    const { data } = await db().from('pdv_sessions').select('*').eq('point_id', point.id).eq('status', 'aberto').maybeSingle();
+    setSession((data as Session | null) ?? null);
+  }, [point?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setSession(undefined); void loadSession(); }, [loadSession]);
+
+  if (!active.length) return <Empty text="Nenhum ponto de venda ativo. Cadastre em PDV → Cadastros." />;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {active.map((p) => {
+          const Icon = POINT_ICON[p.kind]; const on = point?.id === p.id;
+          return (
+            <button key={p.id} type="button" onClick={() => { setPointId(p.id); lsSet(POINT_KEY, p.id); }}
+              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors ${on ? 'border-[var(--accent-fill)] bg-[var(--accent-fill)] text-white' : 'border-[var(--color-border-card)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'}`}>
+              <Icon className="h-4 w-4" />{p.name}
+            </button>
+          );
+        })}
+      </div>
+      {session === undefined ? <Empty text={<Loader2 className="mx-auto h-6 w-6 animate-spin" />} />
+        : !session ? <OpenSession point={point!} onOpened={loadSession} />
+          : <Register point={point!} session={session} products={products} settings={settings} onClosed={() => { void loadSession(); reloadAll(); }} />}
+    </div>
+  );
+}
+
+function Empty({ text }: { text: React.ReactNode }) {
+  return <div className="grid min-h-[240px] place-items-center rounded-[var(--radius-card)] border border-dashed border-[var(--color-border-card)] p-6 text-center text-sm text-[var(--color-text-secondary)]">{text}</div>;
+}
+
+function OpenSession({ point, onOpened }: { point: Point; onOpened: () => void }) {
+  const [v, setV] = useState('');
+  const [busy, setBusy] = useState(false);
+  const open = async () => {
+    setBusy(true);
+    try { await rpc('pdv_session_open', { p_point: point.id, p_opening_cents: parseBRL(v) ?? 0 }); toast.success('Caixa aberto.'); onOpened(); }
+    catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="mx-auto mt-6 w-full max-w-md rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)] p-6 text-center shadow-sm">
+      <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[var(--color-accent-subtle)] text-[var(--accent-primary)]"><Lock className="h-7 w-7" /></span>
+      <h2 className="mt-3 text-lg font-semibold">Caixa fechado — {point.name}</h2>
+      <p className="text-sm text-[var(--color-text-secondary)]">Conte o fundo de troco que está na gaveta e abra o caixa.</p>
+      <label className="mt-4 block text-left text-xs font-medium text-[var(--color-text-secondary)]">Fundo de troco
+        <input className={`${field} mt-1 text-center text-lg font-semibold`} inputMode="numeric" value={v} placeholder="R$ 0,00" onChange={(e) => setV(maskMoney(e.target.value))} onKeyDown={(e) => e.key === 'Enter' && void open()} autoFocus />
+      </label>
+      <Button className="mt-4 w-full" size="lg" loading={busy} onClick={() => void open()}>Abrir caixa</Button>
+    </div>
+  );
+}
+
+function Register({ point, session, products, settings, onClosed }: { point: Point; session: Session; products: Product[]; settings: Settings | null; onClosed: () => void }) {
+  const list = useMemo(() => products.filter((p) => p.is_active && p.point_kinds.includes(point.kind)).sort((a, b) => a.position - b.position || a.name.localeCompare(b.name)), [products, point.kind]);
+  const cats = useMemo(() => [...new Set(list.map((p) => p.category ?? 'Outros'))], [list]);
+  const [cat, setCat] = useState<string>('');
+  const [q, setQ] = useState('');
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [visitDate, setVisitDate] = useState(todayAcre());
+  const [discount, setDiscount] = useState('');
+  const [customer, setCustomer] = useState('');
+  const [recarga, setRecarga] = useState<Product | null>(null);
+  const [pay, setPay] = useState(false);
+  const [result, setResult] = useState<SaleResult | null>(null);
+  const [dlg, setDlg] = useState<null | 'card' | 'move' | 'ticket' | 'close'>(null);
+  const shown = list.filter((p) => (!cat || (p.category ?? 'Outros') === cat) && (!q || p.name.toLowerCase().includes(q.toLowerCase())));
+  const subtotal = cart.reduce((s, l) => s + (l.product.kind === 'recarga' ? l.amount_cents ?? 0 : l.product.price_cents * l.qty), 0);
+  const disc = Math.min(parseBRL(discount) ?? 0, subtotal);
+  const total = subtotal - disc;
+  const hasDated = cart.some((l) => l.product.kind === 'day_use' || l.product.kind === 'estacionamento');
+  const add = (p: Product) => {
+    if (p.kind === 'recarga') { setRecarga(p); return; }
+    setCart((c) => { const i = c.findIndex((l) => l.product.id === p.id); if (i >= 0) return c.map((l, k) => (k === i ? { ...l, qty: Math.min(l.qty + 1, 999) } : l)); return [...c, { key: crypto.randomUUID(), product: p, qty: 1 }]; });
+  };
+  const setQty = (key: string, d: number) => setCart((c) => c.flatMap((l) => (l.key !== key ? [l] : l.qty + d <= 0 ? [] : [{ ...l, qty: Math.min(l.qty + d, 999) }])));
+  const clear = () => { setCart([]); setDiscount(''); setCustomer(''); setVisitDate(todayAcre()); };
+  const maxDate = (() => { const d = new Date(`${todayAcre()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + (settings?.dayuse_days_ahead ?? 60)); return d.toISOString().slice(0, 10); })();
+
+  return (
+    <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">
+      {/* produtos */}
+      <section className="flex min-h-0 flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)] p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[180px] flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-muted)]" />
+            <input className={`${field} pl-9`} placeholder="Buscar produto" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <Button variant="outline" size="sm" onClick={() => setDlg('card')}><Nfc className="h-4 w-4" />Cartão</Button>
+          <Button variant="outline" size="sm" onClick={() => setDlg('ticket')}><ScanLine className="h-4 w-4" />Conferir QR</Button>
+          <Button variant="outline" size="sm" onClick={() => setDlg('move')}><Banknote className="h-4 w-4" />Sangria / suprimento</Button>
+          <Button variant="secondary" size="sm" onClick={() => setDlg('close')}><Lock className="h-4 w-4" />Fechar caixa</Button>
+        </div>
+        {cats.length > 1 && (
+          <div className="flex flex-wrap gap-1.5">
+            {['', ...cats].map((c) => (
+              <button key={c || 'todas'} type="button" onClick={() => setCat(c)} className={`rounded-full px-3 py-1 text-xs font-medium ${cat === c ? 'bg-[var(--color-accent-subtle)] text-[var(--accent-primary)]' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]'}`}>{c || 'Todas'}</button>
+            ))}
+          </div>
+        )}
+        <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-2 overflow-auto sm:grid-cols-3 xl:grid-cols-4">
+          {shown.map((p) => (
+            <li key={p.id}>
+              <button type="button" onClick={() => add(p)} className="flex h-full min-h-[96px] w-full flex-col justify-between rounded-xl border border-[var(--color-border-card)] bg-[var(--color-surface-raised,var(--color-surface))] p-3 text-left transition hover:-translate-y-0.5 hover:border-[var(--accent-primary)] hover:shadow-md active:translate-y-0">
+                <span className="flex items-start gap-2 text-sm font-semibold leading-tight">
+                  {p.kind === 'day_use' ? <Ticket className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" /> : p.kind === 'estacionamento' ? <Car className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" /> : p.kind === 'recarga' ? <Nfc className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" /> : <ShoppingBasket className="h-4 w-4 shrink-0 text-[var(--color-text-muted)]" />}
+                  <span className="line-clamp-2">{p.name}</span>
+                </span>
+                <span className="mt-2 text-base font-bold tabular-nums text-[var(--accent-primary)]">{p.kind === 'recarga' ? 'Valor livre' : brl(p.price_cents)}</span>
+              </button>
+            </li>
+          ))}
+          {!shown.length && <li className="col-span-full p-6 text-center text-sm text-[var(--color-text-muted)]">Nenhum produto ativo para {POINT_LABEL[point.kind].toLowerCase()}.</li>}
+        </ul>
+      </section>
+      {/* carrinho */}
+      <section className="flex min-h-[420px] flex-col rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)]">
+        <header className="flex items-center gap-2 border-b border-[var(--color-border-soft,var(--color-border-card))] px-4 py-3">
+          <Receipt className="h-4 w-4 text-[var(--accent-primary)]" /><span className="font-semibold">Venda</span>
+          <span className="ml-auto text-xs text-[var(--color-text-muted)]">Caixa aberto às {fmtT(session.opened_at)}</span>
+        </header>
+        <ul className="min-h-0 flex-1 divide-y divide-[var(--color-border-soft,var(--color-border-card))] overflow-auto">
+          {cart.map((l) => (
+            <li key={l.key} className="flex items-center gap-2 px-4 py-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{l.product.name}</p>
+                <p className="text-xs text-[var(--color-text-muted)]">{l.product.kind === 'recarga' ? `Cartão ${l.card_code}` : `${brl(l.product.price_cents)} cada`}</p>
+              </div>
+              {l.product.kind !== 'recarga' ? (
+                <div className="flex items-center gap-1">
+                  <button type="button" aria-label="Menos" className="grid h-7 w-7 place-items-center rounded-full border border-[var(--color-border-card)]" onClick={() => setQty(l.key, -1)}><Minus className="h-3.5 w-3.5" /></button>
+                  <span className="w-7 text-center text-sm font-semibold tabular-nums">{l.qty}</span>
+                  <button type="button" aria-label="Mais" className="grid h-7 w-7 place-items-center rounded-full border border-[var(--color-border-card)]" onClick={() => setQty(l.key, 1)}><Plus className="h-3.5 w-3.5" /></button>
+                </div>
+              ) : <button type="button" aria-label="Tirar" onClick={() => setCart((c) => c.filter((x) => x.key !== l.key))}><Trash2 className="h-4 w-4 text-[var(--color-text-muted)]" /></button>}
+              <span className="w-20 text-right text-sm font-semibold tabular-nums">{brl(l.product.kind === 'recarga' ? l.amount_cents ?? 0 : l.product.price_cents * l.qty)}</span>
+            </li>
+          ))}
+          {!cart.length && <li className="p-8 text-center text-sm text-[var(--color-text-muted)]">Toque nos produtos para adicionar.</li>}
+        </ul>
+        <div className="grid gap-2 border-t border-[var(--color-border-soft,var(--color-border-card))] px-4 py-3 text-sm">
+          {hasDated && (
+            <label className="flex items-center gap-2"><span className="w-28 shrink-0 text-xs text-[var(--color-text-secondary)]">Data da visita</span>
+              <input type="date" className={field} value={visitDate} min={todayAcre()} max={maxDate} onChange={(e) => setVisitDate(e.target.value || todayAcre())} /></label>
+          )}
+          <label className="flex items-center gap-2"><span className="w-28 shrink-0 text-xs text-[var(--color-text-secondary)]">Cliente (opcional)</span>
+            <input className={field} value={customer} maxLength={80} onChange={(e) => setCustomer(e.target.value)} /></label>
+          <label className="flex items-center gap-2"><span className="w-28 shrink-0 text-xs text-[var(--color-text-secondary)]">Desconto</span>
+            <input className={field} inputMode="numeric" placeholder="R$ 0,00" value={discount} onChange={(e) => setDiscount(maskMoney(e.target.value))} /></label>
+          <div className="mt-1 flex items-end justify-between">
+            <span className="text-[var(--color-text-secondary)]">Total{disc > 0 && <span className="ml-1 text-xs">({brl(subtotal)} − {brl(disc)})</span>}</span>
+            <span className="text-3xl font-bold tabular-nums">{brl(total)}</span>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={clear} disabled={!cart.length}><X className="h-4 w-4" />Limpar</Button>
+            <Button className="flex-1" size="lg" disabled={!cart.length} onClick={() => setPay(true)}><Wallet className="h-4 w-4" />Cobrar {brl(total)}</Button>
+          </div>
+        </div>
+      </section>
+
+      {recarga && <RecargaDialog product={recarga} onClose={() => setRecarga(null)} onAdd={(code, cents) => { setCart((c) => [...c, { key: crypto.randomUUID(), product: recarga, qty: 1, amount_cents: cents, card_code: code }]); setRecarga(null); }} />}
+      {pay && (
+        <PaymentDialog total={total} hasRecarga={cart.some((l) => l.product.kind === 'recarga')} settings={settings} session={session}
+          onClose={() => setPay(false)}
+          buildPayload={(payments) => ({
+            items: cart.map((l) => ({ product_id: l.product.id, qty: l.qty, ...(l.product.kind === 'recarga' ? { amount_cents: l.amount_cents, card_code: l.card_code } : {}),
+              ...(l.product.kind === 'day_use' || l.product.kind === 'estacionamento' ? { visit_date: visitDate } : {}) })),
+            payments, discount_cents: disc, customer_name: customer || null,
+          })}
+          onDone={(r) => { setPay(false); setResult(r); clear(); }} />
+      )}
+      {result && <ResultDialog r={result} point={point} footer={settings?.receipt_footer ?? null} onClose={() => setResult(null)} />}
+      {dlg === 'card' && <CardDialog onClose={() => setDlg(null)} />}
+      {dlg === 'ticket' && <TicketCheckDialog onClose={() => setDlg(null)} />}
+      {dlg === 'move' && <CashMoveDialog session={session} onClose={() => setDlg(null)} />}
+      {dlg === 'close' && <CloseDialog session={session} point={point} onClose={() => setDlg(null)} onClosed={onClosed} />}
+    </div>
+  );
+}
+
+// leitor RFID de teclado: digita os 10 caracteres e manda Enter
+function CardInput({ value, onChange, onEnter, autoFocus = true }: { value: string; onChange: (v: string) => void; onEnter?: () => void; autoFocus?: boolean }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (autoFocus) ref.current?.focus(); }, [autoFocus]);
+  return (
+    <div className="relative">
+      <Nfc className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--accent-primary)]" />
+      <input ref={ref} className={`${field} h-12 pl-10 font-mono text-lg tracking-widest`} placeholder="Passe o cartão no leitor" value={value} maxLength={20}
+        onChange={(e) => onChange(cardCode(e.target.value).slice(0, 10))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter?.(); } }} autoComplete="off" />
+    </div>
+  );
+}
+
+function RecargaDialog({ product, onClose, onAdd }: { product: Product; onClose: () => void; onAdd: (code: string, cents: number) => void }) {
+  const [code, setCode] = useState('');
+  const [info, setInfo] = useState<CardInfo | null>(null);
+  const [v, setV] = useState('');
+  const look = async () => {
+    if (code.length !== 10) return;
+    try { setInfo(await rpc<CardInfo>('pdv_card_lookup', { p_code: code })); } catch (e) { toast.error((e as Error).message); }
+  };
+  const cents = parseBRL(v) ?? 0;
+  const ok = code.length === 10 && cents >= 100 && cents <= 500000 && info?.status !== 'bloqueado';
+  return (
+    <Dialog open onClose={onClose} title={product.name} description="Carga ou recarga do cartão do parque.">
+      <div className="grid gap-3">
+        <CardInput value={code} onChange={(c) => { setCode(c); setInfo(null); }} onEnter={() => void look()} />
+        {code.length === 10 && !info && <Button variant="outline" size="sm" onClick={() => void look()}>Consultar saldo</Button>}
+        {info && (info.found
+          ? <p className="text-sm">Saldo atual: <b>{brl(info.balance_cents ?? 0)}</b>{info.status === 'bloqueado' && <span className="ml-2 font-semibold text-[var(--color-error)]">Cartão bloqueado</span>}</p>
+          : <p className="text-sm text-[var(--color-text-secondary)]">Cartão novo — será ativado com esta carga.</p>)}
+        <div className="grid grid-cols-4 gap-2">
+          {[2000, 5000, 10000, 20000].map((c) => <Button key={c} variant="secondary" onClick={() => setV(maskMoney(String(c)))}>{brl(c)}</Button>)}
+        </div>
+        <input className={`${field} h-12 text-center text-xl font-bold`} inputMode="numeric" placeholder="Outro valor" value={v} onChange={(e) => setV(maskMoney(e.target.value))} />
+        <Button size="lg" disabled={!ok} onClick={() => onAdd(code, cents)}>Adicionar recarga de {brl(cents)}</Button>
+      </div>
+    </Dialog>
+  );
+}
+
+interface PayLine { method: PayMethod; amount_cents: number; received_cents?: number; card_code?: string; tef?: { nsu: string; auth?: string; brand?: string; installments?: number; receipt?: string } }
+function PaymentDialog({ total, hasRecarga, settings, session, onClose, buildPayload, onDone }: {
+  total: number; hasRecarga: boolean; settings: Settings | null; session: Session; onClose: () => void;
+  buildPayload: (payments: PayLine[]) => Record<string, unknown>; onDone: (r: SaleResult) => void;
+}) {
+  const [lines, setLines] = useState<PayLine[]>([]);
+  const [method, setMethod] = useState<PayMethod>('dinheiro');
+  const paid = lines.reduce((s, l) => s + l.amount_cents, 0);
+  const rest = total - paid;
+  const [amount, setAmount] = useState(maskMoney(String(rest)));
+  const [received, setReceived] = useState('');
+  const [card, setCard] = useState('');
+  const [cardInfo, setCardInfo] = useState<CardInfo | null>(null);
+  const [installments, setInstallments] = useState('1');
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => { setAmount(maskMoney(String(Math.max(rest, 0)))); setReceived(''); }, [rest]);
+  const methods: PayMethod[] = ['dinheiro', 'pix', 'maquininha_debito', 'maquininha_credito', ...(hasRecarga ? [] : ['cartao_parque' as PayMethod]),
+    ...(settings?.tef_enabled ? ['tef_debito' as PayMethod, 'tef_credito' as PayMethod] : [])];
+  const amt = Math.min(parseBRL(amount) ?? 0, rest);
+  const recv = parseBRL(received) ?? 0;
+  const ref = useMemo(() => `PDV-${session.id.slice(0, 8)}-${Date.now().toString(36)}`, [session.id]);
+
+  const addLine = async () => {
+    if (amt <= 0) return;
+    if (method === 'dinheiro') {
+      if (received && recv < amt) { toast.error('Recebido menor que o valor.'); return; }
+      setLines((l) => [...l, { method, amount_cents: amt, received_cents: received ? recv : amt }]);
+    } else if (method === 'cartao_parque') {
+      if (card.length !== 10) { toast.error('Passe o cartão no leitor.'); return; }
+      const info = cardInfo ?? await rpc<CardInfo>('pdv_card_lookup', { p_code: card }).catch((e) => { toast.error((e as Error).message); return null; });
+      if (!info) return;
+      if (!info.found) { toast.error('Cartão não encontrado.'); return; }
+      if (info.status === 'bloqueado') { toast.error('Cartão bloqueado.'); return; }
+      if ((info.balance_cents ?? 0) < amt) { toast.error(`Saldo insuficiente (${brl(info.balance_cents ?? 0)}).`); setCardInfo(info); return; }
+      setLines((l) => [...l, { method, amount_cents: amt, card_code: card }]); setCard(''); setCardInfo(null);
+    } else if (method === 'tef_debito' || method === 'tef_credito') {
+      if (!settings) return;
+      setBusy('tef');
+      try {
+        const r = await tef.pay(settings.tef_agent_url, { amount_cents: amt, type: method === 'tef_debito' ? 'debito' : 'credito', installments: method === 'tef_credito' ? Math.max(1, Number(installments) || 1) : 1, reference: ref });
+        if (!r.approved || !r.nsu) { toast.error(r.message ?? 'Transação negada no pinpad.'); return; }
+        setLines((l) => [...l, { method, amount_cents: amt, tef: { nsu: r.nsu!, auth: r.auth, brand: r.brand, installments: r.installments, receipt: r.receipt_customer } }]);
+        toast.success(`Aprovado${r.brand ? ` · ${r.brand}` : ''} · NSU ${r.nsu}`);
+      } catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }
+    } else {
+      setLines((l) => [...l, { method, amount_cents: amt }]);
+    }
+  };
+  const removeLine = async (i: number) => {
+    const l = lines[i];
+    if (l.tef && settings) {
+      if (!window.confirm('Estornar esta transação no pinpad?')) return;
+      setBusy('tef');
+      try { const r = await tef.cancel(settings.tef_agent_url, { nsu: l.tef.nsu, amount_cents: l.amount_cents, reference: ref }); if (!r.ok) { toast.error(r.message ?? 'Estorno recusado.'); return; } }
+      catch (e) { toast.error((e as Error).message); return; } finally { setBusy(null); }
+    }
+    setLines((x) => x.filter((_, k) => k !== i));
+  };
+  const finish = async () => {
+    setBusy('save');
+    try {
+      const r = await rpc<SaleResult>('pdv_sale_create', { p_session: session.id, p: buildPayload(lines) });
+      onDone(r);
+    } catch (e) {
+      toast.error((e as Error).message);
+      // venda não gravou: devolve o TEF aprovado
+      const tefs = lines.filter((l) => l.tef);
+      if (tefs.length && settings) {
+        for (const l of tefs) {
+          try { await tef.cancel(settings.tef_agent_url, { nsu: l.tef!.nsu, amount_cents: l.amount_cents, reference: ref }); toast.message(`TEF NSU ${l.tef!.nsu} estornado.`); }
+          catch { toast.error(`Estorne no pinpad o NSU ${l.tef!.nsu} (${brl(l.amount_cents)}).`, { duration: 20000 }); }
+        }
+        setLines((x) => x.filter((l) => !l.tef));
+      }
+    } finally { setBusy(null); }
+  };
+  const change = lines.reduce((s, l) => s + Math.max((l.received_cents ?? l.amount_cents) - l.amount_cents, 0), 0);
+  return (
+    <Dialog open onClose={() => { if (!busy && !lines.some((l) => l.tef)) onClose(); else if (!busy) toast.error('Há TEF aprovado: estorne ou finalize a venda.'); }} title={`Pagamento — ${brl(total)}`} widthClass="max-w-2xl">
+      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_240px]">
+        <div className="grid content-start gap-3">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {methods.map((m) => (
+              <button key={m} type="button" disabled={rest <= 0} onClick={() => setMethod(m)}
+                className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm font-medium disabled:opacity-40 ${method === m ? 'border-[var(--accent-fill)] bg-[var(--color-accent-subtle)] text-[var(--accent-primary)]' : 'border-[var(--color-border-card)] hover:bg-[var(--color-surface-hover)]'}`}>
+                {m === 'dinheiro' ? <Banknote className="h-4 w-4" /> : m === 'pix' ? <QrCode className="h-4 w-4" /> : m === 'cartao_parque' ? <Nfc className="h-4 w-4" /> : <CreditCard className="h-4 w-4" />}{METHOD_LABEL[m]}
+              </button>
+            ))}
+          </div>
+          {rest > 0 && (
+            <div className="grid gap-2 rounded-xl bg-[var(--color-surface-hover)] p-3">
+              <label className="text-xs text-[var(--color-text-secondary)]">Valor nesta forma
+                <input className={`${field} mt-1 text-lg font-semibold`} inputMode="numeric" value={amount} onChange={(e) => setAmount(maskMoney(e.target.value))} /></label>
+              {method === 'dinheiro' && (
+                <label className="text-xs text-[var(--color-text-secondary)]">Recebido (para o troco)
+                  <input className={`${field} mt-1`} inputMode="numeric" placeholder={amount} value={received} onChange={(e) => setReceived(maskMoney(e.target.value))} />
+                  {received && recv >= amt && <span className="mt-1 block text-base font-bold text-[var(--color-success)]">Troco: {brl(recv - amt)}</span>}
+                </label>
+              )}
+              {method === 'pix' && <p className="text-xs text-[var(--color-text-secondary)]">Confira o Pix recebido no app/maquininha antes de confirmar.</p>}
+              {(method === 'maquininha_debito' || method === 'maquininha_credito') && <p className="text-xs text-[var(--color-text-secondary)]">Passe na maquininha avulsa e confirme aqui depois de aprovado.</p>}
+              {method === 'cartao_parque' && (<>
+                <CardInput value={card} onChange={(c) => { setCard(c); setCardInfo(null); }} onEnter={() => void addLine()} />
+                {cardInfo && <p className="text-xs">Saldo: <b>{brl(cardInfo.balance_cents ?? 0)}</b></p>}
+              </>)}
+              {method === 'tef_credito' && (
+                <label className="text-xs text-[var(--color-text-secondary)]">Parcelas
+                  <select className={`${field} mt-1`} value={installments} onChange={(e) => setInstallments(e.target.value)}>{Array.from({ length: 12 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}x</option>)}</select></label>
+              )}
+              <Button onClick={() => void addLine()} loading={busy === 'tef'} disabled={amt <= 0 || !!busy}>
+                {method.startsWith('tef_') ? (busy === 'tef' ? 'Aguardando o pinpad…' : 'Enviar ao pinpad') : `Lançar ${brl(amt)}`}
+              </Button>
+            </div>
+          )}
+        </div>
+        <div className="flex flex-col gap-2 rounded-xl border border-[var(--color-border-card)] p-3 text-sm">
+          <p className="font-semibold">Pagamentos</p>
+          <ul className="flex flex-col gap-1.5">
+            {lines.map((l, i) => (
+              <li key={i} className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate">{METHOD_LABEL[l.method]}{l.tef ? ` · NSU ${l.tef.nsu}` : l.card_code ? ` · ${l.card_code}` : ''}</span>
+                <span className="font-semibold tabular-nums">{brl(l.amount_cents)}</span>
+                <button type="button" aria-label="Tirar" disabled={!!busy} onClick={() => void removeLine(i)}><X className="h-4 w-4 text-[var(--color-text-muted)]" /></button>
+              </li>
+            ))}
+            {!lines.length && <li className="text-[var(--color-text-muted)]">Nenhum ainda.</li>}
+          </ul>
+          <div className="mt-auto grid gap-1 border-t border-[var(--color-border-card)] pt-2">
+            <p className="flex justify-between"><span>Pago</span><b className="tabular-nums">{brl(paid)}</b></p>
+            <p className="flex justify-between"><span>Falta</span><b className={`tabular-nums ${rest > 0 ? 'text-[var(--color-error)]' : ''}`}>{brl(Math.max(rest, 0))}</b></p>
+            {change > 0 && <p className="flex justify-between text-[var(--color-success)]"><span>Troco</span><b className="tabular-nums">{brl(change)}</b></p>}
+          </div>
+          <Button size="lg" disabled={rest !== 0 || !!busy} loading={busy === 'save'} onClick={() => void finish()}>Finalizar venda</Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+function QrSvg({ code, size = 140 }: { code: string; size?: number }) {
+  const html = useMemo(() => { const q = qrcode(0, 'M'); q.addData(code); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }, [code]);
+  return <div style={{ width: size, height: size }} className="rounded-lg bg-white p-1 [&_svg]:h-full [&_svg]:w-full" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+function ResultDialog({ r, point, footer, onClose }: { r: SaleResult; point: Point; footer: string | null; onClose: () => void }) {
+  const print = () => {
+    const qr = (c: string) => { const q = qrcode(0, 'M'); q.addData(c); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2 }); };
+    const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!));
+    const w = window.open('', '_blank', 'width=380,height=640');
+    if (!w) { toast.error('Libere as janelas do navegador para imprimir.'); return; }
+    w.document.write(`<!doctype html><meta charset="utf-8"><title>Venda ${r.number}</title><style>body{font:13px system-ui;margin:8px;width:72mm}h1{font-size:15px;margin:0 0 4px}.t{border-top:1px dashed #000;margin-top:8px;padding-top:8px;text-align:center}svg{width:46mm;height:46mm}p{margin:2px 0}</style>
+      <h1>AMAI Park — ${esc(point.name)}</h1><p>Venda nº ${r.number} · ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Rio_Branco' })}</p><p><b>Total: ${brl(r.total_cents)}</b>${r.change_cents ? ` · Troco ${brl(r.change_cents)}` : ''}</p>
+      ${r.cards.map((c) => `<p>Cartão ${esc(c.code)}: ${c.kind === 'carga' ? 'recarga' : 'consumo'} ${brl(c.amount_cents)} · saldo ${brl(c.balance_cents)}</p>`).join('')}
+      ${r.tickets.map((t) => `<div class="t"><b>${esc(t.name)}</b><br>${qr(t.code)}<br>${t.code}<br>Vale em ${fmtD(t.visit_date)} · uso único</div>`).join('')}
+      ${footer ? `<p class="t">${esc(footer)}</p>` : ''}<script>window.onload=()=>{window.print();setTimeout(()=>window.close(),400)}</script>`);
+    w.document.close();
+  };
+  return (
+    <Dialog open onClose={onClose} title={`Venda nº ${r.number} concluída`} widthClass="max-w-xl">
+      <div className="grid gap-3 text-sm">
+        <div className="flex items-end justify-between rounded-xl bg-[var(--color-surface-hover)] p-4">
+          <span>Total <b className="text-lg">{brl(r.total_cents)}</b></span>
+          {r.change_cents > 0 && <span className="text-2xl font-bold text-[var(--color-success)]">Troco {brl(r.change_cents)}</span>}
+        </div>
+        {r.cards.map((c, i) => <p key={i}>Cartão <b className="font-mono">{c.code}</b>: {c.kind === 'carga' ? 'recarga' : 'consumo'} de {brl(c.amount_cents)} · saldo <b>{brl(c.balance_cents)}</b></p>)}
+        {r.tickets.length > 0 && (
+          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {r.tickets.map((t) => (
+              <li key={t.code} className="flex flex-col items-center gap-1 rounded-xl border border-[var(--color-border-card)] p-2 text-center">
+                <QrSvg code={t.code} size={120} />
+                <span className="text-xs font-semibold">{t.name}</span><span className="font-mono text-[11px]">{t.code}</span><span className="text-[11px] text-[var(--color-text-muted)]">Vale em {fmtD(t.visit_date)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex gap-2"><Button variant="outline" onClick={print}><Printer className="h-4 w-4" />Imprimir</Button><Button className="flex-1" onClick={onClose} autoFocus>Nova venda</Button></div>
+      </div>
+    </Dialog>
+  );
+}
+
+function CardDialog({ onClose }: { onClose: () => void }) {
+  const [code, setCode] = useState('');
+  const [info, setInfo] = useState<CardInfo | null>(null);
+  const look = async () => { if (code.length === 10) try { setInfo(await rpc<CardInfo>('pdv_card_lookup', { p_code: code })); } catch (e) { toast.error((e as Error).message); } };
+  return (
+    <Dialog open onClose={onClose} title="Consultar cartão do parque">
+      <div className="grid gap-3 text-sm">
+        <CardInput value={code} onChange={(c) => { setCode(c); setInfo(null); }} onEnter={() => void look()} />
+        <Button variant="outline" onClick={() => void look()} disabled={code.length !== 10}>Consultar</Button>
+        {info && (!info.found ? <p>Cartão sem cadastro (nunca recebeu carga).</p> : (
+          <div className="grid gap-2">
+            <p className="text-2xl font-bold">{brl(info.balance_cents ?? 0)} {info.status === 'bloqueado' && <span className="text-sm text-[var(--color-error)]">bloqueado</span>}</p>
+            <ul className="divide-y divide-[var(--color-border-soft,var(--color-border-card))] text-xs">
+              {(info.moves ?? []).map((m, i) => <li key={i} className="flex justify-between py-1.5"><span>{new Date(m.at).toLocaleString('pt-BR', { timeZone: 'America/Rio_Branco' })} · {m.kind.replace('_', ' ')}</span><b className="tabular-nums">{brl(m.amount_cents)}</b></li>)}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </Dialog>
+  );
+}
+
+function TicketCheckDialog({ onClose }: { onClose: () => void }) {
+  const [code, setCode] = useState('');
+  const [res, setRes] = useState<{ ok: boolean; motivo?: string; kind?: string } | null>(null);
+  const check = async () => {
+    if (!/^\d{15}$/.test(code)) { toast.error('Código de 15 números.'); return; }
+    try { setRes(await rpc('pdv_ticket_check', { p_code: code })); } catch (e) { toast.error((e as Error).message); }
+  };
+  return (
+    <Dialog open onClose={onClose} title="Conferir ingresso (QR)" description="Use quando o leitor/catraca estiver parado: libera UMA vez e marca como usado.">
+      <div className="grid gap-3">
+        <input className={`${field} h-12 text-center font-mono text-lg`} inputMode="numeric" placeholder="Código do QR" value={code} autoFocus onChange={(e) => { setCode(e.target.value.replace(/\D/g, '').slice(0, 15)); setRes(null); }} onKeyDown={(e) => e.key === 'Enter' && void check()} />
+        <Button onClick={() => void check()}>Conferir</Button>
+        {res && <p className={`rounded-xl p-4 text-center text-lg font-bold ${res.ok ? 'bg-[rgba(34,197,94,0.14)] text-[var(--color-success)]' : 'bg-[rgba(239,68,68,0.12)] text-[var(--color-error)]'}`}>{res.ok ? `Liberado · ${res.kind === 'day_use' ? 'Day Use' : 'Estacionamento'}` : res.motivo}</p>}
+      </div>
+    </Dialog>
+  );
+}
+
+function CashMoveDialog({ session, onClose }: { session: Session; onClose: () => void }) {
+  const [kind, setKind] = useState<'sangria' | 'suprimento'>('sangria');
+  const [v, setV] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try { await rpc('pdv_cash_move', { p_session: session.id, p_kind: kind, p_amount: parseBRL(v) ?? 0, p_reason: reason }); toast.success(kind === 'sangria' ? 'Sangria registrada.' : 'Suprimento registrado.'); onClose(); }
+    catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog open onClose={onClose} title="Sangria / suprimento">
+      <div className="grid gap-3">
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant={kind === 'sangria' ? 'default' : 'secondary'} onClick={() => setKind('sangria')}><ArrowUpFromLine className="h-4 w-4" />Sangria (retirada)</Button>
+          <Button variant={kind === 'suprimento' ? 'default' : 'secondary'} onClick={() => setKind('suprimento')}><ArrowDownToLine className="h-4 w-4" />Suprimento (troco)</Button>
+        </div>
+        <input className={`${field} h-12 text-center text-xl font-bold`} inputMode="numeric" placeholder="R$ 0,00" value={v} onChange={(e) => setV(maskMoney(e.target.value))} autoFocus />
+        <input className={field} placeholder="Motivo (ex.: depósito no cofre)" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
+        <Button loading={busy} disabled={!(parseBRL(v) ?? 0) || reason.trim().length < 3} onClick={() => void save()}>Registrar</Button>
+      </div>
+    </Dialog>
+  );
+}
+
+function CloseDialog({ session, point, onClose, onClosed }: { session: Session; point: Point; onClose: () => void; onClosed: () => void }) {
+  const [sum, setSum] = useState<Summary | null>(null);
+  const [counted, setCounted] = useState('');
+  const [notes, setNotes] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<Summary | null>(null);
+  useEffect(() => { void rpc<Summary>('pdv_session_summary', { p_session: session.id }).then(setSum).catch((e) => toast.error((e as Error).message)); }, [session.id]);
+  const close = async () => {
+    setBusy(true);
+    try { setDone(await rpc<Summary>('pdv_session_close', { p_session: session.id, p_counted_cents: parseBRL(counted) ?? 0, p_notes: notes })); }
+    catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+  const s = done ?? sum;
+  return (
+    <Dialog open onClose={() => { if (done) onClosed(); onClose(); }} title={done ? 'Caixa fechado' : `Fechar caixa — ${point.name}`} widthClass="max-w-lg">
+      {!s ? <Loader2 className="mx-auto h-6 w-6 animate-spin" /> : (
+        <div className="grid gap-3 text-sm">
+          <div className="grid grid-cols-2 gap-2">
+            <Kpi label="Vendas" value={String(s.sales)} /><Kpi label="Total vendido" value={brl(s.total_cents)} />
+          </div>
+          <ul className="divide-y divide-[var(--color-border-soft,var(--color-border-card))] rounded-xl border border-[var(--color-border-card)] px-3">
+            {Object.entries(s.by_method).map(([m, c]) => <li key={m} className="flex justify-between py-2"><span>{METHOD_LABEL[m as PayMethod] ?? m}</span><b className="tabular-nums">{brl(c ?? 0)}</b></li>)}
+            {!Object.keys(s.by_method).length && <li className="py-2 text-[var(--color-text-muted)]">Nenhuma venda.</li>}
+          </ul>
+          <div className="rounded-xl bg-[var(--color-surface-hover)] p-3">
+            <p className="flex justify-between"><span>Fundo de troco</span><span className="tabular-nums">{brl(s.opening_cents)}</span></p>
+            <p className="flex justify-between"><span>+ Dinheiro das vendas</span><span className="tabular-nums">{brl(s.cash_sales_cents)}</span></p>
+            <p className="flex justify-between"><span>+ Suprimentos</span><span className="tabular-nums">{brl(s.suprimento_cents)}</span></p>
+            <p className="flex justify-between"><span>− Sangrias</span><span className="tabular-nums">{brl(s.sangria_cents)}</span></p>
+            <p className="mt-1 flex justify-between border-t border-[var(--color-border-card)] pt-1 font-semibold"><span>Dinheiro esperado na gaveta</span><span className="tabular-nums">{brl(s.expected_cash_cents)}</span></p>
+          </div>
+          {done ? (
+            <p className={`rounded-xl p-3 text-center text-base font-bold ${(done.difference_cents ?? 0) === 0 ? 'text-[var(--color-success)]' : 'text-[var(--color-error)]'}`}>
+              Contado {brl(done.counted_cents ?? 0)} · {(done.difference_cents ?? 0) === 0 ? 'caixa conferido' : `${(done.difference_cents ?? 0) > 0 ? 'sobra' : 'falta'} de ${brl(Math.abs(done.difference_cents ?? 0))}`}
+            </p>
+          ) : (<>
+            <label className="text-xs text-[var(--color-text-secondary)]">Dinheiro contado na gaveta
+              <input className={`${field} mt-1 h-12 text-center text-xl font-bold`} inputMode="numeric" placeholder="R$ 0,00" value={counted} onChange={(e) => setCounted(maskMoney(e.target.value))} autoFocus /></label>
+            <input className={field} placeholder="Observação (opcional)" maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <Button size="lg" loading={busy} disabled={!counted} onClick={() => void close()}>Fechar caixa</Button>
+          </>)}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+export function Kpi({ label, value }: { label: string; value: string }) {
+  return <div className="rounded-xl border border-[var(--color-border-card)] p-3"><p className="text-xs text-[var(--color-text-secondary)]">{label}</p><p className="text-lg font-bold tabular-nums">{value}</p></div>;
+}

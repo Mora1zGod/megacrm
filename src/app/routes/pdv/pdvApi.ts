@@ -1,0 +1,75 @@
+// PDV — tipos, leitura (RLS só leitura) e chamadas às funções do banco (toda escrita é RPC: preço, saldo e caixa conferidos lá).
+// TEF: o navegador fala com o AGENTE LOCAL do caixa (http://127.0.0.1:7171) que conversa com o pinpad — contrato em docs/TEF-agente.md.
+import { getSupabase } from '@/lib/supabase';
+
+export type PointKind = 'bilheteria' | 'quiosque' | 'estacionamento';
+export type ProductKind = 'produto' | 'day_use' | 'estacionamento' | 'recarga';
+export type PayMethod = 'dinheiro' | 'pix' | 'maquininha_debito' | 'maquininha_credito' | 'cartao_parque' | 'tef_debito' | 'tef_credito';
+
+export interface Point { id: string; name: string; kind: PointKind; is_active: boolean; position: number }
+export interface Product { id: string; name: string; kind: ProductKind; category: string | null; price_cents: number; point_kinds: PointKind[]; is_active: boolean; position: number }
+export interface Settings { org_id: string; dayuse_daily_capacity: number | null; dayuse_days_ahead: number; tef_enabled: boolean; tef_agent_url: string; receipt_footer: string | null; updated_at?: string }
+export interface Session { id: string; point_id: string; status: 'aberto' | 'fechado'; opened_by: string; opened_at: string; opening_cents: number; closed_at: string | null;
+  expected_cents: number | null; counted_cents: number | null; summary: Summary | null; notes: string | null }
+export interface Summary { opening_cents: number; cash_sales_cents: number; suprimento_cents: number; sangria_cents: number; expected_cash_cents: number;
+  by_method: Partial<Record<PayMethod, number>>; sales: number; total_cents: number; canceled: number; counted_cents?: number; difference_cents?: number }
+export interface Sale { id: string; number: number; point_id: string; session_id: string; status: 'concluida' | 'cancelada'; subtotal_cents: number; discount_cents: number;
+  total_cents: number; customer_name: string | null; created_at: string; canceled_at: string | null; cancel_reason: string | null }
+export interface CardInfo { found: boolean; id?: string; code: string; holder_name?: string | null; balance_cents?: number; status?: 'ativo' | 'bloqueado';
+  moves?: Array<{ kind: string; amount_cents: number; balance_after: number; at: string; note: string | null }> }
+export interface SaleResult { sale_id: string; number: number; total_cents: number; change_cents: number;
+  tickets: Array<{ code: string; kind: 'day_use' | 'estacionamento'; name: string; visit_date: string }>;
+  cards: Array<{ code: string; balance_cents: number; kind: 'carga' | 'consumo'; amount_cents: number }> }
+
+export const db = () => getSupabase().schema('whatsapp_hub');
+export const todayAcre = () => new Date(Date.now() - 5 * 3600_000).toISOString().slice(0, 10);
+export const brl = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+export const fmtD = (d: string | null | undefined) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
+export const fmtT = (d: string) => new Date(d).toLocaleTimeString('pt-BR', { timeZone: 'America/Rio_Branco', hour: '2-digit', minute: '2-digit' });
+export const cardCode = (s: string) => s.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+export const errText = (m: string) => (/does not exist|schema cache/i.test(m) ? 'O banco ainda não tem o PDV (rode o script da VPS).' : m.replace(/^.*?ERROR:\s*/, ''));
+
+export const METHOD_LABEL: Record<PayMethod, string> = {
+  dinheiro: 'Dinheiro', pix: 'Pix', maquininha_debito: 'Maquininha · débito', maquininha_credito: 'Maquininha · crédito',
+  cartao_parque: 'Cartão do parque', tef_debito: 'TEF · débito', tef_credito: 'TEF · crédito',
+};
+export const POINT_LABEL: Record<PointKind, string> = { bilheteria: 'Bilheteria', quiosque: 'Quiosque', estacionamento: 'Estacionamento' };
+export const KIND_LABEL: Record<ProductKind, string> = { produto: 'Produto', day_use: 'Day Use (QR na catraca)', estacionamento: 'Estacionamento (QR no leitor)', recarga: 'Recarga do cartão' };
+
+export async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await db().rpc(fn, args);
+  if (error) throw new Error(errText(error.message));
+  return data as T;
+}
+
+// ------------------------------------------------------------------ agente TEF (pinpad)
+// O token de pareamento fica SÓ neste computador (o agente gera na instalação); nada de dado de cartão passa pelo CRM.
+const TOKEN_KEY = 'megacrm_tef_token';
+export const tefToken = {
+  get: () => { try { return localStorage.getItem(TOKEN_KEY) ?? ''; } catch { return ''; } },
+  set: (v: string) => { try { if (v) localStorage.setItem(TOKEN_KEY, v); else localStorage.removeItem(TOKEN_KEY); } catch { /* sem armazenamento */ } },
+};
+export interface TefResult { approved: boolean; nsu?: string; auth?: string; brand?: string; installments?: number; receipt_customer?: string; receipt_merchant?: string; message?: string }
+async function tefCall<T>(base: string, path: string, body?: unknown, timeoutMs = 180_000): Promise<T> {
+  const ctl = new AbortController();
+  const t = window.setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const r = await fetch(`${base.replace(/\/$/, '')}${path}`, {
+      method: body ? 'POST' : 'GET', signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', 'X-PDV-Token': tefToken.get() },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((j as { message?: string }).message ?? `Agente TEF respondeu ${r.status}`);
+    return j as T;
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw new Error('O pinpad não respondeu a tempo.');
+    if (e instanceof TypeError) throw new Error('Agente TEF não encontrado neste computador (ele está instalado e aberto?).');
+    throw e;
+  } finally { window.clearTimeout(t); }
+}
+export const tef = {
+  status: (base: string) => tefCall<{ ok: boolean; pinpad?: string; version?: string; acquirer?: string }>(base, '/v1/status', undefined, 8000),
+  pay: (base: string, p: { amount_cents: number; type: 'debito' | 'credito'; installments: number; reference: string }) => tefCall<TefResult>(base, '/v1/payment', p),
+  cancel: (base: string, p: { nsu: string; amount_cents: number; reference: string }) => tefCall<{ ok: boolean; message?: string }>(base, '/v1/cancel', p),
+};

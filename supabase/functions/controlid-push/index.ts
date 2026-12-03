@@ -62,6 +62,7 @@ const GATE_EVERY_MS = 2 * 60_000; // catraca: confere quem entra/sai no máx. a 
 const SOC_BUCKET = 'whatsapp-hub-socios';
 const isGate = (d: Device) => d.purpose === 'catraca';
 const isPark = (d: Device) => d.purpose === 'estacionamento';
+const DAYUSE_USER_ID = 2; // usuário fixo das catracas que é dono dos QRs de Day Use do PDV (pdv_gate_reconcile)
 // criação de 1 registro só (depois de um lote recusado por "já existe")
 const ONE_KINDS = new Set(['user_one', 'gate_user_one', 'gate_group_one']);
 const EXISTS_RE = /unique|constraint|exist|duplicad/i;
@@ -214,6 +215,12 @@ async function nextCommand(db: any, d: Device, uuid: string, touch: Record<strin
       const { data: n, error } = await db.rpc(isPark(d) ? 'park_gate_reconcile' : 'soc_gate_reconcile', { p_device: d.id, p_limit: 200 });
       if (error) log('gate_reconcile_error', { device: d.id, message: error.message });
       else if (n) { log('gate_reconcile', { device: d.id, queued: n }); first = await pick(); }
+      // ingressos do PDV (Day Use na catraca, ticket de balcão no estacionamento) — só com a fila vazia
+      if (!first) {
+        const { data: np, error: pe } = await db.rpc('pdv_gate_reconcile', { p_device: d.id, p_limit: 200 });
+        if (pe) { if (!/does not exist|schema cache/i.test(pe.message)) log('pdv_gate_reconcile_error', { device: d.id, message: pe.message }); }
+        else if (np) { log('pdv_gate_reconcile', { device: d.id, queued: np }); first = await pick(); }
+      }
     }
   }
   if (!first) return null;
@@ -447,7 +454,16 @@ async function ingestLogs(db: any, d: Device, logs: Record<string, unknown>[]): 
     let note: string | null = null;
     if (isGate(d)) {
       // catraca: passagem de sócio (nunca batida de ponto)
-      if (userId > 0) {
+      if (userId === DAYUSE_USER_ID) {
+        // Day Use do PDV (usuário fixo 2): o QR é o ingresso — passou → 'usado' e sai de todas as catracas
+        const code = String(l.qrcode_value ?? l.card_value ?? '').replace(/\D/g, '');
+        if (event === 7 && /^\d{15}$/.test(code)) {
+          const { data: u, error: ue } = await db.rpc('pdv_ticket_use', { p_org: d.org_id, p_code: code, p_kind: 'day_use', p_by: `catraca:${d.id}` });
+          const r = u as { ok?: boolean; motivo?: string } | null;
+          note = ue ? ue.message.slice(0, 200) : r?.ok ? 'Day Use' : `Day Use: ${r?.motivo ?? 'recusado'}`;
+          if (!ue && r?.ok) marks++;
+        } else note = event === 7 ? 'Day Use: QR fora do padrão' : 'Day Use: recusado pelo aparelho';
+      } else if (userId > 0) {
         const { data: who } = await db.from('soc_gate_ids').select('member_id, dependent_id').eq('device_user_id', userId).maybeSingle();
         const w = who as { member_id: string; dependent_id: string | null } | null;
         note = w ? (event === 7 ? 'Passagem de sócio' : null) : 'pessoa do aparelho sem cadastro no CRM';
@@ -466,7 +482,12 @@ async function ingestLogs(db: any, d: Device, logs: Record<string, unknown>[]): 
       // estacionamento: QR do ticket (15 dígitos). Liberou → ticket 'usado' (uma vez) e o QR sai do aparelho na próxima conferência.
       const code = String(l.qrcode_value ?? l.card_value ?? '').replace(/\D/g, '');
       if (event === 7 && /^\d{15}$/.test(code)) {
-        const { data: u, error: ue } = await db.rpc('park_ticket_use', { p_org: d.org_id, p_code: code, p_by: `leitor:${d.id}` });
+        let { data: u, error: ue } = await db.rpc('park_ticket_use', { p_org: d.org_id, p_code: code, p_by: `leitor:${d.id}` });
+        // não é ticket do portal → pode ser o ticket vendido no balcão (PDV)
+        if (!ue && (u as { motivo?: string } | null)?.motivo === 'QR não encontrado') {
+          const pr = await db.rpc('pdv_ticket_use', { p_org: d.org_id, p_code: code, p_kind: 'estacionamento', p_by: `leitor:${d.id}` });
+          if (!pr.error) { u = { ...(pr.data as Record<string, unknown>), nome: 'BALCÃO' }; }
+        }
         const r = u as { ok?: boolean; motivo?: string; nome?: string } | null;
         note = ue ? ue.message.slice(0, 200) : r?.ok ? `Estacionamento: ${(r.nome ?? '').split(' ')[0]}` : `Estacionamento: ${r?.motivo ?? 'recusado'}`;
         if (!ue && r?.ok) marks++;

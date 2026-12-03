@@ -1447,3 +1447,25 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   Equipe gera/simula o mês atual ou o próximo na tela. "Refazer parcelas em aberto" ignora as de manutenção.
 - Aviso: `portal-lembretes` manda `aviso` (soc_reminders) para manutenção que vence em (vencimento − aviso) dias e `d0` no dia; sem o `d3`.
   Parcela de manutenção vencida conta como inadimplência (catraca) igual às outras.
+
+## PDV — Bilheteria, Quiosques e Estacionamento (03/12/2026) — `20261203700000_pdv.sql`, rota `/pdv` (Parque → PDV / Caixa)
+- Tabelas `pdv_settings` (1/org: lotação do Day Use, dias à frente, TEF, rodapé, numeração), `pdv_points` (bilheteria|quiosque|estacionamento),
+  `pdv_products` (produto|day_use|estacionamento|recarga; `point_kinds` = onde vende; ativo exige preço > 0, menos recarga), `pdv_sessions`
+  (caixa: 1 aberto por ponto, fundo, contado × esperado, `summary`), `pdv_cash_moves` (sangria/suprimento), `pdv_sales` + `pdv_sale_items` +
+  `pdv_payments` (dinheiro|pix|maquininha_debito|maquininha_credito|cartao_parque|tef_debito|tef_credito; TEF exige NSU), `pdv_cards` (cartão RFID:
+  código de 10 caracteres A-Z0-9 do leitor-teclado, saldo ≥ 0) + `pdv_card_moves` (extrato), `pdv_tickets` (Day Use / estacionamento: código
+  de 15 números, valido|usado|cancelado), `pdv_gate_state`. RLS só leitura (pdv.view ou pdv.sell); TODA escrita por função `pdv_*` com
+  `_pdv_require` (pdv.sell vende/abre/fecha; pdv.manage cadastra, cancela venda, ajusta/bloqueia cartão). Permissões dadas a quem tem socios.manage.
+- `pdv_sale_create(sessão, {items, payments, discount_cents, customer_name})`: preço do banco, ponto × produto, lotação do Day Use (trava
+  `pdv_settings` FOR UPDATE — também serializa o nº da venda), soma dos pagamentos = total, troco só no dinheiro, recarga cria o cartão e não se
+  paga com o próprio saldo. Cancelar: só com o caixa aberto, sem ingresso usado, estorna cartão (carga só se o saldo cobre).
+- Catraca/estacionamento: `pdv_gate_reconcile(device)` (chamado pelo controlid-push depois do soc/park reconcile, com a fila vazia) — catraca
+  ganha o usuário fixo **2 "DAY USE"** (`ponto_devices.pdv_dayuse_user_at`) dono dos QRs de Day Use do dia; estacionamento usa o usuário 1 do
+  park. Passou (evento 7) → `pdv_ticket_use` ('usado'); trigger `zz_pdv_ticket_gate` põe o "apagar QR" urgente em todos os aparelhos e cutuca a
+  conferência. No estacionamento, código que não é do portal (`park_ticket_use` = "QR não encontrado") tenta o ticket de balcão.
+  Equipe confere na mão: `pdv_ticket_check`. Cron `pdv-gate-midnight` 00:03 Acre.
+- Tela (`routes/pdv/`): `PdvCaixa` (escolher ponto — lembrado no navegador —, abrir caixa, grade de produtos, carrinho, data da visita, recarga
+  com leitor, pagamento dividido, troco, TEF pelo agente local, comprovante com QR para imprimir, sangria/suprimento, consultar cartão, conferir QR,
+  fechar caixa com contagem) e `PdvPage` (Vendas e caixas do dia, Cartões, Cadastros, Configurações). TEF: `docs/TEF-agente.md` (agente em
+  127.0.0.1:7171, token de pareamento por computador em localStorage, `/v1/status|payment|cancel`; venda que não grava estorna o TEF sozinha).
+  Teste: `pw_pdv.js` (1440/390).
