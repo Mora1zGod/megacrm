@@ -43,6 +43,7 @@ interface Me {
   member: { first_name: string; name: string; titulo: string | null; plan: string | null; valid_until: string | null; people: number | null; contract_status: string; open_installments: number; overdue_installments: number };
   features: { visits: boolean; parking: boolean };
   whatsapp: string | null;
+  staff?: boolean;
 }
 const fmtD = (d: string | null | undefined) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
 const inputCls = 'h-11 w-full rounded-lg border border-[#d3e2f0] bg-white px-3 text-sm text-[#12243d] outline-none focus:border-[#1b5fc8] focus:ring-2 focus:ring-[#1b5fc8]/20';
@@ -51,7 +52,16 @@ const loginInput = 'h-[52px] [@media(max-height:820px)]:h-11 w-full rounded-xl b
 const btnBlue = 'inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#1b5fc8] px-6 text-sm font-bold text-white transition-colors hover:bg-[#10366f] disabled:cursor-not-allowed disabled:opacity-50';
 
 export function PortalApp({ base, slug, data }: { base: string; slug: string; data: SiteData }) {
-  const [token, setToken] = useState<string | null>(() => store.get(sessionStorage, TOKEN_KEY));
+  const [token, setToken] = useState<string | null>(() => {
+    // "ver como o associado" (lupa do CRM): o token chega no # (não vai para servidor nem histórico) e passa para a aba
+    const m = /(?:^#|&)equipe=([A-Za-z0-9_-]{40,60})/.exec(window.location.hash);
+    if (m) {
+      store.set(sessionStorage, TOKEN_KEY, m[1]);
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      return m[1];
+    }
+    return store.get(sessionStorage, TOKEN_KEY);
+  });
   const portalBase = `${base}/portal`;
   const logo = data.org.logo_url || '/site/logo.png';
   const signIn = (t: string, device?: string | null) => { store.set(sessionStorage, TOKEN_KEY, t); if (device) store.set(localStorage, DEVICE_KEY, device); setToken(t); };
@@ -265,6 +275,11 @@ function Account({ slug, token, logo, base, portalBase, onSignOut }: { slug: str
         <button type="button" onClick={() => void logout()} className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#d3e2f0] px-3 py-1.5 text-xs font-bold text-[#0a2350] hover:border-[#1b5fc8]"><LogOut className="h-3.5 w-3.5" />Sair</button>
       </>
     }>
+      {me?.staff && (
+        <p role="status" className="mb-3 flex items-center gap-2 rounded-xl border border-[#f6c60e] bg-[#fff8db] px-3 py-2 text-sm font-semibold text-[#5c4500]">
+          <ShieldCheck className="h-4 w-4 shrink-0" />Modo equipe: você está vendo o portal como {me.member.name}. Tudo o que fizer aqui fica registrado com o seu usuário.
+        </p>
+      )}
       <p className="mb-2.5 flex items-center gap-2 text-[15px] text-[#0a2350]"><UserRound className="h-4 w-4" />Minha Conta</p>
       <nav aria-label="Menu do portal" className="rounded-2xl border border-[#e6ebf2] bg-[#f2f6fb] p-3">
         <ul className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
@@ -683,11 +698,13 @@ function Pagamentos({ api }: { api: Api }) {
 }
 
 // ---------------------------------------------------------------- documentos
+// impressão bloqueada dentro do documento (Ctrl+P no quadro sai em branco)
+const noPrint = (html: string) => html.replace('</head>', '<style>@media print{html,body{display:none!important}}*{-webkit-user-select:none;user-select:none}</style></head>');
 function Documentos({ api, base }: { api: Api; base: string }) {
   const [docs, setDocs] = useState<Array<{ kind: string; title: string; description: string }> | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [view, setView] = useState<{ title: string; html: string } | null>(null);
+  const [view, setView] = useState<{ title: string; html: string; print: boolean } | null>(null);
   void base;
   useEffect(() => { void api<{ docs: NonNullable<typeof docs> }>({ action: 'docs' }).then((r) => { if (r.ok) setDocs(r.docs); }); }, [api]);
   type DocResp = { url?: string; title?: string; doc?: { title: string; subtitle?: string; version?: string; body: string; header_right?: string; footer?: string };
@@ -697,9 +714,10 @@ function Documentos({ api, base }: { api: Api; base: string }) {
     const r = await api<DocResp>({ action: 'doc_url', kind });
     setBusy(null);
     if (!r.ok) { setErr(r.error); return; }
-    // texto (contrato sem PDF, regimento, privacidade): abre aqui mesmo, em quadro isolado, com Imprimir / PDF
-    if (r.contract) { setView({ title: 'Contrato', html: renderDocHtml(r.contract.template, r.contract.vars, r.contract.deps, r.contract.footer) }); return; }
-    if (r.doc) { setView({ title: r.doc.title, html: renderPolicyHtml(r.doc) }); return; }
+    // texto (contrato sem PDF, regimento, privacidade): abre aqui mesmo, em quadro isolado
+    // contrato: SÓ visualizar (Gabriel, 03/12/2026) — sem botão de imprimir e com a impressão bloqueada no quadro e na página
+    if (r.contract) { setView({ title: 'Contrato', html: noPrint(renderDocHtml(r.contract.template, r.contract.vars, r.contract.deps, r.contract.footer)), print: false }); return; }
+    if (r.doc) { setView({ title: r.doc.title, html: renderPolicyHtml(r.doc), print: true }); return; }
     if (!r.url || !/^https:\/\//.test(r.url)) { setErr('Documento indisponível.'); return; }
     const w = window.open(r.url, '_blank', 'noopener');
     if (!w) window.location.assign(r.url);
@@ -725,7 +743,8 @@ function Documentos({ api, base }: { api: Api; base: string }) {
           <div className="flex h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2 border-b border-[#e1e8f1] px-4 py-3">
               <p className="min-w-0 flex-1 truncate font-display font-bold text-[#0a2350]">{view.title}</p>
-              <button type="button" onClick={() => printHtml(view.html)} className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#d3e2f0] px-3.5 py-1.5 text-xs font-bold text-[#1b5fc8] hover:bg-[#1b5fc8]/5"><Printer className="h-3.5 w-3.5" />Imprimir / PDF</button>
+              {!view.print && <style>{'@media print{body{display:none!important}}'}</style>}
+              {view.print && <button type="button" onClick={() => printHtml(view.html)} className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#d3e2f0] px-3.5 py-1.5 text-xs font-bold text-[#1b5fc8] hover:bg-[#1b5fc8]/5"><Printer className="h-3.5 w-3.5" />Imprimir / PDF</button>}
               <button type="button" onClick={() => setView(null)} aria-label="Fechar" className="grid h-8 w-8 cursor-pointer place-items-center rounded-full text-[#12243d]/60 hover:bg-[#f2f6fb]"><X className="h-4 w-4" /></button>
             </div>
             <iframe title={view.title} sandbox="" srcDoc={view.html} className="min-h-0 w-full flex-1 bg-white" />

@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  Activity, AlertCircle, AlertTriangle, ArrowLeft, CalendarClock, CalendarDays, CheckCircle2, CreditCard, Eye, FileText, Hash, History, Home, Info, Layers, Loader2, Lock, Mail,
+  Activity, AlertCircle, AlertTriangle, ArrowLeft, ArrowLeftRight, CalendarClock, CalendarDays, CheckCircle2, CreditCard, Eye, FileText, Hash, History, Home, Info, Layers, Loader2, Lock, Mail,
   MapPin, MessageCircle, MessageSquare, MoreHorizontal, Pencil, Phone, Plus, Receipt, RefreshCw, Save, ScanFace, ShieldCheck, StickyNote, UserRound, UsersRound, Wallet,
   UploadCloud, Globe2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Avatar } from '@/components/ui/Avatar';
+import { TransferDialog } from './TransferDialog';
 import { getSupabase } from '@/lib/supabase';
 import { lookupCep } from '@/lib/cnpj-lookup';
 import { formatPhoneDisplay, maskPhoneBR } from '@/lib/phone';
@@ -65,11 +65,12 @@ const FREQ: Record<string, string> = { mensal: 'Mensal', anual: 'Anual', vitalic
 const dash = (v: string | null | undefined) => (v && String(v).trim() ? String(v) : '—');
 
 // cartão de indicador do Resumo (ícone em bloco azul-claro + rótulo + valor)
-function Kpi({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
+function Kpi({ icon, label, value, sub }: { icon: React.ReactNode; label: string; value: string; sub?: string }) {
   return (
-    <div className={`${boxCls} flex min-w-0 items-center gap-3 p-4`}>
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--color-accent-subtle)] text-[var(--accent-primary)] [&>svg]:h-5 [&>svg]:w-5">{icon}</span>
-      <div className="min-w-0"><div className="truncate text-sm text-[var(--color-text-secondary)]">{label}</div><div className="truncate text-lg font-bold text-[var(--color-text-primary)]">{value}</div></div>
+    <div className={`${boxCls} flex min-w-0 items-center gap-2.5 px-3 py-2`}>
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--color-accent-subtle)] text-[var(--accent-primary)] [&>svg]:h-4 [&>svg]:w-4">{icon}</span>
+      <div className="min-w-0"><div className="truncate text-xs text-[var(--color-text-secondary)]">{label}</div><div className="truncate text-base font-bold leading-tight text-[var(--color-text-primary)]">{value}</div>
+        {sub && <div className="truncate text-xs text-[var(--color-text-muted)]">{sub}</div>}</div>
     </div>
   );
 }
@@ -285,6 +286,7 @@ function ExistingMember({ id }: { id: string }) {
   const [menu, setMenu] = useState(false);
   const [note, setNote] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [newDep, setNewDep] = useState(false);
   const [editNotes, setEditNotes] = useState(false);
 
@@ -361,12 +363,13 @@ function ExistingMember({ id }: { id: string }) {
   const next = inst.filter((x) => x.status === 'aberta').sort((a, b) => a.due_date.localeCompare(b.due_date))[0] ?? null;
   const activeDeps = deps.filter((d) => d.status === 'ativo');
   const paying = payingPeople(activeDeps, plan?.child_free_age ?? null, todayAcre());
+  const bought = member.people_count ?? plan?.paying_people_max ?? null;   // o que o sócio comprou
   const wa = waLink(member.holder_phone);
   const ctx: Ctx = { member, plan, plans, deps, inst, events, canManage, canFinance, canCpf, nameOf, reload: () => void load() };
   const alerts: string[] = [];
   if (late.length) alerts.push(`${late.length} parcela(s) vencida(s)`);
   if (member.registration_status !== 'conferido') alerts.push(`Cadastro: ${REGISTRATION[member.registration_status].label.toLowerCase()}`);
-  if (plan?.paying_people_max && paying > plan.paying_people_max) alerts.push('Acima do limite de pagantes do plano');
+  if (bought && paying > bought) alerts.push('Mais pessoas pagantes do que o comprado');
   if (activeDeps.some((d) => d.doc_status !== 'conferido')) alerts.push('Dependente com documentação não conferida');
   if (!plan) alerts.push('Sem plano vinculado');
 
@@ -395,11 +398,10 @@ function ExistingMember({ id }: { id: string }) {
   );
 
   return (
-    <div className="@container/mem mx-auto flex w-full max-w-[1400px] flex-col gap-4">
+    <div className="@container/mem flex w-full flex-col gap-3">
       <Link to="/socios" className="inline-flex items-center gap-1 self-start text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"><ArrowLeft className="h-3.5 w-3.5" /> Voltar para a lista de sócios</Link>
       <header className="flex flex-wrap items-start justify-between gap-3 @min-[1100px]/mem:flex-nowrap">
         <div className="flex min-w-0 flex-1 items-start gap-3">
-          <Avatar name={member.holder_name} size="lg" />
           <div className="min-w-0">
             <h1 className="break-words text-xl font-bold text-[var(--color-text-primary)] @min-[700px]/mem:text-2xl">{member.holder_name}</h1>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-[var(--color-text-secondary)]">
@@ -426,6 +428,7 @@ function ExistingMember({ id }: { id: string }) {
                 {member.contact_id && <Link role="menuitem" to={`/contacts/${member.contact_id}`} className="flex items-center gap-2 rounded-[8px] px-3 py-2 text-sm text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]"><UserRound className="h-4 w-4" /> Abrir contato</Link>}
                 <button type="button" role="menuitem" onClick={() => { setMenu(false); setNote(true); }} className="flex w-full items-center gap-2 rounded-[8px] px-3 py-2 text-left text-sm text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]"><StickyNote className="h-4 w-4" /> Registrar observação</button>
                 {canManage && <button type="button" role="menuitem" onClick={() => { setMenu(false); setStatusOpen(true); }} className="flex w-full items-center gap-2 rounded-[8px] px-3 py-2 text-left text-sm text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]"><ShieldCheck className="h-4 w-4" /> Mudar situação do contrato</button>}
+                {canManage && <button type="button" role="menuitem" onClick={() => { setMenu(false); setTransferOpen(true); }} className="flex w-full items-center gap-2 rounded-[8px] px-3 py-2 text-left text-sm text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]"><ArrowLeftRight className="h-4 w-4" /> Transferir para outra pessoa</button>}
                 {plan && <Link role="menuitem" to={`/planos/${plan.id}`} className="flex items-center gap-2 rounded-[8px] px-3 py-2 text-sm text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]"><Layers className="h-4 w-4" /> Ver plano</Link>}
               </div>
             </>
@@ -433,17 +436,17 @@ function ExistingMember({ id }: { id: string }) {
         </div>
       </header>
 
-      <div className="grid gap-4 @min-[1150px]/mem:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="flex min-w-0 flex-col gap-4">
+      <div className="grid gap-3 @min-[1150px]/mem:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="flex min-w-0 flex-col gap-3">
           <TabsBar tabs={TABS} value={tab} onChange={setTab} />
           {tab === 'resumo' && (
             <div className="flex flex-col gap-4">
               <div className="@min-[1150px]/mem:hidden">{situation}</div>
-              <div className="grid gap-3 @min-[620px]/mem:grid-cols-2 @min-[1000px]/mem:grid-cols-4">
+              <div className="grid gap-2 @min-[620px]/mem:grid-cols-2 @min-[1000px]/mem:grid-cols-4">
                 <Kpi icon={<Wallet />} label="Aquisição contratada" value={member.acquisition_cents != null ? brl(member.acquisition_cents) : '—'} />
-                <Kpi icon={<Receipt />} label="Parcelas" value={inst.length ? `${inst.filter((x) => x.status === 'paga').length} pagas · ${late.length} vencidas` : 'Sem parcelas'} />
-                <Kpi icon={<CalendarClock />} label="Próximo vencimento" value={next ? `${fmtDate(next.due_date)} · ${brl(next.amount_cents)}` : '—'} />
-                <Kpi icon={<UsersRound />} label="Pessoas" value={plan?.paying_people_max ? `${paying}/${plan.paying_people_max} pagantes` : `1 + ${activeDeps.length}`} />
+                <Kpi icon={<Receipt />} label="Parcelas" value={inst.length ? `${inst.filter((x) => x.status === 'paga').length} de ${inst.length} pagas` : 'Sem parcelas'} sub={inst.length ? (late.length ? `${late.length} vencida(s)` : 'nenhuma vencida') : undefined} />
+                <Kpi icon={<CalendarClock />} label="Próximo vencimento" value={next ? fmtDate(next.due_date) : '—'} sub={next ? brl(next.amount_cents) : undefined} />
+                <Kpi icon={<UsersRound />} label="Pessoas" value={bought ? `${paying} de ${bought}` : `1 + ${activeDeps.length}`} sub={bought ? 'cadastradas / compradas' : undefined} />
               </div>
 
               <Card title="Dados principais" icon={<UserRound className="h-5 w-5" />}>
@@ -488,9 +491,9 @@ function ExistingMember({ id }: { id: string }) {
               <div className="grid gap-4 @min-[900px]/mem:grid-cols-2">
                 <Card title={`Dependentes (${activeDeps.length})`} icon={<UsersRound className="h-5 w-5" />}
                   actions={canManage && <Button size="sm" onClick={() => setNewDep(true)}><Plus className="h-3.5 w-3.5" /> Novo dependente</Button>}>
-                  {plan?.paying_people_max != null && (
-                    <Notice tone={paying > plan.paying_people_max ? 'bad' : 'info'}>
-                      <span className="flex items-start gap-2"><Info className="mt-px h-4 w-4 shrink-0 text-[var(--accent-primary)]" /><span><b>{plan.name}</b>: {paying}/{plan.paying_people_max} pessoas pagantes contando o titular{plan.child_free_age ? ` · crianças abaixo de ${plan.child_free_age} anos são isentas (com comprovação), cadastradas fora do limite` : ''}.</span></span>
+                  {plan && bought != null && (
+                    <Notice tone={paying > bought ? 'bad' : 'info'}>
+                      <span className="flex items-start gap-2"><Info className="mt-px h-4 w-4 shrink-0 text-[var(--accent-primary)]" /><span><b>{plan.name}</b>: {paying} de {bought} {bought === 1 ? 'pessoa' : 'pessoas'} compradas (contando o titular){plan.child_free_age ? ` · crianças abaixo de ${plan.child_free_age} anos são isentas (com comprovação), cadastradas fora do limite` : ''}.</span></span>
                     </Notice>
                   )}
                   {activeDeps.length === 0 ? <div className="mt-3 text-sm text-[var(--color-text-secondary)]">Nenhum dependente ativo.</div> : (
@@ -555,6 +558,7 @@ function ExistingMember({ id }: { id: string }) {
       </div>
       {newDep && <DependentDialog memberId={member.id} dep={null} onClose={() => setNewDep(false)} onSaved={() => { setNewDep(false); void load(); }} />}
       {note && <NoteDialog row={member} onClose={() => setNote(false)} onSaved={() => void load()} />}
+      {transferOpen && <TransferDialog member={member} onClose={() => setTransferOpen(false)} onDone={() => { setTransferOpen(false); setCpf(null); void load(); }} />}
       {statusOpen && <ContractStatusDialog member={member} plan={plan} onClose={() => setStatusOpen(false)} onDone={() => { setStatusOpen(false); void load(); }} />}
     </div>
   );

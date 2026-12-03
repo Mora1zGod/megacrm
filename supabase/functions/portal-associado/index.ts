@@ -218,11 +218,11 @@ async function newSession(db: Db, org: string, member: string, ip: string | null
   return { token, device };
 }
 
-async function requireSession(db: Db, site: Site, token: unknown): Promise<Member> {
+async function requireSession(db: Db, site: Site, token: unknown): Promise<Member & { staff?: string | null }> {
   const t = String(token ?? '');
   if (!/^[A-Za-z0-9_-]{40,60}$/.test(t)) throw new PortalError('Sua sessão terminou. Entre de novo.', 401);
-  const { data } = await db.from('portal_sessions').select('id, org_id, member_id, expires_at, revoked_at, last_seen_at').eq('token_hash', await sha256hex(t)).maybeSingle();
-  const s = data as { id: string; org_id: string; member_id: string; expires_at: string; revoked_at: string | null; last_seen_at: string } | null;
+  const { data } = await db.from('portal_sessions').select('id, org_id, member_id, expires_at, revoked_at, last_seen_at, staff_user_id').eq('token_hash', await sha256hex(t)).maybeSingle();
+  const s = data as { id: string; org_id: string; member_id: string; expires_at: string; revoked_at: string | null; last_seen_at: string; staff_user_id?: string | null } | null;
   if (!s || s.revoked_at || s.org_id !== site.s.org_id || Date.parse(s.expires_at) < Date.now() || Date.parse(s.last_seen_at) < Date.now() - IDLE_MIN * 60_000) {
     throw new PortalError('Sua sessão terminou. Entre de novo.', 401);
   }
@@ -232,7 +232,8 @@ async function requireSession(db: Db, site: Site, token: unknown): Promise<Membe
   const m = mem as Member | null;
   if (!m || ENDED.includes(m.contract_status)) throw new PortalError('Acesso encerrado. Fale com a Central de Atendimento.', 403);
   if (Date.now() - Date.parse(s.last_seen_at) > 60_000) await db.from('portal_sessions').update({ last_seen_at: new Date().toISOString() }).eq('id', s.id);
-  return m;
+  // sessão aberta pela equipe ("ver como o associado", lupa da lista de Sócios): mesma visão, marcada
+  return { ...m, staff: s.staff_user_id ?? null };
 }
 
 async function people(db: Db, m: Member) {
@@ -456,6 +457,8 @@ Deno.serve(async (req) => {
 
     // ============================================================ daqui para baixo: com sessão
     const m = await requireSession(db, site, body.token);
+    // equipe vendo como o associado: toda ação fica registrada com quem foi (menos as leituras de tela)
+    if (m.staff && !['me', 'payments', 'people', 'docs', 'visits'].includes(action)) await event(db, org, m.id, 'equipe_acao', true, ip, null, { by: m.staff, action });
 
     if (action === 'logout') {
       await db.from('portal_sessions').update({ revoked_at: new Date().toISOString() }).eq('token_hash', await sha256hex(String(body.token)));
@@ -477,7 +480,7 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: true,
         member: { first_name: firstName(m.holder_name), name: m.holder_name, titulo: m.titulo, plan: p?.name ?? null, valid_until: validUntil, people: m.people_count,
           contract_status: m.contract_status, open_installments: open.length, overdue_installments: open.filter((x) => x.due_date < today).length },
-        features: { visits: site.s.visit_enabled, parking: site.s.parking_enabled }, whatsapp: site.s.sales_whatsapp, org: site.org });
+        features: { visits: site.s.visit_enabled, parking: site.s.parking_enabled }, whatsapp: site.s.sales_whatsapp, org: site.org, staff: !!m.staff });
     }
 
     if (action === 'payments') {
@@ -578,10 +581,13 @@ Deno.serve(async (req) => {
       const { error: upErr } = await db.storage.from(BUCKET).upload(path, clean, { contentType: 'image/jpeg', upsert: false });
       if (upErr) return fail('Não foi possível guardar a foto. Tente de novo.', 502);
       const dep = person === 'titular' ? null : person;
-      let q = db.from('soc_face_photos').update({ status: 'substituida' }).eq('member_id', m.id).eq('status', 'enviada');
+      // vale na hora (Gabriel, 03/12/2026): a imagem já foi refeita do zero aqui; a equipe ainda pode recusar depois
+      let q = db.from('soc_face_photos').update({ status: 'substituida' }).eq('member_id', m.id).in('status', ['enviada', 'aprovada']);
       q = dep ? q.eq('dependent_id', dep) : q.is('dependent_id', null);
       await q;
-      await db.from('soc_face_photos').insert({ org_id: org, member_id: m.id, dependent_id: dep, path, status: 'enviada' });
+      await db.from('soc_face_photos').insert({ org_id: org, member_id: m.id, dependent_id: dep, path, status: 'aprovada', reviewed_at: new Date().toISOString() });
+      // sem foto antes → "Pendente" (foto recebida, falta cadastrar na catraca)
+      if (!dep) await db.from('soc_members').update({ facial_status: 'pendente' }).eq('id', m.id).eq('facial_status', 'nao_cadastrado');
       await event(db, org, m.id, 'foto_enviada', true, ip);
       return jsonResponse({ ok: true });
     }

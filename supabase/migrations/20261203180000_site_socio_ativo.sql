@@ -52,7 +52,9 @@ SELECT pg_temp._patch('whatsapp_hub.site_order_paid(uuid, date, bigint, text)',
   $o$VALUES (o.org_id, o.plan_id, o.price_id, CASE WHEN o.carne_installments IS NOT NULL THEN o.list_cents ELSE coalesce(p_value_cents, o.amount_cents) END, v_price.lote, o.people, 'aguardando_documentos',$o$,
   $n$VALUES (o.org_id, _soc_next_titulo(o.org_id), o.plan_id, o.price_id, CASE WHEN o.carne_installments IS NOT NULL THEN o.list_cents ELSE coalesce(p_value_cents, o.amount_cents) END, v_price.lote, o.people, 'vigente',$n$);
 -- já era sócio: contrato em aberto passa a vigente; sem número ganha um
-SELECT pg_temp._patch('whatsapp_hub.site_order_paid(uuid, date, bigint, text)',
+DO $do$ BEGIN
+IF position('IF NOT v_created THEN' in pg_get_functiondef('whatsapp_hub.site_order_paid(uuid, date, bigint, text)'::regprocedure)) = 0 THEN
+PERFORM pg_temp._patch('whatsapp_hub.site_order_paid(uuid, date, bigint, text)',
   $o$    INSERT INTO soc_installments (org_id, member_id, number, due_date, amount_cents, status, paid_at, source)$o$,
   $n$    IF NOT v_created THEN
       UPDATE soc_members SET titulo = coalesce(titulo, _soc_next_titulo(o.org_id)),
@@ -60,6 +62,8 @@ SELECT pg_temp._patch('whatsapp_hub.site_order_paid(uuid, date, bigint, text)',
        WHERE id = v_member AND (titulo IS NULL OR contract_status IN ('rascunho', 'aguardando_documentos', 'aguardando_aceite'));
     END IF;
     INSERT INTO soc_installments (org_id, member_id, number, due_date, amount_cents, status, paid_at, source)$n$);
+END IF;
+END $do$;
 
 -- 2) pedidos já pagos (um a um, na ordem do pagamento, para os números saírem em sequência)
 DO $$

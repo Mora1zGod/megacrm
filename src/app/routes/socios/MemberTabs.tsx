@@ -37,7 +37,8 @@ export function DependentsTab({ ctx }: { ctx: Ctx }) {
   const ref = member.contract_date ?? today;
   const active = deps.filter((d) => d.status === 'ativo');
   const removed = deps.filter((d) => d.status === 'retirado');
-  const limit = plan?.paying_people_max ?? null;
+  // limite = pessoas COMPRADAS pelo sócio (o máximo do plano só vale quando a compra não diz)
+  const limit = member.people_count ?? plan?.paying_people_max ?? null;
   const freeAge = plan?.child_free_age ?? null;
   const paying = payingPeople(active, freeAge, today);
 
@@ -58,7 +59,7 @@ export function DependentsTab({ ctx }: { ctx: Ctx }) {
     <Card title={`Dependentes (${active.length})`} actions={canManage && <Button size="sm" onClick={() => setEdit('new')}><Plus className="h-3.5 w-3.5" /> Novo dependente</Button>}>
       {limit != null ? (
         <Notice tone={paying > limit ? 'bad' : 'info'}>
-          {plan?.name}: <b>{paying}/{limit}</b> pessoas pagantes contando o titular{freeAge ? ` · crianças abaixo de ${freeAge} anos são isentas (com comprovação), cadastradas fora do limite` : ''}.
+          {plan?.name}: <b>{paying} de {limit}</b> {limit === 1 ? 'pessoa' : 'pessoas'} compradas (contando o titular){freeAge ? ` · crianças abaixo de ${freeAge} anos são isentas (com comprovação), cadastradas fora do limite` : ''}.
         </Notice>
       ) : plan && <Notice>{FAMILY[plan.family]}: sem limite de pagantes no sistema (o limite do PRIME não se aplica a este produto). {plan.family === 'amai10' ? 'Cada dependente tem passaporte individual conforme o contrato.' : ''}</Notice>}
       {active.length === 0 ? <div className="mt-3 text-sm text-[var(--color-text-muted)]">Nenhum dependente ativo.</div> : (

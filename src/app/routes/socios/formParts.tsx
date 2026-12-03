@@ -43,10 +43,11 @@ export function TabsBar<T extends string>({ tabs, value, onChange }: { tabs: { k
     el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [value]);
   return (
-    <div ref={ref} role="tablist" className="flex max-w-full gap-1 overflow-x-auto border-b border-[var(--color-border-card)] [scrollbar-width:thin]">
+    // abas quebram linha (sem barra de rolagem lateral) — 03/12/2026
+    <div ref={ref} role="tablist" className="flex max-w-full flex-wrap gap-x-1 border-b border-[var(--color-border-card)]">
       {tabs.map((t) => (
         <button key={t.key} type="button" role="tab" aria-selected={value === t.key} onClick={() => onChange(t.key)}
-          className={`-mb-px inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${value === t.key ? 'border-[var(--accent-primary)] text-[var(--accent-primary)]' : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'}`}>
+          className={`-mb-px inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-2 text-sm font-medium transition-colors ${value === t.key ? 'border-[var(--accent-primary)] text-[var(--accent-primary)]' : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'}`}>
           {t.icon}{t.label}{t.badge}
         </button>
       ))}

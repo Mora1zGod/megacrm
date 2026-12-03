@@ -304,7 +304,7 @@ function DocsViewer({ plan, people, total, holder, regimento, privacidade, base 
         </div>
       )}
       {tab === 'contrato' && (html
-        ? <iframe title="Contrato" sandbox="" srcDoc={html} className="h-[60vh] w-full rounded-[1rem] border border-[#d3e2f0] bg-white" />
+        ? <iframe title="Contrato" sandbox="" srcDoc={html.replace('</head>', '<style>@media print{html,body{display:none!important}}</style></head>')} className="h-[60vh] w-full rounded-[1rem] border border-[#d3e2f0] bg-white" />
         : plan.contract
           ? <a href={plan.contract.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-[1rem] border border-[#d3e2f0] px-4 py-3 text-sm font-semibold text-[#1b5fc8]"><FileText className="h-4 w-4" />{plan.contract.title || 'Contrato'}</a>
           : <p className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm text-[#b53a1d]">O contrato deste plano ainda não foi publicado. Fale com a nossa equipe antes de comprar.</p>)}

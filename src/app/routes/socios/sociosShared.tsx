@@ -93,7 +93,7 @@ export const CONTRACT: Record<ContractStatus, Lbl> = {
   rascunho: { label: 'Rascunho', tone: 'muted' },
   aguardando_documentos: { label: 'Aguardando documentos', tone: 'warn' },
   aguardando_aceite: { label: 'Aguardando aceite', tone: 'warn' },
-  vigente: { label: 'Vigente', tone: 'ok' },
+  vigente: { label: 'Ativo', tone: 'ok' },
   encerrado: { label: 'Encerrado', tone: 'muted' },
   rescindido: { label: 'Rescindido', tone: 'bad' },
   transferido: { label: 'Transferido', tone: 'violet' },
@@ -117,7 +117,7 @@ export const ACCESS: Record<AccessStatus, Lbl> = {
 };
 export const FACIAL: Record<FacialStatus, Lbl> = {
   nao_cadastrado: { label: 'Não cadastrado', tone: 'muted' },
-  pendente: { label: 'Pendente', tone: 'warn' },
+  pendente: { label: 'Foto recebida (falta catraca)', tone: 'warn' },
   cadastrado: { label: 'Cadastrado', tone: 'ok' },
 };
 export const ADDENDUM: Record<AddendumStatus, Lbl> = {

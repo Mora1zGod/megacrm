@@ -87,36 +87,62 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: true, name, status: r.status ?? 'PENDING' });
     }
 
-    // Modelo de UTILIDADE da Meta para o aviso de vencimento das parcelas (portal-lembretes). Sem ele aprovado, o aviso vai por e-mail.
-    if (action === 'reminder_template_status' || action === 'reminder_template_create') {
-      const need = action === 'reminder_template_create' ? 'site.manage' : 'site.view';
+    // Modelos de UTILIDADE da Meta: aviso de vencimento (portal-lembretes) e boas-vindas do sócio (soc-welcome).
+    // Sem o modelo aprovado, os dois saem só por e-mail.
+    if (['reminder_template_status', 'reminder_template_create', 'welcome_template_status', 'welcome_template_create'].includes(action)) {
+      const kind = action.startsWith('welcome') ? 'welcome' : 'reminder';
+      const need = action.endsWith('_create') ? 'site.manage' : 'site.view';
       if (!(await callerCan(caller, need))) throw new AuthError('Seu perfil não permite isso.', 403);
-      const { data: st } = await db.from('site_settings').select('portal_reminder_template').eq('org_id', org).maybeSingle();
-      const name = (st as { portal_reminder_template?: string } | null)?.portal_reminder_template ?? 'amai_lembrete_parcela';
+      const col = kind === 'welcome' ? 'portal_welcome_template' : 'portal_reminder_template';
+      const { data: st } = await db.from('site_settings').select(col).eq('org_id', org).maybeSingle();
+      const name = ((st as Record<string, string> | null)?.[col]) ?? (kind === 'welcome' ? 'amai_boas_vindas' : 'amai_lembrete_parcela');
       let zctx;
       try { zctx = await loadOrgZernioContext(db, org, null); } catch (e) { return fail(e instanceof Error ? e.message : 'WhatsApp oficial não conectado.'); }
       const list = await listTemplates(zctx.apiKey, zctx.accountId).catch(() => null);
       const found = list?.find((t) => t.name === name) ?? null;
-      if (action === 'reminder_template_status') return jsonResponse({ ok: true, name, status: found?.status ?? (list ? 'nao_criado' : 'desconhecido') });
+      if (action.endsWith('_status')) return jsonResponse({ ok: true, name, status: found?.status ?? (list ? 'nao_criado' : 'desconhecido') });
       if (found) return jsonResponse({ ok: true, name, status: found.status, already: true });
+      // a Meta não aceita variável no começo nem no fim do texto; exemplos obrigatórios para cada {{n}}
+      const body = kind === 'welcome'
+        ? { type: 'body', text: 'Olá, {{1}}! Seja bem-vindo(a) ao AMAI Park. Seu {{2}} está ativo e o número do seu passaporte é {{3}}. No Portal do Associado você cadastra a foto dos integrantes, agenda visitas e acompanha os pagamentos: {{4}} . No primeiro acesso, use seu CPF e clique em Primeiro acesso.',
+            example: { body_text: [['MARIA', 'AMAI PRIME ANUAL', '930', 'https://crm.amaipark.com/site/amai/portal']] } }
+        : { type: 'body', text: 'Olá, {{1}}! Passando para lembrar que a {{2}} do seu plano AMAI Park, no valor de R$ {{3}}, vence em {{4}}. Para pagar por Pix, entre no Portal do Associado: {{5}} . Se você já pagou, desconsidere esta mensagem.',
+            example: { body_text: [['MARIA', 'Parcela 3/10', '149,25', '10/01/2027', 'https://crm.amaipark.com/site/amai/portal']] } };
       let r: { id: string | null; status: string | null };
       try {
-        r = await createTemplate({
-          apiKey: zctx.apiKey, accountId: zctx.accountId, name, category: 'UTILITY', language: 'pt_BR',
-          // a Meta não aceita variável no começo nem no fim do texto; exemplos obrigatórios para cada {{n}}
-          components: [{
-            type: 'body',
-            text: 'Olá, {{1}}! Passando para lembrar que a {{2}} do seu plano AMAI Park, no valor de R$ {{3}}, vence em {{4}}. Para pagar por Pix, entre no Portal do Associado: {{5}} . Se você já pagou, desconsidere esta mensagem.',
-            example: { body_text: [['MARIA', 'Parcela 3/10', '149,25', '10/01/2027', 'https://crm.amaipark.com/site/amai/portal']] },
-          }],
-        });
+        r = await createTemplate({ apiKey: zctx.apiKey, accountId: zctx.accountId, name, category: 'UTILITY', language: 'pt_BR', components: [body] });
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        console.error(JSON.stringify({ event: 'reminder_template_create_failed', message: msg.slice(0, 500) }));
+        console.error(JSON.stringify({ event: `${kind}_template_create_failed`, message: msg.slice(0, 500) }));
         return fail(`A Meta/Zernio recusou o modelo: ${msg.slice(0, 300)}`, 502);
       }
-      await db.from('site_audit').insert({ org_id: org, actor: caller.userId, action: 'modelo_lembrete_enviado', detail: { name, status: r.status } }).then(() => null, () => null);
+      await db.from('site_audit').insert({ org_id: org, actor: caller.userId, action: kind === 'welcome' ? 'modelo_boas_vindas_enviado' : 'modelo_lembrete_enviado', detail: { name, status: r.status } }).then(() => null, () => null);
       return jsonResponse({ ok: true, name, status: r.status ?? 'PENDING' });
+    }
+
+    // Lupa da lista de Sócios: a equipe abre o Portal do Associado COMO o sócio (mesmas telas e funções).
+    // Sessão própria do portal, marcada com quem abriu (staff_user_id), 1 h, sem "aparelho confiável"; cada ação fica em portal_events.
+    if (action === 'portal_view_as') {
+      if (!(await callerCan(caller, 'socios.manage'))) throw new AuthError('Seu perfil não permite isso.', 403);
+      const memberId = String(body.member_id ?? '');
+      if (!UUID_RE.test(memberId)) return fail('Escolha o sócio.');
+      const { data: mem } = await db.from('soc_members').select('id, contract_status').eq('org_id', org).eq('id', memberId).maybeSingle();
+      const mm = mem as { id: string; contract_status: string } | null;
+      if (!mm) return fail('Sócio não encontrado.', 404);
+      if (['rescindido', 'transferido'].includes(mm.contract_status)) return fail('Contrato encerrado: o portal fica fechado para este sócio.');
+      const { data: st } = await db.from('site_settings').select('public_slug, portal_enabled').eq('org_id', org).maybeSingle();
+      const ss = st as { public_slug: string | null; portal_enabled: boolean } | null;
+      if (!ss?.portal_enabled || !ss.public_slug) return fail('Ligue o portal em Parque → Portal do associado → Configurações.');
+      const raw = new Uint8Array(32); crypto.getRandomValues(raw);
+      const token = btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))), (b) => b.toString(16).padStart(2, '0')).join('');
+      const { error: se } = await db.from('portal_sessions').insert({ org_id: org, member_id: memberId, token_hash: hash, staff_user_id: caller.userId,
+        expires_at: new Date(Date.now() + 3600_000).toISOString(), user_agent: 'equipe (CRM)' });
+      if (se) return fail('Não foi possível abrir o portal agora.', 500);
+      await db.from('portal_events').insert({ org_id: org, member_id: memberId, kind: 'equipe_entrou', ok: true, meta: { by: caller.userId } }).then(() => null, () => null);
+      await db.from('soc_events').insert({ org_id: org, member_id: memberId, kind: 'observacao', actor: caller.userId,
+        meta: { texto: 'Equipe abriu o Portal do Associado como o sócio (ver como o associado).' } }).then(() => null, () => null);
+      return jsonResponse({ ok: true, token, slug: ss.public_slug });
     }
 
     // Sócios → Ações → "Reenviar boas-vindas": e-mail com o nº e o caminho do portal (para o e-mail que está no cadastro agora).

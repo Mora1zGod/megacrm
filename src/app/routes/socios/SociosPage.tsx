@@ -10,8 +10,10 @@ import { getSupabase } from '@/lib/supabase';
 import { exportExcel } from '@/lib/table-export';
 import { usePermission } from '../../providers/PermissionsProvider';
 import { Dialog } from '@/components/ui/dialog';
+import { TransferDialog } from './TransferDialog';
 import { ActionBar, AdvancedFilter, RowButtons, StatusDot, type AdvField, type AdvValue, type BarAction } from './ActionBar';
 import { FiltersDrawer, NoteDialog, RowMenu, SidePanel, filterCount, type Filters, type RowAction } from './SociosListParts';
+import { useResizableColumns } from '@/hooks/useResizableColumns';
 import {
   ACCESS, ADDENDUM, CONTRACT, FACIAL, FAMILY, FINANCIAL, ORIGIN, REGISTRATION, Pill, boxCls, copyText, dbError, fmtDate, waLink,
   inputCls, labelCls, POCKET_STATUS, type ContractStatus, type MemberRow, type Plan, type Summary,
@@ -46,12 +48,12 @@ type Sort = 'numero_desc' | 'numero' | 'nome' | 'nome_desc' | 'vencimento' | 've
 const SORTS: Record<Sort, string> = { numero_desc: 'Nº (maior primeiro)', numero: 'Nº (menor primeiro)', nome: 'Nome (A–Z)', nome_desc: 'Nome (Z–A)', vencimento: 'Próximo vencimento', vencimento_desc: 'Vencimento (mais distante)', recentes: 'Cadastrados por último', contrato: 'Situação do contrato', contrato_desc: 'Situação do contrato (Z–A)' };
 // clique no título da coluna: 1º clique = ordem crescente, 2º = decrescente (Nº começa decrescente, como no Pocket)
 const COL_SORT: Record<string, [Sort, Sort]> = { numero: ['numero_desc', 'numero'], nome: ['nome', 'nome_desc'], vencimento: ['vencimento', 'vencimento_desc'], contrato: ['contrato', 'contrato_desc'] };
-function SortHead({ col, label, sort, setSort, className, title }: { col: keyof typeof COL_SORT; label: string; sort: Sort; setSort: (s: Sort) => void; className: string; title?: string }) {
+function SortHead({ col, label, sort, setSort, className, title, dataCol }: { col: keyof typeof COL_SORT; label: string; sort: Sort; setSort: (s: Sort) => void; className: string; title?: string; dataCol?: string }) {
   const [first, second] = COL_SORT[col];
   const on = sort === first || sort === second;
   const asc = sort === 'numero' || sort === 'nome' || sort === 'vencimento' || sort === 'contrato';
   return (
-    <th className={className} title={title} aria-sort={on ? (asc ? 'ascending' : 'descending') : 'none'}>
+    <th className={className} title={title} data-col={dataCol ?? col} aria-sort={on ? (asc ? 'ascending' : 'descending') : 'none'}>
       <button type="button" onClick={() => setSort(sort === first ? second : first)} className={`inline-flex items-center gap-1 font-medium hover:text-[var(--color-text-primary)] ${on ? 'text-[var(--color-text-primary)]' : ''}`}>
         {label}{on ? (asc ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />) : <ArrowUpDown className="h-3.5 w-3.5 opacity-40" />}
       </button>
@@ -127,7 +129,10 @@ export default function SociosPage() {
   const [exporting, setExporting] = useState(false);
   const [adv, setAdv] = useState<AdvValue | null>(null);
   const [batch, setBatch] = useState<{ to: ContractStatus; list: MemberRow[] } | null>(null);
+  const [transfer, setTransfer] = useState<MemberRow | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  useResizableColumns(tableRef, 'socios');
 
   // Filtros mudaram → volta para a 1ª página.
   const filterKey = JSON.stringify([quick, q, filters, sort, pageSize]);
@@ -291,6 +296,16 @@ export default function SociosPage() {
     if (fail.length) toast.error(`${fail.length} não marcado(s)`, { description: fail.slice(0, 3).join(' · ') });
     setChecked(new Map()); reload();
   }
+  // lupa: abre o Portal do Associado como o sócio (sessão da equipe, 1 h, tudo registrado) numa aba nova
+  async function viewAsMember(r: MemberRow) {
+    const w = window.open('', '_blank');
+    const { data, error: e } = await getSupabase().functions.invoke('site-admin', { body: { action: 'portal_view_as', member_id: r.id } });
+    let msg = data?.error as string | undefined;
+    if (!data?.ok && e && 'context' in e) { try { msg = (await (e as { context: Response }).context.json())?.error; } catch { /* */ } }
+    if (!data?.ok) { w?.close(); toast.error('Não foi possível abrir o portal', { description: msg }); return; }
+    const url = `/site/${encodeURIComponent(data.slug)}/portal#equipe=${data.token}`;
+    if (w) { w.opener = null; w.location.href = url; } else window.location.assign(url);
+  }
   // e-mail de boas-vindas (nº + caminho do portal) para o e-mail que está no cadastro agora — corrige o e-mail e reenvia
   async function sendWelcome(list: MemberRow[]) {
     const t = toast.loading('Enviando boas-vindas…');
@@ -308,12 +323,12 @@ export default function SociosPage() {
   const barActions: BarAction[] = [
     { key: 'lancado', label: 'Marcar como lançado no Pocket', icon: <CheckCheck className="h-4 w-4" />, disabled: needMany, onClick: () => void markLaunched(targets) },
     contractAct('pendente', 'Contrato pendente (aguardando documentos)', 'aguardando_documentos', <AlertTriangle className="h-4 w-4" />),
-    contractAct('ativar', 'Ativar (contrato vigente)', 'vigente', <CheckCheck className="h-4 w-4" />),
+    contractAct('ativar', 'Ativar contrato', 'vigente', <CheckCheck className="h-4 w-4" />),
     contractAct('inativar', 'Inativar (encerrar contrato)', 'encerrado', <Ban className="h-4 w-4" />),
     { key: 'baixa', label: 'Baixa manual (parcelas)', icon: <Wallet className="h-4 w-4" />, disabled: needOne, onClick: () => one && navigate(`/socios/${one.id}?aba=parcelas`) },
-    contractAct('transferir', 'Transferir', 'transferido', <ArrowLeftRight className="h-4 w-4" />),
+    { key: 'transferir', label: 'Transferir para outra pessoa (mesmo nº)', icon: <ArrowLeftRight className="h-4 w-4" />, disabled: needOne, onClick: () => one && setTransfer(one) },
     contractAct('rescindir', 'Rescindir', 'rescindido', <FileText className="h-4 w-4" />),
-    { key: 'boasvindas', label: 'Reenviar boas-vindas (e-mail)', icon: <Mail className="h-4 w-4" />, disabled: needMany, onClick: () => void sendWelcome(targets) },
+    { key: 'boasvindas', label: 'Reenviar boas-vindas (e-mail e WhatsApp)', icon: <Mail className="h-4 w-4" />, disabled: needMany, onClick: () => void sendWelcome(targets) },
     { key: 'planos', label: 'Planos e passaportes', icon: <Layers className="h-4 w-4" />, disabled: false, onClick: () => navigate('/planos') },
     { key: 'contrato', label: 'Contrato e documentos', icon: <Printer className="h-4 w-4" />, disabled: needOne, onClick: () => one && navigate(`/socios/${one.id}?aba=documentos`) },
     ...(canExport ? [{ key: 'exportar', label: checked.size ? 'Exportar marcados' : 'Exportar lista (Excel)', icon: <Download className="h-4 w-4" />, disabled: total ? false as const : 'Nada para exportar', onClick: () => void doExport(checked.size > 0) }] : []),
@@ -466,7 +481,7 @@ export default function SociosPage() {
               <>
                 {/* Computador/tablet largo: tabela */}
                 <div className="hidden @min-[900px]/soc:block">
-                  <table className="w-full table-fixed text-sm">
+                  <table ref={tableRef} className="w-full table-fixed text-sm">
                     <thead className="sticky top-0 z-10 bg-[var(--color-surface)] shadow-[0_1px_0_var(--color-border-soft)]">
                       <tr className="border-b border-[var(--color-border-soft)] text-left text-xs text-[var(--color-text-muted)]">
                         <th className="w-[70px] px-1.5 py-2.5"><span className="sr-only">Editar / ver</span></th>
@@ -474,15 +489,15 @@ export default function SociosPage() {
                         <th className="w-7 px-1 py-2.5"><span className="sr-only">Situação</span></th>
                         <SortHead col="numero" label="Nº" sort={sort} setSort={setSort} className="w-[64px] px-2 py-2.5" title="Nº do passaporte (título do Pocket)" />
                         <SortHead col="nome" label="Titular" sort={sort} setSort={setSort} className="px-2 py-2.5" />
-                        {show('plano') && <th className="w-[10%] px-2 py-2.5 font-medium">Plano</th>}
-                        {show('composicao') && <th className="w-[6%] px-2 py-2.5 font-medium" title="Titular + dependentes cadastrados">Tit./Dep.</th>}
+                        {show('plano') && <th data-col="plano" className="w-[10%] px-2 py-2.5 font-medium">Plano</th>}
+                        {show('composicao') && <th data-col="composicao" className="w-[6%] px-2 py-2.5 font-medium" title="Titular + dependentes cadastrados">Tit./Dep.</th>}
                         {show('contrato') && <SortHead col="contrato" label="Contrato" sort={sort} setSort={setSort} className="w-[11%] px-2 py-2.5" />}
-                        {show('financeiro') && <th className="w-[9%] px-2 py-2.5 font-medium">Financeiro</th>}
-                        {show('aditivo') && <th className="w-[8%] px-2 py-2.5 font-medium">Aditivo</th>}
+                        {show('financeiro') && <th data-col="financeiro" className="w-[9%] px-2 py-2.5 font-medium">Financeiro</th>}
+                        {show('aditivo') && <th data-col="aditivo" className="w-[8%] px-2 py-2.5 font-medium">Aditivo</th>}
                         {show('vencimento') && <SortHead col="vencimento" label="Próx. venc." sort={sort} setSort={setSort} className="w-[8%] px-2 py-2.5" />}
-                        {show('acesso') && <th className="w-[10%] px-2 py-2.5 font-medium">Acesso</th>}
-                        {show('cadastro') && <th className="w-[11%] px-2 py-2.5 font-medium">Cadastro</th>}
-                        {show('origem') && <th className="w-[9%] px-2 py-2.5 font-medium">Origem</th>}
+                        {show('acesso') && <th data-col="acesso" className="w-[10%] px-2 py-2.5 font-medium">Acesso</th>}
+                        {show('cadastro') && <th data-col="cadastro" className="w-[11%] px-2 py-2.5 font-medium">Cadastro</th>}
+                        {show('origem') && <th data-col="origem" className="w-[9%] px-2 py-2.5 font-medium">Origem</th>}
                         <th className="w-12 px-2 py-2.5"><span className="sr-only">Ações</span></th>
                       </tr>
                     </thead>
@@ -490,7 +505,7 @@ export default function SociosPage() {
                       {rows!.map((r) => (
                         <tr key={r.id} onClick={() => openRow(r)} aria-selected={r.id === selId}
                           className={`cursor-pointer border-b border-[var(--color-border-soft)] transition-colors hover:bg-[var(--color-surface-hover)] ${r.id === selId ? 'bg-[var(--color-accent-subtle)]' : ''}`}>
-                          <td className="px-1.5 py-2"><RowButtons label={r.holder_name} onEdit={() => navigate(`/socios/${r.id}`)} onView={() => openRow(r)} /></td>
+                          <td className="px-1.5 py-2"><RowButtons label={r.holder_name} onEdit={() => navigate(`/socios/${r.id}`)} onView={() => void viewAsMember(r)} viewTitle="Ver o portal como o associado" /></td>
                           <td className="px-1 py-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Selecionar ${r.holder_name}`} checked={checked.has(r.id)} onChange={(e) => check(r, e.target.checked)} /></td>
                           <td className="px-1 py-2"><StatusDot {...(({ color, label }) => ({ color, title: label }))(memberDot(r))} /></td>
                           <td className="truncate px-2 py-2 font-semibold tabular-nums text-[var(--color-text-primary)]" title={r.titulo ?? 'Sem nº'}>{r.titulo ?? <span className="font-normal text-[var(--color-text-muted)]">—</span>}{r.pocket_launched_at && <span className="block text-[10px] font-medium text-[var(--color-success)]" title={`Lançado no Pocket em ${fmtDate(r.pocket_launched_at)}`}>✓ Pocket</span>}</td>
@@ -579,6 +594,7 @@ export default function SociosPage() {
       {sheetRow && <SidePanel sheet row={rows?.find((r) => r.id === sheetRow.id) ?? sheetRow} onClose={() => setSheetRow(null)} onAction={(a) => onAction(sheetRow, a)} />}
       {filtersOpen && <FiltersDrawer value={filters} plans={plans} onClose={() => setFiltersOpen(false)} onApply={(f) => { setFilters(f); setFiltersOpen(false); }} />}
       {noteFor && <NoteDialog row={noteFor} onClose={() => setNoteFor(null)} />}
+      {transfer && <TransferDialog member={transfer} onClose={() => setTransfer(null)} onDone={() => { setTransfer(null); setChecked(new Map()); reload(); }} />}
       {batch && <BatchContractDialog to={batch.to} list={batch.list} onClose={() => setBatch(null)} onDone={() => { setBatch(null); setChecked(new Map()); reload(); }} />}
     </div>
   );

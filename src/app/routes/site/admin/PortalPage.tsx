@@ -196,9 +196,9 @@ function PhotoCard({ p, url, who, canManage, onDone }: { p: Photo; url?: string;
         <p className="text-xs text-[var(--color-text-muted)]">Enviada em {fmtDT(p.created_at)}</p>
         <div className="mt-1"><Pill tone={p.status === 'aprovada' ? 'ok' : p.status === 'recusada' ? 'bad' : 'warn'}>{p.status === 'enviada' ? 'Para conferir' : p.status === 'aprovada' ? 'Aprovada' : 'Recusada'}</Pill></div>
         {p.reject_reason && <p className="mt-1 text-xs text-[var(--color-error)]">{p.reject_reason}</p>}
-        {canManage && p.status === 'enviada' && (
+        {canManage && (p.status === 'enviada' || p.status === 'aprovada') && (
           <div className="mt-2 flex flex-wrap gap-1">
-            <button type="button" className={btn} onClick={() => void review(true)}><Check className="h-4 w-4" />Aprovar</button>
+            {p.status === 'enviada' && <button type="button" className={btn} onClick={() => void review(true)}><Check className="h-4 w-4" />Aprovar</button>}
             <button type="button" className={btn} onClick={() => setReject(true)}><X className="h-4 w-4" />Recusar</button>
           </div>
         )}
@@ -219,7 +219,7 @@ function Photos({ canManage }: { canManage: boolean }) {
   const [err, setErr] = useState<string | null>(null);
   const load = useCallback(async () => {
     const sb = getSupabase();
-    const { data, error } = await sb.from('soc_face_photos').select('id, member_id, dependent_id, path, status, reject_reason, created_at').eq('status', 'enviada').order('created_at').limit(60);
+    const { data, error } = await sb.from('soc_face_photos').select('id, member_id, dependent_id, path, status, reject_reason, created_at').in('status', ['enviada', 'aprovada']).gte('created_at', new Date(Date.now() - 30 * 86400_000).toISOString()).order('created_at', { ascending: false }).limit(60);
     if (error) { setErr(errMsg(error.message)); setRows([]); return; }
     const list = (data ?? []) as Photo[];
     setRows(list); setErr(null);
@@ -237,7 +237,7 @@ function Photos({ canManage }: { canManage: boolean }) {
   useEffect(() => { void load(); }, [load]);
   const urls = usePhotoUrls(rows ?? []);
   return (
-    <Panel icon={<Camera className="h-5 w-5" />} title="Fotos para conferir" subtitle="Fotos do rosto enviadas pelo portal. Aprovada → cadastre no reconhecimento facial e marque a situação facial no sócio.">
+    <Panel icon={<Camera className="h-5 w-5" />} title="Fotos recebidas (30 dias)" subtitle="A foto vale na hora (o servidor refaz a imagem — arquivo com código não passa). Se não servir, clique Recusar: o associado vê o motivo e manda outra. Depois cadastre na catraca e marque a situação facial do sócio.">
       {err && <p className="mb-3 rounded-lg bg-[rgba(239,68,68,0.08)] px-3 py-2 text-sm text-[var(--color-error)]">{err}</p>}
       {!rows ? <Loader2 className="h-5 w-5 animate-spin" /> : rows.length === 0 ? <p className="text-sm text-[var(--color-text-muted)]">Nenhuma foto esperando conferência.</p> : (
         <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -257,11 +257,13 @@ function Config({ canManage }: { canManage: boolean }) {
   const [err, setErr] = useState<string | null>(null);
   const [tpl, setTpl] = useState<{ name: string; status: string } | null>(null);
   const [rtpl, setRtpl] = useState<{ name: string; status: string } | null>(null);
+  const [wtpl, setWtpl] = useState<{ name: string; status: string } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     void getSupabase().from('site_settings').select(SETTINGS_COLS).maybeSingle().then(({ data, error }) => { if (error) setErr(errMsg(error.message)); else setS(data as SiteSettingsRow | null); });
     void getSupabase().functions.invoke('site-admin', { body: { action: 'otp_template_status' } }).then(({ data }) => { if (data?.ok) setTpl({ name: data.name, status: data.status }); });
     void getSupabase().functions.invoke('site-admin', { body: { action: 'reminder_template_status' } }).then(({ data }) => { if (data?.ok) setRtpl({ name: data.name, status: data.status }); });
+    void getSupabase().functions.invoke('site-admin', { body: { action: 'welcome_template_status' } }).then(({ data }) => { if (data?.ok) setWtpl({ name: data.name, status: data.status }); });
   }, []);
   if (err) return <Panel title="Configurações"><p className="text-sm text-[var(--color-error)]">{err}</p></Panel>;
   if (!s) return <Panel title="Configurações"><Loader2 className="h-5 w-5 animate-spin" /></Panel>;
@@ -269,14 +271,14 @@ function Config({ canManage }: { canManage: boolean }) {
   const patch = async (p: Partial<SiteSettingsRow>, msg: string) => {
     try { setS(await saveSettings(s, p)); toast.success(msg); } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
   };
-  const createTpl = async (kind: 'otp' | 'reminder' = 'otp') => {
+  const createTpl = async (kind: 'otp' | 'reminder' | 'welcome' = 'otp') => {
     setBusy(true);
-    const { data, error } = await getSupabase().functions.invoke('site-admin', { body: { action: kind === 'otp' ? 'otp_template_create' : 'reminder_template_create' } });
+    const { data, error } = await getSupabase().functions.invoke('site-admin', { body: { action: `${kind === 'otp' ? 'otp' : kind}_template_create` } });
     setBusy(false);
     let m = data?.error as string | undefined;
     if (!data?.ok && error && 'context' in error) { try { m = (await (error as { context: Response }).context.json())?.error; } catch { /* */ } }
     if (!data?.ok) { toast.error('Não foi possível enviar o modelo', { description: m }); return; }
-    (kind === 'otp' ? setTpl : setRtpl)({ name: data.name, status: data.status }); toast.success('Modelo enviado para aprovação da Meta.');
+    (kind === 'otp' ? setTpl : kind === 'reminder' ? setRtpl : setWtpl)({ name: data.name, status: data.status }); toast.success('Modelo enviado para aprovação da Meta.');
   };
   const st = (tpl?.status ?? '').toUpperCase();
   const rst = (rtpl?.status ?? '').toUpperCase();
@@ -301,6 +303,12 @@ function Config({ canManage }: { canManage: boolean }) {
           <p className="mt-1 text-[var(--color-text-secondary)]">Modelo de <b>Utilidade</b> (<span className="font-mono">{rtpl?.name ?? s.portal_reminder_template ?? 'amai_lembrete_parcela'}</span>) com nome, parcela, valor, data e o link do portal. Enquanto não for aprovado, o aviso vai pelo e-mail do associado.</p>
           <p className="mt-2">Situação: {rtpl ? pill(rst) : <Loader2 className="inline h-4 w-4 animate-spin" />}</p>
           {canManage && (!rtpl || rst === 'NAO_CRIADO') && <button type="button" className={`${btnPrimary} mt-3`} disabled={busy} onClick={() => void createTpl('reminder')}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Criar modelo na Meta</button>}
+        </div>
+        <div className="mt-3 rounded-lg border border-[var(--color-border-card)] p-3 text-sm">
+          <p className="flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4" />Boas-vindas no WhatsApp</p>
+          <p className="mt-1 text-[var(--color-text-secondary)]">Modelo de <b>Utilidade</b> (<span className="font-mono">{wtpl?.name ?? 'amai_boas_vindas'}</span>) com nome, plano, nº do passaporte e o link do portal. Vai junto com o e-mail na compra e no "Reenviar boas-vindas".</p>
+          <p className="mt-2">Situação: {wtpl ? pill((wtpl.status ?? '').toUpperCase()) : <Loader2 className="inline h-4 w-4 animate-spin" />}</p>
+          {canManage && (!wtpl || (wtpl.status ?? '').toUpperCase() === 'NAO_CRIADO') && <button type="button" className={`${btnPrimary} mt-3`} disabled={busy} onClick={() => void createTpl('welcome')}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Criar modelo na Meta</button>}
         </div>
       </Panel>
       <Panel icon={<CalendarDays className="h-5 w-5" />} title="Agendamento de visitas">

@@ -11,6 +11,7 @@ import { getSupabase } from '@/lib/supabase';
 import { exportExcel } from '@/lib/table-export';
 import { usePermission } from '../../providers/PermissionsProvider';
 import { ActionBar, AdvancedFilter, type BarAction, RowButtons, StatusDot, advMatch, type AdvField, type AdvValue } from '../socios/ActionBar';
+import { useResizableColumns } from '@/hooks/useResizableColumns';
 import {
   ADDENDUM_DOC, CHANNEL, COMMERCIAL, DEPRULE, FAMILY, Pill, TERM, TRI, boxCls, brl, dbError, inputCls, labelCls,
   type AddendumDocStatus, type CommercialStatus, type Plan, type PlanFamily,
@@ -83,6 +84,8 @@ export default function PlanosPage() {
   const [pageSize, setPageSize] = useState(100);
   // largura real da área (o painel ao lado só cabe com ≥ 1200 px; abaixo vira gaveta)
   const rootRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  useResizableColumns(tableRef, 'planos');
   const [width, setWidth] = useState(0);
   useEffect(() => {
     const el = rootRef.current;
@@ -239,21 +242,21 @@ export default function PlanosPage() {
           ) : (
             <div className="relative min-h-[200px] flex-1 overflow-auto overscroll-contain">
               <div className="hidden @min-[960px]/pl:block">
-                <table className="w-full table-fixed text-sm">
+                <table ref={tableRef} className="w-full table-fixed text-sm">
                   <thead className="sticky top-0 z-10 bg-[var(--color-surface)] shadow-[0_1px_0_var(--color-border-soft)]">
                     <tr className="border-b border-[var(--color-border-soft)] text-left text-xs text-[var(--color-text-muted)]">
                       <th className="w-[70px] px-1.5 py-2.5"><span className="sr-only">Editar / ver</span></th>
                       <th className="w-8 px-1 py-2.5"><span className="sr-only">Marcar</span></th>
                       <th className="w-7 px-1 py-2.5"><span className="sr-only">Situação</span></th>
-                      <th className="px-3 py-2.5 font-medium">Produto / plano</th>
-                      <th className="w-[9%] px-2 py-2.5 font-medium">Vigência</th>
-                      <th className="w-[7%] px-2 py-2.5 font-medium" title="Pessoas pagantes com preço cadastrado">Pessoas</th>
-                      <th className="w-[13%] px-2 py-2.5 font-medium">Aquisição vigente</th>
-                      <th className="w-[8%] px-2 py-2.5 font-medium">Manutenção</th>
-                      <th className="w-[8%] px-2 py-2.5 font-medium">Transfere</th>
-                      <th className="w-[9%] px-2 py-2.5 font-medium">Aditivo</th>
-                      <th className="w-[11%] px-2 py-2.5 font-medium">Estado</th>
-                      <th className="w-[7%] px-2 py-2.5 text-right font-medium">Sócios</th>
+                      <th data-col="produto" className="px-3 py-2.5 font-medium">Produto / plano</th>
+                      <th data-col="vigencia" className="w-[9%] px-2 py-2.5 font-medium">Vigência</th>
+                      <th data-col="pessoas" className="w-[7%] px-2 py-2.5 font-medium" title="Pessoas pagantes com preço cadastrado">Pessoas</th>
+                      <th data-col="aquisicao" className="w-[13%] px-2 py-2.5 font-medium">Aquisição vigente</th>
+                      <th data-col="manutencao" className="w-[8%] px-2 py-2.5 font-medium">Manutenção</th>
+                      <th data-col="transfere" className="w-[8%] px-2 py-2.5 font-medium">Transfere</th>
+                      <th data-col="aditivo" className="w-[9%] px-2 py-2.5 font-medium">Aditivo</th>
+                      <th data-col="estado" className="w-[11%] px-2 py-2.5 font-medium">Estado</th>
+                      <th data-col="socios" className="w-[7%] px-2 py-2.5 text-right font-medium">Sócios</th>
                     </tr>
                   </thead>
                   <tbody>

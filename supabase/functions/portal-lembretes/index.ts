@@ -11,8 +11,7 @@
 import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
 import { requireServiceRole } from '../_shared/auth.ts';
-import { loadOrgZernioContext } from '../_shared/channels.ts';
-import { createInboxConversation, isConversationNotFoundError, listTemplates, resolveInboxConversation, sendInboxTemplate } from '../_shared/zernio.ts';
+import { sendWaTemplate, templateApproved } from '../_shared/wa-template.ts';
 import { brandMail, sendSystemMail } from '../_shared/system-mail.ts';
 import { siteBase } from '../_shared/soc-welcome.ts';
 
@@ -25,27 +24,6 @@ const br = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 const money = (c: number) => (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const digits = (s: string | null) => (s ?? '').replace(/\D/g, '');
 const first = (n: string) => (n.trim().split(/\s+/)[0] ?? '').toUpperCase();
-
-async function sendWhatsApp(db: Db, org: string, phone: string, template: string, params: string[]) {
-  const wa = phone.startsWith('55') && phone.length >= 12 ? phone : `55${phone}`;
-  const z = await loadOrgZernioContext(db, org, null);
-  let conv: string | null = null;
-  for (const pid of [`+${wa}`, wa]) {
-    const f = await resolveInboxConversation({ apiKey: z.apiKey, accountId: z.accountId, participantId: pid }).catch(() => null);
-    if (f?.id) { conv = f.id; break; }
-  }
-  if (!conv) conv = (await createInboxConversation({ apiKey: z.apiKey, accountId: z.accountId, participantId: `+${wa}` })).conversationId;
-  if (!conv) throw new Error('conversa não criada');
-  const components = [{ type: 'body', parameters: params.map((text) => ({ type: 'text', text })) }];
-  try {
-    await sendInboxTemplate({ apiKey: z.apiKey, accountId: z.accountId, conversationId: conv, name: template, language: 'pt_BR', components });
-  } catch (e) {
-    if (!isConversationNotFoundError(e)) throw e;
-    const c = await createInboxConversation({ apiKey: z.apiKey, accountId: z.accountId, participantId: `+${wa}` });
-    if (!c.conversationId) throw e;
-    await sendInboxTemplate({ apiKey: z.apiKey, accountId: z.accountId, conversationId: c.conversationId, name: template, language: 'pt_BR', components });
-  }
-}
 
 Deno.serve(async (req) => {
   const pre = preflight(req);
@@ -68,12 +46,7 @@ Deno.serve(async (req) => {
     const o = (org ?? { name: 'AMAI Park', logo_url: null }) as { name: string; logo_url: string | null };
     const portalUrl = s.portal_enabled && s.public_slug ? `${await siteBase(s.org_id)}/site/${s.public_slug}/portal` : null;
     // modelo do WhatsApp só se estiver APROVADO (senão vai por e-mail)
-    let waOk = false;
-    try {
-      const z = await loadOrgZernioContext(db, s.org_id, null);
-      const list = await listTemplates(z.apiKey, z.accountId);
-      waOk = (list.find((t) => t.name === s.portal_reminder_template)?.status ?? '').toUpperCase() === 'APPROVED';
-    } catch { waOk = false; }
+    const waOk = await templateApproved(db, s.org_id, s.portal_reminder_template);
     let wa = 0, mail = 0, fail = 0;
     for (const r of rows) {
       const m = byId.get(r.member_id);
@@ -88,7 +61,7 @@ Deno.serve(async (req) => {
       let channel: 'whatsapp' | 'email' | 'falhou' = 'falhou', err: string | null = null;
       if (waOk && phone.length >= 10 && portalUrl) {
         try {
-          await sendWhatsApp(db, s.org_id, phone, s.portal_reminder_template, [first(m.holder_name), label, money(r.amount_cents), quando, portalUrl]);
+          await sendWaTemplate(db, s.org_id, phone, s.portal_reminder_template, [first(m.holder_name), label, money(r.amount_cents), quando, portalUrl]);
           channel = 'whatsapp';
         } catch (e) { err = e instanceof Error ? e.message.slice(0, 300) : String(e); }
       }

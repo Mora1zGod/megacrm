@@ -152,12 +152,12 @@ export function StatusLegend({ items }: { items: { label: string; color: string 
 export function StatusDot({ color, title }: { color: string; title: string }) {
   return <span title={title} className="inline-flex align-middle"><span className="inline-block h-3.5 w-3.5 rounded-full" style={{ background: color }} aria-hidden /><span className="sr-only">Situação: {title}</span></span>;
 }
-export function RowButtons({ onEdit, onView, label }: { onEdit?: () => void; onView: () => void; label: string }) {
+export function RowButtons({ onEdit, onView, label, viewTitle = 'Ver resumo' }: { onEdit?: () => void; onView: () => void; label: string; viewTitle?: string }) {
   const cls = 'inline-flex h-7 w-7 items-center justify-center rounded-[8px] border border-[var(--accent-primary)] text-[var(--accent-primary)] hover:bg-[var(--color-accent-subtle)]';
   return (
     <span className="inline-flex gap-1" onClick={(e) => e.stopPropagation()}>
       {onEdit && <button type="button" onClick={onEdit} aria-label={`Editar ${label}`} title="Editar" className={cls}><Pencil className="h-3.5 w-3.5" /></button>}
-      <button type="button" onClick={onView} aria-label={`Ver ${label}`} title="Ver resumo" className={cls}><Search className="h-3.5 w-3.5" /></button>
+      <button type="button" onClick={onView} aria-label={`${viewTitle}: ${label}`} title={viewTitle} className={cls}><Search className="h-3.5 w-3.5" /></button>
     </span>
   );
 }

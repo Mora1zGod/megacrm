@@ -86,7 +86,10 @@ BEGIN
 END $$;
 REVOKE EXECUTE ON FUNCTION whatsapp_hub._site_carne_installments(uuid, uuid, date, bigint) FROM PUBLIC, anon, authenticated;
 
-SELECT pg_temp._patch('whatsapp_hub.site_order_paid(uuid, date, bigint, text)',
+-- (só 1 vez: rodar de novo depois do 20261203180000 aninhava o bloco — 03/12/2026)
+DO $do$ BEGIN
+IF position('_site_carne_installments(o.id, v_member' in pg_get_functiondef('whatsapp_hub.site_order_paid(uuid, date, bigint, text)'::regprocedure)) = 0 THEN
+PERFORM pg_temp._patch('whatsapp_hub.site_order_paid(uuid, date, bigint, text)',
 $o$    INSERT INTO soc_installments (org_id, member_id, number, due_date, amount_cents, status, paid_at, source)
     VALUES (o.org_id, v_member, coalesce((SELECT max(number) FROM soc_installments WHERE member_id = v_member), 0) + 1,
             v_day, coalesce(p_value_cents, o.amount_cents), 'paga', v_day, 'site');$o$,
@@ -97,6 +100,8 @@ $n$    IF o.carne_installments IS NOT NULL THEN
     VALUES (o.org_id, v_member, coalesce((SELECT max(number) FROM soc_installments WHERE member_id = v_member), 0) + 1,
             v_day, coalesce(p_value_cents, o.amount_cents), 'paga', v_day, 'site');
     END IF;$n$);
+END IF;
+END $do$;
 -- (pula se já aplicado — inclusive depois do 20261203180000, que acrescenta o nº do passaporte nesta mesma linha)
 DO $$ BEGIN
   IF position('THEN o.list_cents ELSE coalesce(p_value_cents, o.amount_cents) END, v_price.lote' in pg_get_functiondef('whatsapp_hub.site_order_paid(uuid, date, bigint, text)'::regprocedure)) = 0 THEN
