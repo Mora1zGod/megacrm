@@ -1432,3 +1432,7 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - Domínio do portal (03/12/2026): escolhido em Parque → Portal do associado → Acesso ao portal (`site_settings.portal_domain`); Site e vendas →
   Domínio e status só tem o domínio do site. `site-public` devolve `portal_domain`; com ele preenchido, `/portal` em outro host *.amaipark.com
   (crm, loja) redireciona para `https://<portal_domain>/portal…` mantendo o `#equipe=` do "entrar como associado".
+- Portal no computador (03/12/2026, ≥ 640 px): menu azul à esquerda (`DesktopSide`: só ícones até 1024 px, com nomes acima), topo com foto do parque,
+  sino e menu do usuário (`DesktopTop`: trocar passaporte, integrantes, documentos, sair); Início = `DesktopHome` (cartão do plano com a arte do
+  cartão — arara Teco —, atalhos com "Agendar Visita" verde, Próximas Visitas pela ação `visits`, Últimos Pagamentos pela `payments`) + faixa do plano.
+  Celular continua no modelo de app. Teste: `pw_portal8.js` (390/768/1366/1920).

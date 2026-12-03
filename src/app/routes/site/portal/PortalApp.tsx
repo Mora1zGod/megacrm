@@ -298,18 +298,11 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
   const mobileActions = <MobileActions me={me} portalBase={portalBase} passports={passports} current={current} switching={switching} onSwitch={switchTo} onLogout={logout} />;
   const title = MENU.find((m) => m.to === active)?.t ?? '';
   return (
-    <Shell logo={logo} base={base} bareMobile right={
-      <>
-        {passports.length > 1 ? (
-          <label className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-[#0a2350]"><span className="hidden sm:inline">Passaporte</span>
-            <select aria-label="Escolher passaporte" value={current} disabled={switching} onChange={(e) => void switchTo(e.target.value)}
-              className="h-8 w-full min-w-0 max-w-[210px] rounded-full border border-[#d3e2f0] bg-white px-2.5 text-xs font-bold text-[#0a2350]">
-              {passports.map((p) => <option key={p.id} value={p.id}>nº {p.titulo ?? '—'}{p.plan ? ` · ${p.plan}` : ''}</option>)}
-            </select></label>
-        ) : <span className="hidden max-w-[220px] truncate text-sm font-semibold text-[#0a2350] sm:block">{me?.member.name ?? ''}</span>}
-        <button type="button" onClick={() => void logout()} aria-label="Sair" className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#d3e2f0] px-2.5 py-1.5 text-xs font-bold text-[#0a2350] hover:border-[#1b5fc8] sm:px-3"><LogOut className="h-3.5 w-3.5" /><span className="hidden min-[380px]:inline">Sair</span></button>
-      </>
-    }>
+    <div className="amai-site amai-portal min-h-dvh bg-[#f6f7fb] sm:flex">
+      <DesktopSide logo={logo} portalBase={portalBase} active={active} me={me} onLogout={logout} />
+      <div className="min-w-0 flex-1">
+      <DesktopTop me={me} portalBase={portalBase} active={active} passports={passports} current={current} switching={switching} onSwitch={switchTo} onLogout={logout} />
+      <main className="mx-auto w-full max-w-[1400px] px-3 pb-28 pt-0 sm:px-6 sm:pb-10 sm:pt-6 lg:px-8">
       {me?.staff && (
         <p role="status" className="mb-3 flex items-center gap-2 rounded-xl border border-[#f6c60e] bg-[#fff8db] px-3 py-2 text-sm font-semibold text-[#5c4500]">
           <ShieldCheck className="h-4 w-4 shrink-0" />Modo equipe: você está vendo o portal como {me.member.name}. Tudo o que fizer aqui fica registrado com o seu usuário.
@@ -322,30 +315,7 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
           {mobileActions}
         </div>
       )}
-      <p className="mb-2.5 hidden items-center gap-2 text-[15px] text-[#0a2350] sm:flex"><UserRound className="h-4 w-4" />Minha Conta</p>
-      <nav aria-label="Menu do portal" className="hidden rounded-2xl border border-[#e6ebf2] bg-[#f2f6fb] p-3 sm:block">
-        {/* celular: 3 por linha, ícone em cima e o nome inteiro embaixo (antes cortava "Agenda…"/"Estacion…"); a partir de 640 px, lado a lado */}
-        <ul className="grid grid-cols-3 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
-          {MENU.map((m) => {
-            const on = active === m.to;
-            const Icon = m.icon;
-            return (
-              <li key={m.to}>
-                <Link to={`${portalBase}/${m.to}`} aria-current={on ? 'page' : undefined}
-                  className={`flex h-full flex-col items-center gap-1.5 rounded-xl border bg-white px-1.5 py-2.5 text-center transition-colors sm:flex-row sm:gap-3 sm:px-4 sm:py-4 sm:text-left ${on ? 'border-[#1b5fc8] shadow-[0_0_0_1px_#1b5fc8]' : 'border-[#e1e8f1] hover:border-[#1b5fc8]/50'}`}>
-                  <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl sm:h-10 sm:w-10 ${on ? 'bg-[#1b5fc8] text-white' : 'bg-[#eaf1fb] text-[#1b5fc8]'}`}><Icon className="h-5 w-5" strokeWidth={1.75} /></span>
-                  <span className="w-full min-w-0 sm:flex-1">
-                    <span className={`block truncate text-[11.5px] font-bold leading-tight tracking-tight min-[380px]:text-xs sm:text-sm sm:tracking-normal ${on ? 'text-[#1b5fc8]' : 'text-[#0a2350]'}`}>{m.t}</span>
-                    <span className="hidden truncate text-xs text-[#12243d]/55 sm:block">{m.s}</span>
-                  </span>
-                  <ChevronRight className="hidden h-4 w-4 shrink-0 text-[#12243d]/35 sm:block" />
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
-      <div className="sm:mt-4">
+      <div>
         <Routes>
           <Route index element={<Navigate to="inicio" replace />} />
           <Route path="inicio" element={<Inicio me={me} api={api} logo={logo} actions={mobileActions} />} />
@@ -359,7 +329,9 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
       </div>
       {me?.addendum_pending && <AddendumGate api={api} onDone={() => setMe((x) => (x ? { ...x, addendum_pending: false } : x))} onLogout={() => void logout()} />}
       <BottomNav portalBase={portalBase} active={active} me={me} passports={passports} current={current} switching={switching} onSwitch={switchTo} onLogout={logout} />
-    </Shell>
+      </main>
+      </div>
+    </div>
   );
 }
 
@@ -416,6 +388,86 @@ function AddendumGate({ api, onDone, onLogout }: { api: Api; onDone: () => void;
 // ---------------------------------------------------------------- celular: perfil, barra de baixo e "Mais"
 type PassportOpt = { id: string; titulo: string | null; plan: string | null };
 type NavProps = { me: Me | null; portalBase: string; passports: PassportOpt[]; current: string; switching: boolean; onSwitch: (id: string) => void; onLogout: () => void };
+// ---------------------------------------------------------------- computador (≥ 640 px): menu azul à esquerda + topo com a foto do parque
+const SIDE = [
+  { to: 'inicio', t: 'Início', icon: Home },
+  { to: 'agendamento', t: 'Agendamentos', icon: CalendarDays },
+  { to: 'integrantes', t: 'Integrantes', icon: Users },
+  { to: 'pagamentos', t: 'Pagamentos', icon: CreditCard },
+  { to: 'documentos', t: 'Documentos', icon: FileText },
+  { to: 'estacionamento', t: 'Estacionamento', icon: Car },
+] as const;
+function DesktopSide({ logo, portalBase, active, me, onLogout }: { logo: string; portalBase: string; active: string; me: Me | null; onLogout: () => void }) {
+  const wa = supportHref(me);
+  const item = (on: boolean) => `group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors lg:px-3.5 ${on ? 'bg-white text-[#0a3a8c] shadow-md' : 'text-white/90 hover:bg-white/10'}`;
+  return (
+    <aside className="sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col bg-gradient-to-b from-[#0a3a8c] via-[#1452b4] to-[#1b5fc8] px-2.5 py-4 text-white sm:flex lg:w-60 lg:px-4">
+      <Link to={`${portalBase}/inicio`} aria-label="Início" className="mx-auto mb-6 grid place-items-center rounded-2xl bg-white/95 p-2 shadow-lg lg:w-full lg:py-3"><LogoBox src={logo} className="h-9 lg:h-12" /></Link>
+      <nav aria-label="Menu do portal" className="flex flex-1 flex-col gap-1">
+        {SIDE.map((m) => {
+          const Icon = m.icon; const on = active === m.to;
+          const off = m.to === 'estacionamento' && me && !me.features.parking;
+          return (
+            <Link key={m.to} to={`${portalBase}/${m.to}`} aria-current={on ? 'page' : undefined} title={m.t} className={item(on)}>
+              <Icon className="mx-auto h-5 w-5 shrink-0 lg:mx-0" strokeWidth={on ? 2.2 : 1.8} />
+              <span className="hidden min-w-0 flex-1 truncate lg:block">{m.t}</span>
+              {off && <span className="hidden rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] font-bold lg:inline">Em breve</span>}
+            </Link>
+          );
+        })}
+        {wa && <a href={wa} target="_blank" rel="noopener noreferrer" title="Suporte e ajuda" className={item(false)}><Headset className="mx-auto h-5 w-5 shrink-0 lg:mx-0" strokeWidth={1.8} /><span className="hidden lg:block">Suporte e Ajuda</span></a>}
+      </nav>
+      <button type="button" onClick={onLogout} title="Sair" className={`${item(false)} w-full cursor-pointer`}><LogOut className="mx-auto h-5 w-5 shrink-0 lg:mx-0" /><span className="hidden lg:block">Sair</span></button>
+    </aside>
+  );
+}
+function DesktopTop({ me, portalBase, active, passports, current, switching, onSwitch, onLogout }: NavProps & { active: string }) {
+  const [open, setOpen] = useState(false);
+  const overdue = (me?.member.overdue_installments ?? 0) > 0;
+  const home = active === 'inicio';
+  return (
+    <header className={`relative hidden overflow-hidden text-white sm:block ${home ? 'h-40 lg:h-44' : 'h-20'}`}>
+      <img src="/site/img/complexo-toboaguas.jpg" alt="" className="absolute inset-0 h-full w-full object-cover object-[center_40%]" />
+      <div className="absolute inset-0 bg-gradient-to-r from-[#0a3a8c]/95 via-[#1b5fc8]/75 to-[#1b5fc8]/10" />
+      <div className="relative mx-auto flex h-full w-full max-w-[1400px] items-start gap-4 px-6 pt-5 lg:px-8">
+        <div className={home ? 'pt-3' : 'pt-1.5'}>
+          <p className={`font-display font-bold leading-tight drop-shadow ${home ? 'text-[30px] lg:text-[34px]' : 'text-2xl'}`}>Portal do Associado <span className="text-[#f6c60e]">AMAI Park</span></p>
+          {home && <p className="mt-1 text-[15px] text-white/90">Seu passaporte, visitas e pagamentos num lugar só.</p>}
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-3">
+          <Link to={`${portalBase}/pagamentos`} aria-label={overdue ? 'Avisos: parcela vencida' : 'Avisos'} className="relative grid h-11 w-11 place-items-center rounded-full bg-white text-[#0a2350] shadow-md hover:bg-[#eef4fc]">
+            <Bell className="h-5 w-5" />{overdue && <span className="absolute right-2.5 top-2.5 h-2.5 w-2.5 rounded-full bg-[#ef3b30] ring-2 ring-white" />}
+          </Link>
+          <div className="relative">
+            <button type="button" onClick={() => setOpen((x) => !x)} aria-expanded={open} className="flex h-11 max-w-[260px] cursor-pointer items-center gap-2 rounded-full bg-white pl-1.5 pr-3 text-[#0a2350] shadow-md hover:bg-[#eef4fc]">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#1b5fc8] text-sm font-bold text-white">{(me?.member.first_name ?? '?').slice(0, 1).toUpperCase()}</span>
+              <span className="min-w-0 truncate text-sm font-bold">{me?.member.first_name ?? ''}</span>
+              <ChevronRight className={`h-4 w-4 shrink-0 transition-transform ${open ? '-rotate-90' : 'rotate-90'}`} />
+            </button>
+            {open && (
+              <>
+                <button type="button" aria-label="Fechar" className="fixed inset-0 z-40 cursor-default" onClick={() => setOpen(false)} />
+                <div className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-[#e1e8f1] bg-white p-2 text-[#0a2350] shadow-2xl">
+                  {me && <p className="px-3 pb-2 pt-1 text-sm"><span className="block font-bold">{me.member.name}</span><span className="text-[#12243d]/60">{me.member.plan ?? 'AMAI'}{me.member.titulo ? ` · nº ${me.member.titulo}` : ''}</span></p>}
+                  {passports.length > 1 && (
+                    <label className="mx-1 mb-1 flex items-center gap-2 rounded-xl border border-[#d3e2f0] px-3 py-2 text-sm font-semibold"><ArrowLeftRight className="h-4 w-4 shrink-0" />
+                      <select aria-label="Trocar de passaporte" value={current} disabled={switching} onChange={(e) => { onSwitch(e.target.value); setOpen(false); }} className="min-w-0 flex-1 bg-transparent">
+                        {passports.map((p) => <option key={p.id} value={p.id}>Passaporte nº {p.titulo ?? '—'}{p.plan ? ` · ${p.plan}` : ''}</option>)}
+                      </select></label>
+                  )}
+                  <Link to={`${portalBase}/integrantes`} onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold hover:bg-[#eef4fc]"><Users className="h-4 w-4 text-[#1b5fc8]" />Integrantes do plano</Link>
+                  <Link to={`${portalBase}/documentos`} onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold hover:bg-[#eef4fc]"><FileText className="h-4 w-4 text-[#1b5fc8]" />Meus documentos</Link>
+                  <button type="button" onClick={() => { setOpen(false); onLogout(); }} className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-[#b53a1d] hover:bg-[#fdeee9]"><LogOut className="h-4 w-4" />Sair</button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+}
+
 function supportHref(me: Me | null) {
   const d = (me?.whatsapp ?? '').replace(/\D/g, '');
   return d.length >= 10 ? `https://wa.me/${d.startsWith('55') ? d : `55${d}`}` : null;
@@ -576,45 +628,144 @@ function Inicio({ me, api, logo, actions }: { me: Me | null; api: Api; logo: str
         })}
       </ul>
     </div>
-    {/* ------------------------------ computador: como era */}
-    <Panel className="hidden sm:block">
-      <Title t={`Olá, ${m.first_name}!`} s="Confira o resumo do seu plano AMAI Park." />
-      {m.overdue_installments > 0 && (
-        <button type="button" onClick={() => nav('../pagamentos')} className="mb-4 flex w-full items-center gap-2 rounded-xl border border-[#ef5b35]/30 bg-[#ef5b35]/10 px-4 py-3 text-left text-sm font-semibold text-[#b53a1d]">
-          <CircleAlert className="h-4 w-4 shrink-0" />Você tem {m.overdue_installments} parcela(s) vencida(s). Toque para pagar.
-        </button>
-      )}
-      <div className="overflow-hidden rounded-2xl border border-[#e1e8f1] bg-white shadow-sm">
-        <div className="bg-gradient-to-r from-[#1b5fc8] to-[#1452b4] px-5 py-5 text-white sm:px-6">
-          <div className="flex items-start justify-between gap-3">
-            <p className="flex items-center gap-2 text-sm font-bold"><Star className="h-4 w-4 fill-[#f6c60e] text-[#f6c60e]" />{m.plan ?? 'AMAI'}</p>
-            {m.titulo && <p className="text-sm font-bold text-[#f6c60e]">Título: {m.titulo}</p>}
-          </div>
-          <div className="mt-4 flex items-center gap-4">
-            <span className="grid h-[72px] w-[72px] shrink-0 place-items-center overflow-hidden rounded-2xl border border-white/30 bg-white/10">
-              {photo ? <img src={photo} alt="" className="h-full w-full object-cover" /> : <UserRound className="h-9 w-9 text-white/80" strokeWidth={1.5} />}
-            </span>
-            <p className="min-w-0 text-base font-semibold">{m.name}</p>
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-4 px-5 py-4 text-sm sm:px-6">
-          <div><p className="text-xs text-[#12243d]/55">Válido até</p><p className="flex items-center gap-2 font-semibold text-[#0a2350]">{fmtD(m.valid_until)}<span className={`h-2 w-2 rounded-full ${valid ? 'bg-[#43a83c]' : 'bg-[#b3c9de]'}`} aria-hidden="true" /></p></div>
-          <div><p className="text-xs text-[#12243d]/55">Pessoas no plano</p><p className="font-semibold text-[#0a2350]">{m.people ?? 1} {(m.people ?? 1) === 1 ? 'pessoa' : 'pessoas'}</p></div>
-        </div>
-      </div>
-    </Panel>
+    {/* ------------------------------ computador (≥ 640 px): saudação, cartão do plano, atalhos, próximas visitas e últimos pagamentos */}
+    <DesktopHome me={me} api={api} photo={photo} valid={valid} tiles={tiles} />
     <EntryQr api={api} />
-    <div className="relative mt-4 overflow-hidden rounded-3xl bg-[#0a3a8c] p-5 text-white shadow-lg sm:hidden">
-      <img src="/site/img/piscina-rampa-p.jpg" alt="" className="absolute inset-y-0 right-0 h-full w-3/5 object-cover" />
+    <div className="relative mt-4 overflow-hidden rounded-3xl bg-[#0a3a8c] p-5 text-white shadow-lg sm:mt-6 sm:p-7">
+      <img src="/site/img/piscina-rampa-p.jpg" srcSet="/site/img/piscina-rampa-p.jpg 640w, /site/img/piscina-rampa.jpg 1400w" sizes="(min-width: 640px) 60vw, 100vw" alt="" className="absolute inset-y-0 right-0 h-full w-3/5 object-cover" />
       <div className="absolute inset-0 bg-gradient-to-r from-[#0a3a8c] via-[#0a3a8c]/90 to-transparent" />
-      <div className="relative max-w-[70%]">
-        <p className="font-display text-xl font-bold leading-tight">Aproveite ao máximo o seu <span className="text-[#f6c60e]">{m.plan ?? 'AMAI'}</span>!</p>
+      <div className="relative max-w-[70%] sm:max-w-[55%]">
+        <p className="font-display text-xl font-bold leading-tight sm:text-2xl">Aproveite ao máximo o seu <span className="text-[#f6c60e]">{m.plan ?? 'AMAI'}</span>!</p>
         <ul className="mt-2 space-y-1.5 text-sm">
-          {['Agendamento online', 'QR Code de entrada', 'Pagamento pelo Pix'].map((x) => <li key={x} className="flex items-center gap-2"><CircleCheck className="h-5 w-5 shrink-0 fill-[#27b24a] text-white" />{x}</li>)}
+          {['Agendamento online', 'QR Code de entrada', 'Pagamento pelo Pix'].map((x) => <li key={x} className="flex items-center gap-2 sm:text-[15px]"><CircleCheck className="h-5 w-5 shrink-0 fill-[#27b24a] text-white" />{x}</li>)}
         </ul>
       </div>
     </div>
     </>
+  );
+}
+
+type HomeTile = { t: string; icon: typeof Home; to?: string; href?: string | null; off?: string };
+function DesktopHome({ me, api, photo, valid, tiles }: { me: Me; api: Api; photo: string | null; valid: boolean; tiles: HomeTile[] }) {
+  const nav = useNavigate();
+  const m = me.member;
+  const [visits, setVisits] = useState<{ today: string; list: Visit[] } | null>(null);
+  const [pays, setPays] = useState<Inst[] | null>(null);
+  useEffect(() => {
+    if (!window.matchMedia('(min-width: 640px)').matches) return; // celular não mostra estes quadros
+    if (me.features.visits) void api<{ visits: Visit[]; today: string }>({ action: 'visits' }).then((r) => { if (r.ok) setVisits({ today: r.today, list: r.visits }); });
+    else setVisits({ today: '', list: [] });
+    void api<{ installments: Inst[] }>({ action: 'payments' }).then((r) => { if (r.ok) setPays(r.installments); });
+  }, [api, me.features.visits]);
+  const next = visits ? visits.list.filter((v) => v.status === 'agendada' && v.visit_date >= visits.today).sort((a, b) => a.visit_date.localeCompare(b.visit_date)).slice(0, 3) : null;
+  const paid = pays ? pays.filter((i) => i.status === 'paga').sort((a, b) => (b.paid_at ?? b.due_date).localeCompare(a.paid_at ?? a.due_date)).slice(0, 4) : null;
+  const month = (d: string) => { const t = new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }); return t.charAt(0).toUpperCase() + t.slice(1); };
+  const weekday = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('pt-BR', { weekday: 'long', timeZone: 'UTC' });
+  const card = 'rounded-3xl border border-[#e6ebf2] bg-white p-5 shadow-sm lg:p-6';
+  const tileList: HomeTile[] = [
+    ...(me.features.visits ? [{ t: 'Agendar Visita', icon: CalendarCheck, to: 'agendamento' }] : []),
+    ...tiles.filter((t) => t.to !== 'agendamento' && t.t !== 'Suporte e Ajuda'),
+  ];
+  return (
+    <div className="hidden sm:block">
+      <p className="font-display text-[28px] font-bold text-[#0a2350]">Olá, {m.first_name}! 👋</p>
+      <p className="text-[15px] text-[#12243d]/65">Confira o resumo do seu plano AMAI Park.</p>
+      {m.overdue_installments > 0 && (
+        <button type="button" onClick={() => nav('../pagamentos')} className="mt-4 flex w-full cursor-pointer items-center gap-2 rounded-2xl border border-[#ef5b35]/30 bg-[#ef5b35]/10 px-4 py-3 text-left text-sm font-semibold text-[#b53a1d]">
+          <CircleAlert className="h-4 w-4 shrink-0" />Você tem {m.overdue_installments} parcela(s) vencida(s). Clique para pagar.
+        </button>
+      )}
+      {/* cartão do plano */}
+      <div className="relative mt-5 overflow-hidden rounded-3xl bg-gradient-to-br from-[#0a3a8c] via-[#1452b4] to-[#1b5fc8] p-6 text-white shadow-xl lg:p-7">
+        <img src="/site/cartao/frente.jpg" alt="" aria-hidden="true" className="pointer-events-none absolute -right-10 top-1/2 hidden w-[340px] -translate-y-1/2 rotate-[-8deg] rounded-2xl opacity-90 shadow-2xl ring-1 ring-white/20 xl:block" />
+        <div className="relative flex items-center gap-5 xl:max-w-[62%]">
+          <span className="grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-3xl border-2 border-white/40 bg-white/10">
+            {photo ? <img src={photo} alt="" className="h-full w-full object-cover" /> : <UserRound className="h-11 w-11" strokeWidth={1.4} />}
+          </span>
+          <div className="min-w-0">
+            <p className="line-clamp-2 font-display text-2xl font-bold leading-tight">{m.name}</p>
+            <p className="mt-1 flex items-center gap-1.5 text-[15px] font-bold text-[#f6c60e]"><Star className="h-4 w-4 shrink-0 fill-[#f6c60e]" />{m.plan ?? 'AMAI'}</p>
+            {m.titulo && <span className="mt-2 inline-block rounded-full border-2 border-[#f6c60e] px-2.5 py-0.5 text-xs font-bold text-[#f6c60e]">Título: {m.titulo}</span>}
+          </div>
+        </div>
+        <div className="relative mt-5 grid grid-cols-1 gap-3 rounded-2xl bg-white p-4 text-[#0a2350] md:grid-cols-3 xl:max-w-[62%]">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#eaf1fb] text-[#1b5fc8]"><CalendarDays className="h-5 w-5" /></span>
+            <div className="min-w-0"><p className="text-xs text-[#12243d]/60">Válido até</p><p className="flex flex-wrap items-center gap-1.5 font-bold">{fmtD(m.valid_until)}
+              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold text-white ${valid ? 'bg-[#27b24a]' : 'bg-[#8a9dc4]'}`}><span className="h-1.5 w-1.5 rounded-full bg-white" />{valid ? 'Ativo' : 'Inativo'}</span></p></div>
+          </div>
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#eaf1fb] text-[#1b5fc8]"><Users className="h-5 w-5" /></span>
+            <div className="min-w-0"><p className="text-xs text-[#12243d]/60">Pessoas no plano</p><p className="font-bold">{m.people ?? 1} {(m.people ?? 1) === 1 ? 'pessoa' : 'pessoas'}</p></div>
+          </div>
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#eaf1fb] text-[#1b5fc8]"><IdCard className="h-5 w-5" /></span>
+            <div className="min-w-0"><p className="text-xs text-[#12243d]/60">Plano</p><p className="truncate font-bold">{m.plan ?? 'AMAI'}</p></div>
+          </div>
+        </div>
+      </div>
+      {/* atalhos */}
+      <ul className="mt-5 grid grid-cols-3 gap-3 lg:grid-cols-5">
+        {tileList.map((t, i) => {
+          const Icon = t.icon;
+          const green = i === 0 && t.to === 'agendamento';
+          const cls = `flex h-full min-h-[118px] flex-col items-center justify-center gap-2 rounded-2xl border px-3 py-4 text-center shadow-sm transition-colors ${green ? 'border-transparent bg-gradient-to-b from-[#2fbf4f] to-[#1f9a3c] text-white hover:brightness-105' : t.off ? 'border-[#e6ebf2] bg-[#f2f4f8]' : 'border-[#e6ebf2] bg-white hover:border-[#1b5fc8]/50'}`;
+          const body = (<><Icon className={`h-8 w-8 ${green ? 'text-white' : t.off ? 'text-[#8a9dc4]' : 'text-[#1b5fc8]'}`} strokeWidth={1.6} />
+            <span className={`text-sm font-bold leading-tight ${green ? 'text-white' : t.off ? 'text-[#12243d]/55' : 'text-[#0a2350]'}`}>{t.t}</span>
+            {t.off && <span className="text-xs text-[#12243d]/50">({t.off})</span>}</>);
+          return <li key={t.t}>{t.off ? <div className={cls} aria-disabled="true">{body}</div> : <Link to={`../${t.to}`} className={cls}>{body}</Link>}</li>;
+        })}
+      </ul>
+      {/* próximas visitas + últimos pagamentos */}
+      <div className="mt-5 grid gap-4 lg:grid-cols-2">
+        <section className={card}>
+          <div className="flex items-center gap-2"><CalendarDays className="h-5 w-5 text-[#1b5fc8]" /><h2 className="font-display text-lg font-bold text-[#0a2350]">Próximas Visitas</h2></div>
+          {!me.features.visits ? <p className="mt-4 text-sm text-[#12243d]/60">O agendamento de visitas ainda não está ligado.</p>
+            : next === null ? <Loading />
+              : next.length === 0 ? (
+                <div className="mt-4 flex flex-col items-center rounded-2xl bg-[#f6f9fd] px-4 py-7 text-center">
+                  <CalendarDays className="h-8 w-8 text-[#12243d]/35" strokeWidth={1.5} />
+                  <p className="mt-2 text-sm font-bold text-[#0a2350]">Nenhuma visita marcada</p>
+                  <p className="text-xs text-[#12243d]/60">Marque o dia e quem vai com você.</p>
+                  <Link to="../agendamento" className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#1b5fc8] px-4 py-2 text-sm font-bold text-white hover:bg-[#10366f]">Agendar agora<ArrowRight className="h-4 w-4" /></Link>
+                </div>
+              ) : (
+                <ul className="mt-4 flex flex-col gap-2.5">
+                  {next.map((v) => (
+                    <li key={v.id} className="flex items-center gap-3 rounded-2xl border border-[#e1e8f1] px-4 py-3">
+                      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#1b5fc8] text-white"><span className="text-center leading-none"><span className="block text-lg font-bold">{v.visit_date.slice(8, 10)}</span><span className="text-[10px] uppercase">{new Date(`${v.visit_date}T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'short', timeZone: 'UTC' }).replace('.', '')}</span></span></span>
+                      <div className="min-w-0 flex-1"><p className="font-bold capitalize text-[#0a2350]">{weekday(v.visit_date)}{v.visit_date === visits?.today ? ' · hoje' : ''}</p><p className="truncate text-xs text-[#12243d]/60">{v.people_count} {v.people_count === 1 ? 'pessoa' : 'pessoas'}{v.people?.length ? ` · ${v.people.map((x) => x.name.split(' ')[0]).join(', ')}` : ''}</p></div>
+                      <span className="rounded-full bg-[#1b5fc8]/10 px-2.5 py-0.5 text-xs font-bold text-[#1b5fc8]">Agendada</span>
+                    </li>
+                  ))}
+                  <Link to="../agendamento" className="mt-1 text-sm font-bold text-[#1b5fc8] hover:underline">Ver agendamentos</Link>
+                </ul>
+              )}
+        </section>
+        <section className={card}>
+          <div className="flex items-center gap-2"><CreditCard className="h-5 w-5 text-[#1b5fc8]" /><h2 className="font-display text-lg font-bold text-[#0a2350]">Últimos Pagamentos</h2></div>
+          {paid === null ? <Loading /> : paid.length === 0 ? (
+            <div className="mt-4 flex flex-col items-center rounded-2xl bg-[#f6f9fd] px-4 py-7 text-center">
+              <FolderOpen className="h-8 w-8 text-[#12243d]/35" strokeWidth={1.5} />
+              <p className="mt-2 text-sm font-bold text-[#0a2350]">Nenhum pagamento ainda</p>
+              <p className="text-xs text-[#12243d]/60">Os pagamentos feitos aparecem aqui.</p>
+            </div>
+          ) : (
+            <ul className="mt-4 flex flex-col divide-y divide-[#eef2f7]">
+              {paid.map((i) => (
+                <li key={i.id} className="flex items-center gap-3 py-3">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#43a83c]/10 text-[#2b7a26]"><CircleCheck className="h-5 w-5" /></span>
+                  <div className="min-w-0 flex-1"><p className="truncate font-bold text-[#0a2350]">{i.label ?? month(i.due_date)}</p><p className="text-xs text-[#12243d]/60">Pago em {fmtD(i.paid_at ?? i.due_date)}</p></div>
+                  <span className="rounded-full bg-[#43a83c]/10 px-2.5 py-0.5 text-xs font-bold text-[#2b7a26]">Pago</span>
+                  <span className="w-24 text-right font-bold tabular-nums text-[#0a2350]">{brl(i.amount_cents)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Link to="../pagamentos" className="mt-3 inline-block text-sm font-bold text-[#1b5fc8] hover:underline">Ver histórico completo</Link>
+        </section>
+      </div>
+    </div>
   );
 }
 
