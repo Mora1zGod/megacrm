@@ -730,7 +730,7 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
         </ul>
       </Panel>
 
-      <div role="tablist" className="sticky top-0 z-10 flex gap-1 overflow-x-auto border-b border-[var(--color-border-card)] bg-[var(--color-bg,var(--color-surface))]">
+      <div role="tablist" className="sticky -top-3 z-10 -mx-3 flex gap-1 overflow-x-auto border-b border-[var(--color-border-card)] bg-[var(--color-bg-primary)] px-3 pt-3 sm:-top-5 sm:-mx-5 sm:px-5 sm:pt-5">
         {CFG_SECTIONS.map(([id, l]) => (
           <button key={id} role="tab" aria-selected={sec === id} type="button" onClick={() => go(id)}
             className={`-mb-px shrink-0 border-b-2 px-3 py-2.5 text-sm font-medium ${sec === id ? 'border-[var(--accent-primary)] text-[var(--accent-primary)]' : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'}`}>{l}</button>
@@ -738,7 +738,7 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <Panel id="cfg-dayuse" icon={Ticket} title="Day Use" desc="Venda de ingressos com QR para a catraca." className="scroll-mt-14">
+        <Panel id="cfg-dayuse" icon={Ticket} title="Day Use" desc="Venda de ingressos com QR para a catraca." className="scroll-mt-24">
           <div className="grid gap-3 text-sm">
             <div className="grid gap-3 sm:grid-cols-2">
               <label className={lbl}>Lotação por dia (vazio = sem limite)<input className={field} inputMode="numeric" value={cap} onChange={(e) => setCap(e.target.value.replace(/\D/g, ''))} /></label>
@@ -749,7 +749,7 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
           </div>
         </Panel>
 
-        <Panel id="cfg-tef" icon={Wifi} title="TEF e pagamentos" desc="Pinpad ligado no computador do caixa." className="scroll-mt-14">
+        <Panel id="cfg-tef" icon={Wifi} title="TEF e pagamentos" desc="Pinpad ligado no computador do caixa." className="scroll-mt-24">
           <div className="grid gap-3 text-sm">
             <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border-card)] p-3"><span><b>Usar TEF nas vendas</b><span className="block text-xs text-[var(--color-text-secondary)]">Formas "TEF · débito/crédito" no caixa e no totem. Grava na hora.</span></span>
               <input type="checkbox" className="h-5 w-5" checked={tefOn} onChange={(e) => void toggleTef(e.target.checked)} /></label>
@@ -760,9 +760,9 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
           </div>
         </Panel>
 
-        <div id="cfg-impressao" className="scroll-mt-14 xl:col-span-2"><PrinterSection /></div>
+        <div id="cfg-impressao" className="scroll-mt-24 xl:col-span-2"><PrinterSection /></div>
 
-        <Panel id="cfg-textos" icon={FileText} title="Textos dos comprovantes" desc="Saem no rodapé de cada comprovante, seguidos de &quot;Regimento Interno: www.amaipark.com · Guarde este comprovante.&quot; Sujeitos à validação jurídica." className="scroll-mt-14 xl:col-span-2">
+        <Panel id="cfg-textos" icon={FileText} title="Textos dos comprovantes" desc="Saem no rodapé de cada comprovante, seguidos de &quot;Regimento Interno: www.amaipark.com · Guarde este comprovante.&quot; Sujeitos à validação jurídica." className="scroll-mt-24 xl:col-span-2">
           <div className="grid gap-3 md:grid-cols-2">
             {([['Comprovante de venda', tSale, setTSale], ['Ingresso Day Use', tDay, setTDay], ['Ticket de estacionamento', tPark, setTPark], ['Recarga do cartão do parque', tCard, setTCard], ['Comanda de alimentação (retirada no quiosque)', tFood, setTFood]] as const).map(([l, v, set]) => (
               <label key={l} className={lbl}>{l}<textarea className={`${field} h-28 py-2`} maxLength={1500} value={v} onChange={(e) => set(e.target.value)} /><span className="text-right font-normal text-[var(--color-text-muted)]">{v.length}/1500</span></label>
@@ -770,7 +770,7 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
           </div>
         </Panel>
 
-        <Panel id="cfg-geral" icon={Settings2} title="Configurações gerais" desc="Atalhos de Windows para abrir o caixa e o totem sem janela de impressão." className="scroll-mt-14 xl:col-span-2">
+        <Panel id="cfg-geral" icon={Settings2} title="Configurações gerais" desc="Atalhos de Windows para abrir o caixa e o totem sem janela de impressão." className="scroll-mt-24 xl:col-span-2">
           <div className="grid gap-3 text-sm md:grid-cols-2">
             <div className="grid gap-2 rounded-xl border border-[var(--color-border-card)] p-3">
               <p className="font-semibold">Atalho do caixa</p><p className="text-xs text-[var(--color-text-secondary)]">Abre o PDV numa janela própria do Chrome que imprime direto.</p>
