@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { Download, Loader2, Plug, Printer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { tefToken, useTefToken } from './pdvApi';
-import { agentUrl, printAgent } from './escpos';
+import { printAgent } from './escpos';
 import { downloadCashierShortcut, printPrefs, printTest } from './receipts';
 
 const field = 'h-10 w-full rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] px-3 text-sm';
@@ -16,8 +16,7 @@ export function PrinterSection() {
   const [mode, setMode] = useState(printPrefs.mode());
   const [paper, setPaper] = useState(printPrefs.paper());
   const [auto, setAuto] = useState(printPrefs.auto());
-  const [token, setToken] = useTefToken();
-  const [url, setUrl] = useState(agentUrl.get());
+  const [token] = useTefToken();
   const [busy, setBusy] = useState(false);
   const [list, setList] = useState<string[] | null>(null);
   const [current, setCurrent] = useState<string | null>(null);
@@ -26,7 +25,7 @@ export function PrinterSection() {
 
   const setM = (m: 'agente' | 'navegador') => { setMode(m); printPrefs.setMode(m); };
   const connect = async () => {
-    agentUrl.set(url); setBusy(true); setMsg(null);
+    setBusy(true); setMsg(null);
     try {
       const i = await printAgent.info(token.trim());
       if (!i.windows) { setMsg('O agente respondeu, mas este computador não é Windows: a impressão direta só funciona no Windows.'); return; }
@@ -65,12 +64,7 @@ export function PrinterSection() {
 
       {mode === 'agente' ? (
         <div className="grid gap-2 rounded-lg bg-[var(--color-surface-hover)] p-3">
-          <div className="grid gap-2 sm:grid-cols-[1fr_200px]">
-            <label className="text-xs text-[var(--color-text-secondary)]">Token do agente deste computador (aparece na janela do agente; é o mesmo do TEF)
-              <input className={`${field} mt-1 font-mono`} value={token} onChange={(e) => setToken(e.target.value)} /></label>
-            <label className="text-xs text-[var(--color-text-secondary)]">Endereço do agente
-              <input className={`${field} mt-1 font-mono`} value={url} onChange={(e) => setUrl(e.target.value)} /></label>
-          </div>
+          {!token.trim() && <p className="text-xs text-[#b45309]">Cole o token do agente no quadro "Token deste computador" acima.</p>}
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" disabled={busy || !token.trim()} onClick={() => void connect()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plug className="h-4 w-4" />}Conectar ao agente</Button>
             {msg && <span className="text-xs">{msg}</span>}
@@ -88,9 +82,7 @@ export function PrinterSection() {
           {current && <p className="text-xs">Imprimindo em: <b>{current}</b></p>}
           <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" disabled={busy} onClick={() => void test()}><Printer className="h-4 w-4" />Imprimir página de teste</Button></div>
           <ol className="ml-4 list-decimal space-y-1 text-xs text-[var(--color-text-secondary)]">
-            <li>Instale o Node.js (nodejs.org, versão LTS) e copie a pasta do <b>agente do caixa</b> para o computador (ex.: <code>C:\AMAI\agente</code>).</li>
-            <li>Abra <code>iniciar.bat</code> e copie o <b>token</b> que aparece na janela. Para abrir sozinho com o Windows, rode <code>iniciar-com-windows.bat</code> uma vez.</li>
-            <li>Aqui: cole o token, <b>Conectar ao agente</b>, escolha a <b>ELGIN i9</b>, <b>Usar esta impressora</b> e <b>Imprimir página de teste</b> (2 papéis cortados, sem janela).</li>
+            <li>Com o agente aberto e o token colado acima: <b>Conectar ao agente</b>, escolha a <b>ELGIN i9</b>, <b>Usar esta impressora</b> e <b>Imprimir página de teste</b> (2 papéis cortados, sem janela).</li>
             <li>A impressora precisa estar instalada no Windows (driver da Elgin). Brilho/meio-tom do driver não importam neste modo.</li>
           </ol>
         </div>

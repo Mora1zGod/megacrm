@@ -4,17 +4,18 @@
 // estorno ao agente.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import qrcode from 'qrcode-generator';
 import {
-  ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Banknote, Car, Clock, CreditCard, Layers, Loader2, Lock, Minus, Nfc, Plus, Printer, QrCode,
+  ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Ban, Banknote, History, Car, Clock, CreditCard, Layers, Loader2, Lock, Minus, Nfc, Plus, Printer, QrCode,
   ScanQrCode, Search, ShoppingBasket, ShoppingCart, Store, Ticket, Trash2, UserRound, Wallet, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
+import { usePermission } from '@/app/providers/PermissionsProvider';
+import { SaleDialog } from './SaleDialog';
 import { maskMoney, parseBRL } from '@/lib/money';
 import {
-  brl, cardCode, cpfOk, db, fmtD, kg, lineCents, fmtT, METHOD_LABEL, POINT_LABEL, rpc, tef, todayAcre,
-  type CardInfo, type PayMethod, type Point, type Product, type SaleResult, type Session, type Settings, type Summary,
+  brl, cardCode, cpfOk, db, kg, lineCents, fmtT, METHOD_LABEL, POINT_LABEL, rpc, tef, todayAcre,
+  type CardInfo, type PayMethod, type Point, type Product, type Sale, type SaleResult, type Session, type Settings, type Summary,
 } from './pdvApi';
 import { printCashMove, printClosing, printPrefs, printSale } from './receipts';
 import { catIcon, Chip, ProductThumb } from './pdvUi';
@@ -102,8 +103,8 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
   const [customer, setCustomer] = useState('');
   const [recarga, setRecarga] = useState<{ p: Product; code?: string } | null>(null);
   const [pay, setPay] = useState(false);
-  const [result, setResult] = useState<{ r: SaleResult; m: string[] } | null>(null);
-  const [dlg, setDlg] = useState<null | 'card' | 'move' | 'ticket' | 'close'>(null);
+  const [troco, setTroco] = useState<number | null>(null);
+  const [dlg, setDlg] = useState<null | 'card' | 'move' | 'ticket' | 'close' | 'sales'>(null);
   const ql = q.trim().toLowerCase();
   const shown = list.filter((p) => (!cat || (p.category ?? 'Outros') === cat) && (!ql || p.name.toLowerCase().includes(ql) || (p.code ?? '').toLowerCase().includes(ql)));
   const subtotal = cart.reduce((s, l) => s + (l.product.kind === 'recarga' ? l.amount_cents ?? 0 : lineCents(l.product.price_cents, l.qty, l.weight_g)), 0);
@@ -161,6 +162,7 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative basis-full 2xl:basis-auto 2xl:flex-1"><Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--color-text-muted)]" />
             <input className={`${field} h-12 rounded-xl pl-11 text-base`} placeholder="Buscar produto por nome ou código" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && onSearchEnter()} /></div>
+          <ToolBtn icon={History} label="Vendas do caixa" onClick={() => setDlg('sales')} />
           <ToolBtn icon={Nfc} label="Ler cartão" onClick={() => setDlg('card')} />
           <ToolBtn icon={ScanQrCode} label="Conferir QR" onClick={() => setDlg('ticket')} />
           {recargaProduct && <ToolBtn icon={Wallet} label="Recarga do cartão" onClick={() => setRecarga({ p: recargaProduct })} />}
@@ -266,9 +268,10 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
             payments, discount_cents: disc,
             customer_name: custIsCpf ? null : customer.trim() || null, customer_doc: custIsCpf ? custDigits : null,
           })}
-          onDone={(r, m) => { setPay(false); setResult({ r, m }); clear(); onClosed(); }} />
+          onDone={(r, m) => { setPay(false); saleDone(r, m, settings, setTroco); clear(); onClosed(); }} />
       )}
-      {result && <ResultDialog r={result.r} tefMerchant={result.m} settings={settings} onClose={() => setResult(null)} />}
+      {troco != null && <TrocoDialog cents={troco} onClose={() => setTroco(null)} />}
+      {dlg === 'sales' && <SessionSalesDialog session={session} settings={settings} onClose={() => setDlg(null)} />}
       {dlg === 'card' && <CardDialog pointId={point.id} onClose={() => setDlg(null)} />}
       {dlg === 'ticket' && <TicketCheckDialog onClose={() => setDlg(null)} />}
       {dlg === 'move' && <CashMoveDialog session={session} point={point} onClose={() => setDlg(null)} />}
@@ -487,43 +490,77 @@ function PaymentDialog({ total, hasRecarga, settings, session, onClose, buildPay
   );
 }
 
-function QrSvg({ code, size = 140 }: { code: string; size?: number }) {
-  const html = useMemo(() => { const q = qrcode(0, 'M'); q.addData(code); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }, [code]);
-  return <div style={{ width: size, height: size }} className="rounded-lg bg-white p-1 [&_svg]:h-full [&_svg]:w-full" dangerouslySetInnerHTML={{ __html: html }} />;
+// Venda concluída (04/12/2026): sem a janela grande — aviso curto + impressão sozinha; com troco, uma caixa só com o troco.
+function saleDone(r: SaleResult, tefMerchant: string[], settings: Settings | null, setTroco: (c: number | null) => void) {
+  const again = () => void printSale(r.sale_id, settings, { tefMerchant }).catch((e) => toast.error((e as Error).message));
+  if (printPrefs.auto()) again();
+  const card = r.cards.map((c) => `Cartão ${c.code}: saldo ${brl(c.balance_cents)}`).join(' · ');
+  toast.success(`Venda nº ${r.number} concluída · ${brl(r.total_cents)}`, {
+    description: [r.tickets.length ? `${r.tickets.length} ingresso(s)/ticket(s) impresso(s)` : '', card].filter(Boolean).join(' · ') || undefined,
+    action: { label: printPrefs.auto() ? 'Imprimir de novo' : 'Imprimir', onClick: again }, duration: 8000,
+  });
+  if (r.change_cents > 0) setTroco(r.change_cents);
 }
 
-function ResultDialog({ r, tefMerchant, settings, onClose }: { r: SaleResult; tefMerchant: string[]; settings: Settings | null; onClose: () => void }) {
-  const [printing, setPrinting] = useState(false);
-  const print = async () => {
-    setPrinting(true);
-    try { await printSale(r.sale_id, settings, { tefMerchant }); } catch (e) { toast.error((e as Error).message); } finally { setPrinting(false); }
-  };
-  // imprime sozinho ao concluir (desligável por computador em PDV → Configurações)
-  useEffect(() => { if (printPrefs.auto()) void print(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+function TrocoDialog({ cents, onClose }: { cents: number; onClose: () => void }) {
   return (
-    <Dialog open onClose={onClose} title={`Venda nº ${r.number} concluída`} widthClass="max-w-xl">
+    <Dialog open onClose={onClose} title="Venda concluída" widthClass="max-w-sm">
+      <div className="grid gap-4 text-center">
+        <p className="text-sm text-[var(--color-text-secondary)]">Entregue o troco ao cliente</p>
+        <p className="text-4xl font-bold tabular-nums text-[var(--color-success)]">{brl(cents)}</p>
+        <Button size="lg" onClick={onClose} autoFocus>OK · Nova venda</Button>
+      </div>
+    </Dialog>
+  );
+}
+
+// Histórico das vendas DESTE caixa (sessão aberta): reimprimir e cancelar (supervisor ou PIN do supervisor)
+function SessionSalesDialog({ session, settings, onClose }: { session: Session; settings: Settings | null; onClose: () => void }) {
+  const perms = usePermission();
+  const canManage = perms.can('pdv.manage');
+  const [rows, setRows] = useState<Sale[] | null>(null);
+  const [pays, setPays] = useState<Record<string, string>>({});
+  const [open, setOpen] = useState<{ sale: Sale; cancel?: boolean } | null>(null);
+  const [q, setQ] = useState('');
+  const load = useCallback(async () => {
+    const { data } = await db().from('pdv_sales').select('*').eq('session_id', session.id).order('number', { ascending: false }).limit(300);
+    const list = (data ?? []) as Sale[];
+    setRows(list);
+    if (list.length) {
+      const { data: p } = await db().from('pdv_payments').select('sale_id, method').in('sale_id', list.map((x) => x.id));
+      const m: Record<string, Set<string>> = {};
+      for (const x of (p ?? []) as Array<{ sale_id: string; method: PayMethod }>) (m[x.sale_id] ??= new Set()).add(METHOD_LABEL[x.method] ?? x.method);
+      setPays(Object.fromEntries(Object.entries(m).map(([k, v]) => [k, [...v].join(' + ')])));
+    }
+  }, [session.id]);
+  useEffect(() => { void load(); }, [load]);
+  const ql = q.trim().toLowerCase().replace(/^n[ºo°]?\s*/, '');
+  const shown = (rows ?? []).filter((r) => !ql || String(r.number) === ql || (r.customer_name ?? '').toLowerCase().includes(ql) || brl(r.total_cents).includes(ql));
+  const ok = (rows ?? []).filter((r) => r.status === 'concluida');
+  return (
+    <Dialog open onClose={onClose} title="Vendas deste caixa" description={`Aberto às ${fmtT(session.opened_at)} · ${ok.length} venda(s) · ${brl(ok.reduce((a, r) => a + r.total_cents, 0))}`} widthClass="max-w-3xl">
       <div className="grid gap-3 text-sm">
-        <div className="flex items-end justify-between rounded-xl bg-[var(--color-surface-hover)] p-4">
-          <span>Total <b className="text-lg">{brl(r.total_cents)}</b></span>
-          {r.change_cents > 0 && <span className="text-2xl font-bold text-[var(--color-success)]">Troco {brl(r.change_cents)}</span>}
-        </div>
-        {r.cards.map((c, i) => <p key={i}>Cartão <b className="font-mono">{c.code}</b>: {c.kind === 'carga' ? 'recarga' : 'consumo'} de {brl(c.amount_cents)} · saldo <b>{brl(c.balance_cents)}</b></p>)}
-        {r.tickets.length > 0 && (
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {r.tickets.map((t) => (
-              <li key={t.code} className="flex flex-col items-center gap-1 rounded-xl border border-[var(--color-border-card)] p-2 text-center">
-                <QrSvg code={t.code} size={120} />
-                <span className="text-xs font-semibold">{t.name}</span><span className="font-mono text-[11px]">{t.code}</span><span className="text-[11px] text-[var(--color-text-muted)]">Vale em {fmtD(t.visit_date)}</span>
+        <input className={field} placeholder="Buscar por nº, cliente ou valor" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+        {rows === null ? <Loader2 className="mx-auto h-6 w-6 animate-spin" /> : !shown.length ? <p className="p-6 text-center text-[var(--color-text-muted)]">Nenhuma venda{q ? ' encontrada' : ' neste caixa ainda'}.</p> : (
+          <ul className="max-h-[60vh] divide-y divide-[var(--color-border-soft,var(--color-border-card))] overflow-auto rounded-xl border border-[var(--color-border-card)]">
+            {shown.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
+                <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpen({ sale: r })}>
+                  <span className="font-semibold">Nº {r.number}</span> <span className="text-[var(--color-text-muted)]">· {fmtT(r.created_at)}{r.customer_name ? ` · ${r.customer_name}` : ''}</span>
+                  <span className="block truncate text-xs text-[var(--color-text-secondary)]">{pays[r.id] ?? '—'}</span>
+                </button>
+                {r.status === 'cancelada' ? <Chip tone="bad">Cancelada</Chip> : <Chip tone="ok">Concluída</Chip>}
+                <b className={`w-24 text-right tabular-nums ${r.status === 'cancelada' ? 'text-[var(--color-text-muted)] line-through' : ''}`}>{brl(r.total_cents)}</b>
+                <span className="flex gap-1">
+                  <Button size="sm" variant="outline" aria-label={`Reimprimir venda ${r.number}`} onClick={() => void printSale(r.id, settings).catch((e) => toast.error((e as Error).message))}><Printer className="h-4 w-4" /></Button>
+                  {r.status !== 'cancelada' && (canManage || settings?.cancel_pin_enabled) && <Button size="sm" variant="outline" className="text-[var(--color-error)]" onClick={() => setOpen({ sale: r, cancel: true })}><Ban className="h-4 w-4" />Cancelar</Button>}
+                </span>
               </li>
             ))}
           </ul>
         )}
-        <div className="flex gap-2">
-          <Button variant="outline" loading={printing} onClick={() => void print()}><Printer className="h-4 w-4" />Imprimir</Button>
-          <Button className="flex-1" onClick={onClose} autoFocus>Nova venda</Button>
-        </div>
-        <p className="text-xs text-[var(--color-text-muted)]">Comprovante, ingressos (um por corte), recarga e vias do TEF saem na térmica. Reimprimir depois sai como "2ª VIA".</p>
       </div>
+      {open && <SaleDialog sale={open.sale} canManage={canManage} pinEnabled={!!settings?.cancel_pin_enabled} focusCancel={open.cancel} onClose={() => setOpen(null)} onChanged={() => { setOpen(null); void load(); }} />}
     </Dialog>
   );
 }

@@ -41,7 +41,9 @@ export const TERMS_FOOTER = ['Regimento Interno: www.amaipark.com', 'Guarde este
 interface Header { name: string; legal_name: string; cnpj: string; address: string; city: string; phone: string; operators: Record<string, string> }
 let headerCache: Header | null = null;
 async function header(): Promise<Header> {
-  if (!headerCache) headerCache = await rpc<Header>('pdv_receipt_header', {}).catch(() => ({ name: 'AMAI PARK', legal_name: 'AMAI PARK', cnpj: '', address: '', city: '', phone: '', operators: {} }));
+  const fb: Header = { name: 'AMAI PARK', legal_name: 'AMAI PARK', cnpj: '', address: '', city: '', phone: '', operators: {} };
+  if (!headerCache) headerCache = (await rpc<Header | null>('pdv_receipt_header', {}).catch(() => null)) ?? fb;
+  if (!headerCache.operators) headerCache = { ...headerCache, operators: {} };
   return headerCache!;
 }
 

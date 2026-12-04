@@ -11,7 +11,7 @@ export interface Point { id: string; name: string; kind: PointKind; is_active: b
 export interface Product { id: string; name: string; kind: ProductKind; category: string | null; price_cents: number; point_kinds: PointKind[]; is_active: boolean; position: number;
   point_ids?: string[] | null; sold_by_weight?: boolean; track_stock?: boolean; stock_qty?: number; code?: string | null; image_url?: string | null }
 export interface Settings { org_id: string; dayuse_daily_capacity: number | null; dayuse_days_ahead: number; tef_enabled: boolean; tef_agent_url: string; receipt_footer: string | null; updated_at?: string;
-  terms_sale?: string | null; terms_dayuse?: string | null; terms_parking?: string | null; terms_card?: string | null; terms_food?: string | null }
+  terms_sale?: string | null; terms_dayuse?: string | null; terms_parking?: string | null; terms_card?: string | null; terms_food?: string | null; cancel_pin_enabled?: boolean; cancel_max_minutes?: number }
 export interface Session { id: string; point_id: string; status: 'aberto' | 'fechado'; opened_by: string; opened_at: string; opening_cents: number; closed_at: string | null;
   expected_cents: number | null; counted_cents: number | null; summary: Summary | null; notes: string | null }
 export interface Summary { opening_cents: number; cash_sales_cents: number; suprimento_cents: number; sangria_cents: number; expected_cash_cents: number;

@@ -1639,3 +1639,14 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   linhas de letra pequena, logo `public/pdv/logo-termica.png` (preto e branco, feita para a térmica), ticket/ingresso com QR `.qrbig`
   (módulo 16 no ESC/POS ≈ 42 mm) e data em 1 linha. Impressão pelo navegador: `fitPages` dá a cada comprovante a altura dele.
   Token do agente: `useTefToken` (um só para TEF e impressora, gravado ao digitar). Portal → Estacionamento: QRs pagos num cartão só com seletor.
+- PDV caixa (04/12/2026, `20261204220000_pdv_cancelar_supervisor.sql`): venda concluída = aviso (toast) + impressão sozinha; com troco, só a
+  caixa "Entregue o troco". Botão **Vendas do caixa** (`SessionSalesDialog`, vendas da sessão aberta: reimprimir/cancelar). `SaleDialog.tsx`
+  (compartilhado com Vendas e caixas). Cancelar: pdv.manage direto; `pdv_settings.cancel_pin_enabled` = operador cancela com o PIN de um
+  supervisor (`pdv_sale_cancel_pin` → `{ok,error}`, 5 erros travam 15 min, hash bcrypt em `pdv_supervisor_pins`, `pdv_sales.cancel_authorized_by`);
+  `cancel_max_minutes` = prazo (0 = caixa aberto). PIN: PDV → Configurações → Cancelamento → "Meu PIN de supervisor" (`pdv_pin_set/status`).
+- Agente do caixa (04/12/2026): TEF, impressora, token, status e atalhos saíram do PDV → Configurações e foram para Configurações →
+  Comunicação e integrações → **Agente do caixa** (`pdv/AgentSettings.tsx`, rota `/configuracoes/integracoes/agente-caixa`, pdv.sell/manage) com
+  download `public/agente/agente-caixa-amai.zip` (gerado de `tools/tef-agent`; atualizar o zip ao mudar o agente — `AGENT_VERSION`).
+- Leitores do estacionamento .20/.22/.24/.26 = `ponto_devices` "Estacionamento NN" (cadastrados por `tools/catracas.py --aplicar`; .ps1 com
+  `-Somente`, `-Aplicar -Standalone`, `-VoltarOnline`). Vinham em modo ONLINE do Pocket; .20 já em standalone/Push do CRM (04/12). Mensagem de
+  QR desconhecido = "QR inválido/já usado". QR de estacionamento só vai para os leitores e o de Day Use/sócio só para as catracas.

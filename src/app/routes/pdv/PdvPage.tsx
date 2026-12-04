@@ -5,8 +5,8 @@ import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   ArrowLeftRight, Ban, Banknote, BarChart3, ChartColumn, ChevronDown, CircleX, Clock, Copy, CreditCard, Download, Ellipsis, Eye, FileSpreadsheet, FileText, History, Info,
-  DoorOpen, Layers, Loader2, Package, Lock, LockOpen, MonitorCheck, Nfc, Pencil, Plug, Printer, QrCode, Receipt, RefreshCw, Save, ScanLine, ScanQrCode, Search, Settings2,
-  ShoppingBasket, ShoppingCart, SlidersHorizontal, Store, Tag, Ticket, UserRound, Wallet, Wifi, X,
+  DoorOpen, Layers, Loader2, Package, Lock, LockOpen, Nfc, Pencil, Printer, QrCode, Receipt, RefreshCw, Save, ScanLine, ScanQrCode, Search, Settings2,
+  ShoppingBasket, ShoppingCart, SlidersHorizontal, Store, Tag, Ticket, UserRound, Wallet, X,
 } from 'lucide-react';
 import { operatorLabel, useOperators } from '@/hooks/useOperators';
 import { exportExcel, exportPdf } from '@/lib/table-export';
@@ -17,14 +17,13 @@ import { useScreenState } from '@/lib/screenCache';
 import { maskMoney, parseBRL } from '@/lib/money';
 import { PdvCaixa, POINT_ICON, RECARGA_KEY, TicketCheckDialog } from './PdvCaixa';
 import { Chip, KpiTile, Menu, Panel } from './pdvUi';
-import { agentUrl, printAgent } from './escpos';
 import {
-  brl, cardCode, db, errText, fmtD, fmtT, METHOD_LABEL, rpc, tef, tefToken, todayAcre, useTefToken,
+  brl, cardCode, db, errText, fmtD, fmtT, METHOD_LABEL, rpc, todayAcre,
   type CardInfo, type PayMethod, type Point, type Product, type Sale, type Session, type Settings,
 } from './pdvApi';
-import { DEFAULT_TERMS, downloadCashierShortcut, printCancel, printClosing, printPrefs, printSale, printTest } from './receipts';
-import { PrinterSection } from './PrinterSection';
+import { DEFAULT_TERMS, printClosing, printPrefs, printSale, printTest } from './receipts';
 import { CatalogTab } from './PdvCatalog';
+import { SaleDialog } from './SaleDialog';
 
 // Catracas e acessos = a mesma tela de Configurações → Aparelhos Control iD (perm ponto.manage)
 const DevicesSettings = lazy(() => import('../ponto/PontoPage').then((m) => ({ default: m.DevicesSettings })));
@@ -85,7 +84,7 @@ export default function PdvPage() {
       </div>
       {err ? <p className="rounded-[var(--radius-card)] border border-[var(--color-border-card)] p-6 text-sm text-[var(--color-error)]">{err}</p> : <>
         {tab === 'caixa' && <PdvCaixa points={points} products={products} settings={settings} reloadAll={() => void load()} />}
-        {tab === 'vendas' && <SalesTab points={points} canManage={canManage} />}
+        {tab === 'vendas' && <SalesTab points={points} canManage={canManage} pinEnabled={!!settings?.cancel_pin_enabled} />}
         {tab === 'cartoes' && <CardsTab points={points} canManage={canManage} canSell={canSell} goCaixa={(card) => {
           if (card !== undefined) { try { sessionStorage.setItem(RECARGA_KEY, card); } catch { /* ok */ } }
           setSp({ aba: 'caixa' });
@@ -103,7 +102,7 @@ const METHOD_ICON: Record<PayMethod, typeof Banknote> = {
   dinheiro: Banknote, pix: QrCode, maquininha_debito: CreditCard, maquininha_credito: CreditCard, cartao_parque: Nfc, tef_debito: CreditCard, tef_credito: CreditCard,
 };
 const PAGE = 25;
-function SalesTab({ points, canManage }: { points: Point[]; canManage: boolean }) {
+function SalesTab({ points, canManage, pinEnabled }: { points: Point[]; canManage: boolean; pinEnabled: boolean }) {
   const [day, setDay] = useScreenState('pdv.sales.day', todayAcre());
   const [fPoint, setFPoint] = useScreenState('pdv.sales.point', '');
   const [fStatus, setFStatus] = useScreenState<'' | 'concluida' | 'cancelada'>('pdv.sales.status', '');
@@ -251,7 +250,7 @@ function SalesTab({ points, canManage }: { points: Point[]; canManage: boolean }
                           items={[
                             { label: 'Ver detalhes', icon: Eye, onClick: () => setOpen({ sale: s }) },
                             { label: 'Reimprimir (2ª via)', icon: Printer, onClick: () => void printSale(s.id, null).catch((e) => toast.error((e as Error).message)) },
-                            { label: 'Cancelar venda', icon: Ban, danger: true, hidden: !canManage || s.status === 'cancelada', onClick: () => setOpen({ sale: s, cancel: true }) },
+                            { label: 'Cancelar venda', icon: Ban, danger: true, hidden: (!canManage && !pinEnabled) || s.status === 'cancelada', onClick: () => setOpen({ sale: s, cancel: true }) },
                           ]} />
                       </span>
                     </td>
@@ -270,56 +269,8 @@ function SalesTab({ points, canManage }: { points: Point[]; canManage: boolean }
           </div>
         )}
       </section>
-      {open && <SaleDialog sale={open.sale} canManage={canManage} focusCancel={open.cancel} onClose={() => setOpen(null)} onChanged={() => { setOpen(null); void load(); }} />}
+      {open && <SaleDialog sale={open.sale} canManage={canManage} pinEnabled={pinEnabled} focusCancel={open.cancel} onClose={() => setOpen(null)} onChanged={() => { setOpen(null); void load(); }} />}
     </div>
-  );
-}
-
-function SaleDialog({ sale, canManage, focusCancel, onClose, onChanged }: { sale: Sale; canManage: boolean; focusCancel?: boolean; onClose: () => void; onChanged: () => void }) {
-  const [d, setD] = useState<{ items: Array<{ description: string; qty: number; total_cents: number; visit_date: string | null }>; pays: Array<{ method: PayMethod; amount_cents: number; change_cents: number; tef_nsu: string | null; tef_brand: string | null }>; tickets: Array<{ code: string; kind: string; visit_date: string; status: string }> } | null>(null);
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    void Promise.all([
-      db().from('pdv_sale_items').select('description, qty, total_cents, visit_date').eq('sale_id', sale.id),
-      db().from('pdv_payments').select('method, amount_cents, change_cents, tef_nsu, tef_brand').eq('sale_id', sale.id),
-      db().from('pdv_tickets').select('code, kind, visit_date, status').eq('sale_id', sale.id),
-    ]).then(([i, p, t]) => setD({ items: (i.data ?? []) as never, pays: (p.data ?? []) as never, tickets: (t.data ?? []) as never }));
-  }, [sale.id]);
-  const cancel = async () => {
-    if (!window.confirm(`Cancelar a venda nº ${sale.number}? Ingressos não usados deixam de valer e o cartão é estornado.`)) return;
-    setBusy(true);
-    try {
-      await rpc('pdv_sale_cancel', { p_sale: sale.id, p_reason: reason });
-      toast.success('Venda cancelada. Devolva o dinheiro/estorne o cartão de crédito se for o caso.');
-      void printCancel(sale.id).catch((e) => toast.error((e as Error).message));
-      onChanged();
-    }
-    catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
-  };
-  return (
-    <Dialog open onClose={onClose} title={`Venda nº ${sale.number}`} description={`${fmtD(sale.created_at)} ${fmtT(sale.created_at)}${sale.customer_name ? ` · ${sale.customer_name}` : ''}`} widthClass="max-w-xl">
-      {!d ? <Loader2 className="mx-auto h-6 w-6 animate-spin" /> : (
-        <div className="grid gap-3 text-sm">
-          <ul className="divide-y divide-[var(--color-border-soft,var(--color-border-card))] rounded-xl border border-[var(--color-border-card)] px-3">
-            {d.items.map((i, k) => <li key={k} className="flex justify-between gap-2 py-2"><span>{i.qty}× {i.description}{i.visit_date ? ` · ${fmtD(i.visit_date)}` : ''}</span><b className="tabular-nums">{brl(i.total_cents)}</b></li>)}
-            {sale.discount_cents > 0 && <li className="flex justify-between py-2"><span>Desconto</span><b>− {brl(sale.discount_cents)}</b></li>}
-            <li className="flex justify-between py-2 font-semibold"><span>Total</span><span>{brl(sale.total_cents)}</span></li>
-          </ul>
-          <ul className="grid gap-1">{d.pays.map((p, k) => <li key={k} className="flex justify-between"><span>{METHOD_LABEL[p.method]}{p.tef_nsu ? ` · NSU ${p.tef_nsu}${p.tef_brand ? ` · ${p.tef_brand}` : ''}` : ''}{p.change_cents ? ` · troco ${brl(p.change_cents)}` : ''}</span><b className="tabular-nums">{brl(p.amount_cents)}</b></li>)}</ul>
-          {d.tickets.length > 0 && <ul className="grid gap-1 text-xs">{d.tickets.map((t) => <li key={t.code} className="flex justify-between font-mono"><span>{t.code} · {t.kind === 'day_use' ? 'Day Use' : 'Estacionamento'} · {fmtD(t.visit_date)}</span><span>{t.status}</span></li>)}</ul>}
-          <Button variant="outline" onClick={() => void printSale(sale.id, null).catch((e) => toast.error((e as Error).message))}><Printer className="h-4 w-4" />Reimprimir (2ª via)</Button>
-          {sale.status === 'cancelada' ? <p className="rounded-xl bg-[rgba(239,68,68,0.1)] p-3 text-[var(--color-error)]">Cancelada em {fmtD(sale.canceled_at)}: {sale.cancel_reason}</p>
-            : canManage && (
-              <div className="grid gap-2 rounded-xl border border-[var(--color-border-card)] p-3">
-                <input className={field} placeholder="Motivo do cancelamento" autoFocus={focusCancel} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
-                <Button variant="destructive" loading={busy} disabled={reason.trim().length < 5} onClick={() => void cancel()}><Ban className="h-4 w-4" />Cancelar venda</Button>
-                <p className="text-xs text-[var(--color-text-muted)]">Só no caixa ainda aberto. TEF/maquininha: faça o estorno no pinpad/maquininha.</p>
-              </div>
-            )}
-        </div>
-      )}
-    </Dialog>
   );
 }
 
@@ -636,99 +587,42 @@ function TransferDialog({ card, mode, onClose, onOk }: { card: CardInfo; mode: '
 }
 
 // ---------------------------------------------------------------- configurações
-type Probe = { tone: 'ok' | 'warn' | 'bad' | 'muted'; text: string };
-function useStationStatus(settings: Settings | null) {
-  const [tefS, setTef] = useState<Probe>({ tone: 'muted', text: 'Verificando…' });
-  const [prn, setPrn] = useState<Probe>({ tone: 'muted', text: 'Verificando…' });
-  const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
-  const check = useCallback(async () => {
-    if (!settings?.tef_enabled) setTef({ tone: 'muted', text: 'Desligado' });
-    else { setTef({ tone: 'muted', text: 'Verificando…' }); try { const r = await tef.status(settings.tef_agent_url); setTef(r.ok ? { tone: 'ok', text: 'Conectado' } : { tone: 'warn', text: 'Agente com erro' }); } catch { setTef({ tone: 'bad', text: 'Sem agente' }); } }
-    if (printPrefs.mode() === 'navegador') setPrn({ tone: 'ok', text: 'Pelo navegador' });
-    else if (!tefToken.get()) setPrn({ tone: 'warn', text: 'Falta o token' });
-    else { setPrn({ tone: 'muted', text: 'Verificando…' }); try { const i = await printAgent.info(tefToken.get()); setPrn(i.printer ? { tone: 'ok', text: 'Disponível' } : { tone: 'warn', text: 'Escolha a impressora' }); } catch { setPrn({ tone: 'bad', text: 'Sem agente' }); } }
-  }, [settings?.tef_enabled, settings?.tef_agent_url]);
-  useEffect(() => { void check(); }, [check]);
-  useEffect(() => {
-    const on = () => setOnline(true), off = () => setOnline(false);
-    window.addEventListener('online', on); window.addEventListener('offline', off);
-    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
-  }, []);
-  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
-  const browser: Probe = /Edg\//.test(ua) || /Chrome\//.test(ua) ? { tone: 'ok', text: 'Compatível' } : { tone: 'warn', text: 'Use Chrome ou Edge' };
-  const sync: Probe = !online ? { tone: 'bad', text: 'Sem internet' } : settings ? { tone: 'ok', text: 'Em dia' } : { tone: 'warn', text: 'Sem configuração salva' };
-  return { tefS, prn, browser, sync, check };
-}
-
-const CFG_SECTIONS: Array<[string, string]> = [['cfg-dayuse', 'Day Use'], ['cfg-tef', 'TEF e Pagamentos'], ['cfg-impressao', 'Impressão térmica'], ['cfg-textos', 'Comprovantes'], ['cfg-geral', 'Configurações gerais']];
+// TEF, impressora, token e atalhos (coisas DESTE computador) ficam em Configurações → Comunicação e integrações → Agente do caixa
+// (AgentSettings.tsx, 04/12/2026). Aqui: Day Use, cancelamento e textos dos comprovantes (da organização).
+const AGENT_PAGE = '/configuracoes/integracoes/agente-caixa';
+const CFG_SECTIONS: Array<[string, string]> = [['cfg-dayuse', 'Day Use'], ['cfg-cancel', 'Cancelamento'], ['cfg-textos', 'Comprovantes']];
 function ConfigTab({ settings, reload }: { settings: Settings | null; reload: () => void }) {
   const [cap, setCap] = useState(settings?.dayuse_daily_capacity ? String(settings.dayuse_daily_capacity) : '');
   const [ahead, setAhead] = useState(String(settings?.dayuse_days_ahead ?? 60));
-  const [tefOn, setTefOn] = useState(settings?.tef_enabled ?? false);
-  const [url, setUrl] = useState(settings?.tef_agent_url ?? 'http://127.0.0.1:7171');
   const [footer, setFooter] = useState(settings?.receipt_footer ?? '');
-  const [token, setToken] = useTefToken();
+  const [pinOn, setPinOn] = useState(!!settings?.cancel_pin_enabled);
+  const [maxMin, setMaxMin] = useState(String(settings?.cancel_max_minutes ?? 0));
   const [tSale, setTSale] = useState(settings?.terms_sale ?? DEFAULT_TERMS.sale);
   const [tDay, setTDay] = useState(settings?.terms_dayuse ?? DEFAULT_TERMS.dayuse);
   const [tPark, setTPark] = useState(settings?.terms_parking ?? DEFAULT_TERMS.parking);
   const [tCard, setTCard] = useState(settings?.terms_card ?? DEFAULT_TERMS.card);
   const [tFood, setTFood] = useState(settings?.terms_food ?? DEFAULT_TERMS.food);
-  const [test, setTest] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sec, setSec] = useState(CFG_SECTIONS[0][0]);
-  const st = useStationStatus(settings);
   const save = async () => {
     setBusy(true);
     try {
-      await rpc('pdv_settings_save', { p: { dayuse_daily_capacity: cap, dayuse_days_ahead: Number(ahead) || 60, tef_enabled: tefOn, tef_agent_url: url, receipt_footer: footer, terms_sale: tSale, terms_dayuse: tDay, terms_parking: tPark, terms_card: tCard, terms_food: tFood } });
-      agentUrl.set(url);
-      if (await checkSaved(tefOn)) toast.success('Configurações salvas.');
+      await rpc('pdv_settings_save', { p: { dayuse_daily_capacity: cap, dayuse_days_ahead: Number(ahead) || 60, receipt_footer: footer,
+        cancel_pin_enabled: pinOn, cancel_max_minutes: Math.min(1440, Math.max(0, Number(maxMin) || 0)),
+        terms_sale: tSale, terms_dayuse: tDay, terms_parking: tPark, terms_card: tCard, terms_food: tFood } });
+      toast.success('Configurações salvas.');
       reload();
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   };
-  // confere no banco o que ficou gravado (o "Usar TEF" é o que libera débito/crédito no caixa)
-  const checkSaved = async (want: boolean) => {
-    const { data, error } = await db().from('pdv_settings').select('tef_enabled').maybeSingle();
-    if (error || !data) { toast.error(`Não consegui conferir o que foi salvo${error ? `: ${errText(error.message)}` : ' (configuração não encontrada).'}`); return false; }
-    if ((data as { tef_enabled: boolean }).tef_enabled !== want) { toast.error('O banco não gravou o "Usar TEF". Me mande um print desta tela.'); return false; }
-    return true;
-  };
-  // ligar/desligar o TEF grava NA HORA (não depende do botão Salvar lá no fim)
-  const toggleTef = async (v: boolean) => {
-    setTefOn(v);
-    try {
-      await rpc('pdv_settings_save', { p: { tef_enabled: v, tef_agent_url: url } });
-      if (await checkSaved(v)) toast.success(v ? 'TEF ligado: débito e crédito pelo pinpad aparecem no caixa.' : 'TEF desligado.');
-      reload();
-    } catch (e) { setTefOn(!v); toast.error((e as Error).message); }
-  };
-  const ping = async () => {
-    agentUrl.set(url); setTest('Testando…');
-    try { const r = await tef.status(url); setTest(r.ok ? `Agente OK${r.version ? ` v${r.version}` : ''} · pinpad ${r.pinpad ?? '?'}${r.acquirer ? ` · ${r.acquirer}` : ''}` : 'Agente respondeu com erro'); }
-    catch (e) { setTest((e as Error).message); }
-    void st.check();
-  };
   const go = (id: string) => { setSec(id); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-  const statusItems: Array<[typeof Wifi, string, Probe]> = [[CreditCard, 'TEF', st.tefS], [Printer, 'Impressora', st.prn], [MonitorCheck, 'Navegador', st.browser], [RefreshCw, 'Sincronização', st.sync]];
   const lbl = 'grid gap-1 text-xs font-medium text-[var(--color-text-secondary)]';
   return (
     <div className="grid grid-cols-1 gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1 text-sm text-[var(--color-text-secondary)]">Ajustes do PDV da organização e <b>deste computador</b> (TEF, token e impressora ficam gravados só nele).</p>
+        <p className="min-w-0 flex-1 text-sm text-[var(--color-text-secondary)]">Ajustes do PDV da organização. <b>TEF, impressora e o agente do caixa</b> ficam em <a className="font-semibold text-[var(--accent-primary)] underline" href={AGENT_PAGE}>Configurações → Agente do caixa</a>.</p>
         <Button variant="outline" onClick={() => void printTest(printPrefs.paper())}><Printer className="h-4 w-4" />Testar impressão</Button>
         <Button loading={busy} onClick={() => void save()}><Save className="h-4 w-4" />Salvar configurações</Button>
       </div>
-
-      <Panel icon={MonitorCheck} title="Status da estação" desc="Este computador, agora." right={<Button size="sm" variant="ghost" onClick={() => void st.check()}><RefreshCw className="h-4 w-4" />Verificar</Button>}>
-        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          {statusItems.map(([I, l, p]) => (
-            <li key={l} className="flex items-center gap-3 rounded-xl border border-[var(--color-border-card)] p-3">
-              <span className="grid h-10 w-10 place-items-center rounded-full bg-[var(--color-accent-subtle)] text-[var(--accent-primary)]"><I className="h-5 w-5" /></span>
-              <span className="grid gap-1"><span className="text-sm font-semibold">{l}</span><Chip tone={p.tone}>{p.text}</Chip></span>
-            </li>
-          ))}
-        </ul>
-      </Panel>
 
       <div role="tablist" className="sticky -top-3 z-10 -mx-3 flex gap-1 overflow-x-auto border-b border-[var(--color-border-card)] bg-[var(--color-bg-primary)] px-3 pt-3 sm:-top-5 sm:-mx-5 sm:px-5 sm:pt-5">
         {CFG_SECTIONS.map(([id, l]) => (
@@ -749,18 +643,15 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
           </div>
         </Panel>
 
-        <Panel id="cfg-tef" icon={Wifi} title="TEF e pagamentos" desc="Pinpad ligado no computador do caixa." className="scroll-mt-24">
+        <Panel id="cfg-cancel" icon={Ban} title="Cancelamento de vendas" desc="Quem pode cancelar, e até quando." className="scroll-mt-24">
           <div className="grid gap-3 text-sm">
-            <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border-card)] p-3"><span><b>Usar TEF nas vendas</b><span className="block text-xs text-[var(--color-text-secondary)]">Formas "TEF · débito/crédito" no caixa e no totem. Grava na hora.</span></span>
-              <input type="checkbox" className="h-5 w-5" checked={tefOn} onChange={(e) => void toggleTef(e.target.checked)} /></label>
-            <label className={lbl}>Endereço do agente local<input className={`${field} font-mono`} value={url} onChange={(e) => setUrl(e.target.value)} /></label>
-            <label className={lbl}>Token deste computador (aparece na janela do agente; vale também para a impressora)<input className={`${field} font-mono`} value={token} onChange={(e) => setToken(e.target.value)} /></label>
-            <div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={() => void ping()}><Plug className="h-4 w-4" />Testar integração</Button>{test && <span className="text-xs">{test}</span>}</div>
-            <p className="text-xs text-[var(--color-text-muted)]">Observação: o agente fala com o pinpad e com a TEF (Getcard). Nenhum dado de cartão passa pelo CRM — só NSU, autorização e bandeira. Contrato: docs/TEF-agente.md.</p>
+            <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border-card)] p-3"><span><b>Operador cancela com o PIN do supervisor</b><span className="block text-xs text-[var(--color-text-secondary)]">No histórico do caixa, o operador escolhe o supervisor e ele digita o PIN. Supervisor = quem gerencia o PDV. Desligado: só o supervisor cancela, logado.</span></span>
+              <input type="checkbox" className="h-5 w-5" checked={pinOn} onChange={(e) => setPinOn(e.target.checked)} /></label>
+            <label className={lbl}>Prazo para cancelar (minutos depois da venda · 0 = enquanto o caixa estiver aberto)
+              <input className={`${field} max-w-[200px]`} inputMode="numeric" value={maxMin} onChange={(e) => setMaxMin(e.target.value.replace(/\D/g, '').slice(0, 4))} /></label>
+            <SupervisorPin />
           </div>
         </Panel>
-
-        <div id="cfg-impressao" className="scroll-mt-24 xl:col-span-2"><PrinterSection /></div>
 
         <Panel id="cfg-textos" icon={FileText} title="Textos dos comprovantes" desc="Saem no rodapé de cada comprovante, seguidos de &quot;Regimento Interno: www.amaipark.com · Guarde este comprovante.&quot; Sujeitos à validação jurídica." className="scroll-mt-24 xl:col-span-2">
           <div className="grid gap-3 md:grid-cols-2">
@@ -769,21 +660,35 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
             ))}
           </div>
         </Panel>
-
-        <Panel id="cfg-geral" icon={Settings2} title="Configurações gerais" desc="Atalhos de Windows para abrir o caixa e o totem sem janela de impressão." className="scroll-mt-24 xl:col-span-2">
-          <div className="grid gap-3 text-sm md:grid-cols-2">
-            <div className="grid gap-2 rounded-xl border border-[var(--color-border-card)] p-3">
-              <p className="font-semibold">Atalho do caixa</p><p className="text-xs text-[var(--color-text-secondary)]">Abre o PDV numa janela própria do Chrome que imprime direto.</p>
-              <Button variant="outline" size="sm" onClick={() => downloadCashierShortcut()}><Download className="h-4 w-4" />Baixar atalho do caixa</Button>
-            </div>
-            <div className="grid gap-2 rounded-xl border border-[var(--color-border-card)] p-3">
-              <p className="font-semibold">Atalho do totem</p><p className="text-xs text-[var(--color-text-secondary)]">Abre o /totem em tela cheia (quiosque). Entre com o usuário do totem.</p>
-              <Button variant="outline" size="sm" onClick={() => downloadCashierShortcut(`${location.origin}/totem`, { kiosk: true, file: 'Totem AMAI.bat' })}><Download className="h-4 w-4" />Baixar atalho do totem</Button>
-            </div>
-          </div>
-        </Panel>
       </div>
       <div className="flex justify-end"><Button loading={busy} onClick={() => void save()}><Save className="h-4 w-4" />Salvar configurações</Button></div>
+    </div>
+  );
+}
+
+// PIN de supervisor de QUEM ESTÁ LOGADO (só quem gerencia o PDV). O banco guarda só o hash; ninguém vê o PIN.
+function SupervisorPin() {
+  const [st, setSt] = useState<{ can_supervise: boolean; has_pin: boolean; updated_at: string | null; locked_until: string | null } | null>(null);
+  const [a, setA] = useState(''); const [b, setB] = useState(''); const [busy, setBusy] = useState(false);
+  const load = useCallback(() => { void rpc<typeof st>('pdv_pin_status', {}).then(setSt).catch(() => setSt(null)); }, []);
+  useEffect(load, [load]);
+  if (!st?.can_supervise) return null;
+  const save = async () => {
+    if (a !== b) { toast.error('Os dois PINs não são iguais.'); return; }
+    setBusy(true);
+    try { await rpc('pdv_pin_set', { p_pin: a }); toast.success('PIN de supervisor salvo.'); setA(''); setB(''); load(); }
+    catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+  const pin = `${field} max-w-[160px] font-mono tracking-[0.3em]`;
+  return (
+    <div className="grid gap-2 rounded-lg border border-[var(--color-border-card)] p-3">
+      <p className="font-semibold">Meu PIN de supervisor</p>
+      <p className="text-xs text-[var(--color-text-secondary)]">{st.has_pin ? `Cadastrado${st.updated_at ? ` em ${fmtD(st.updated_at)}` : ''}. Digite um novo para trocar.` : 'Ainda não cadastrado: sem ele você não aparece na lista de supervisores do caixa.'}{st.locked_until ? ` Travado por tentativas erradas até ${fmtT(st.locked_until)}.` : ''}</p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className={'grid gap-1 text-xs font-medium text-[var(--color-text-secondary)]'}>Novo PIN (4 a 8 números)<input type="password" inputMode="numeric" autoComplete="new-password" className={pin} value={a} maxLength={8} onChange={(e) => setA(e.target.value.replace(/\D/g, ''))} /></label>
+        <label className={'grid gap-1 text-xs font-medium text-[var(--color-text-secondary)]'}>Repita<input type="password" inputMode="numeric" autoComplete="new-password" className={pin} value={b} maxLength={8} onChange={(e) => setB(e.target.value.replace(/\D/g, ''))} /></label>
+        <Button size="sm" loading={busy} disabled={a.length < 4 || b.length < 4} onClick={() => void save()}>Salvar PIN</Button>
+      </div>
     </div>
   );
 }
