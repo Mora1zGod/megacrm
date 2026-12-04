@@ -1621,3 +1621,12 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   encurtar até ontem ou "Voltar a valer sem fim"; fim passado fica travado); "Alterar valores" pega todo preço vigente e o novo nasce SEM FIM
   (antes herdava o fim do antigo). Arquivado volta com **Desarquivar** (→ fora de venda, `soc_plan_set_status` só aceita arquivado → inativo) e
   depois publica. Regra de contrato de plano não-rascunho só trava com sócio OU pedido do site vinculado (`_soc_plan_bi`); sem ninguém, edita.
+- Portal: UM aparelho por vez (04/12/2026, `portal-associado` `newSession`): entrar derruba as outras sessões da mesma pessoa (todos os
+  passaportes do mesmo CPF; sessão da equipe "ver como o associado" não conta). O aparelho derrubado recebe 401 "Você entrou em outro
+  aparelho…" e o login mostra o aviso. Evento `sessao_derrubada` em portal_events.
+- CRM não é mais app instalável (04/12/2026): sem `manifest.webmanifest` e sem "Instalar app" no login. O único manifest é
+  `public/portal.webmanifest`, posto pelo script do `index.html` SÓ em associado.amaipark.com (+ tags do iPhone). SW `amai-crm-v2`.
+- Portal no computador, Início (04/12/2026, modelos do Gabriel): sem a faixa com foto (o nome "Portal do Associado" vai na barra, ao
+  lado do logo); cartão do plano sem o "Plano" repetido e com a foto do parque ao lado; quadros Próxima visita + Integrantes |
+  Pagamentos (último pago + próximas, "Pagar agora") | Meus documentos (abre aqui mesmo — `useDocOpener`, o mesmo da tela Documentos).
+  Faixa "Aproveite ao máximo" só no celular. Teste: `pw/pw_portal12.js`.

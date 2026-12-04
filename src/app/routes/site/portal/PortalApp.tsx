@@ -70,7 +70,9 @@ export function PortalApp({ base, slug, data }: { base: string; slug: string; da
   const portalBase = `${base}/portal`;
   const logo = data.org.logo_url || '/site/logo.png';
   const signIn = (t: string, device?: string | null) => { store.set(sessionStorage, TOKEN_KEY, t); if (device) store.set(localStorage, DEVICE_KEY, device); setToken(t); };
-  const signOut = useCallback(() => { store.set(sessionStorage, TOKEN_KEY, null); setToken(null); }, []);
+  // sessão derrubada porque entrou em outro aparelho (um aparelho por vez — 04/12/2026): o login mostra o motivo
+  const [outMsg, setOutMsg] = useState<string | null>(null);
+  const signOut = useCallback((msg?: string) => { store.set(sessionStorage, TOKEN_KEY, null); setOutMsg(msg && /outro aparelho/i.test(msg) ? msg : null); setToken(null); }, []);
   useEffect(() => { document.title = `Portal do Associado — ${data.org.name}`; }, [data.org.name]);
   if (!data.portal) {
     return <Shell logo={logo} base={base}><Panel><p className="text-sm text-[#12243d]/70">O Portal do Associado ainda não está disponível. Fale com a Central de Atendimento.</p></Panel></Shell>;
@@ -86,7 +88,7 @@ export function PortalApp({ base, slug, data }: { base: string; slug: string; da
           <img src="/portal/arte-p.jpg" alt="Mascotes do AMAI Park no parque aquático" className="h-full w-full object-cover object-[38%_62%] lg:object-[0%_60%]" />
         </picture>
         <div className="relative z-10 -mt-10 flex flex-1 justify-center px-4 pb-8 lg:mt-0 lg:min-h-dvh lg:items-center lg:justify-end lg:px-[6vw] lg:py-10 lg:[@media(max-height:820px)]:py-3">
-          <LoginBox slug={slug} onDone={signIn} logo={logo} homeHref={publicHost()?.area === 'portal' ? SITE_HOME : (base || '/')} />
+          <LoginBox slug={slug} onDone={signIn} notice={outMsg} logo={logo} homeHref={publicHost()?.area === 'portal' ? SITE_HOME : (base || '/')} />
         </div>
       </div>
     );
@@ -118,7 +120,7 @@ const Title = ({ t, s }: { t: string; s?: string }) => (
 const Err = ({ m }: { m: string | null }) => (m ? <p role="alert" className="flex items-start gap-2 rounded-lg bg-[#ef5b35]/10 px-3 py-2.5 text-sm font-semibold text-[#b53a1d]"><CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />{m}</p> : null);
 
 // ---------------------------------------------------------------- login
-function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: string, device?: string | null) => void; logo: string; homeHref: string }) {
+function LoginBox({ slug, onDone, logo, homeHref, notice }: { slug: string; onDone: (t: string, device?: string | null) => void; logo: string; homeHref: string; notice?: string | null }) {
   const [show, setShow] = useState(false);
   const [mode, setMode] = useState<'login' | 'code' | 'first' | 'first_code'>('login');
   const [cpf, setCpf] = useState('');
@@ -129,7 +131,7 @@ function LoginBox({ slug, onDone, logo, homeHref }: { slug: string; onDone: (t: 
   const [trust, setTrust] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(notice ?? null);
   // captcha (Turnstile) no login e no pedido de código — a chave pública vem do servidor (null = desligado). 03/12/2026
   const [capKey, setCapKey] = useState<string | null>(null);
   useEffect(() => { void callPortal<{ site_key: string | null }>(slug, { action: 'captcha' }).then((r) => { if (r.ok) setCapKey(r.site_key ?? null); }); }, [slug]);
@@ -292,7 +294,7 @@ const MENU = [
   { to: 'documentos', icon: FileCheck2, t: 'Documentos', s: 'Termos e regulamentos' },
 ] as const;
 
-function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { slug: string; token: string; logo: string; base: string; portalBase: string; onSignOut: () => void; onToken: (t: string) => void }) {
+function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { slug: string; token: string; logo: string; base: string; portalBase: string; onSignOut: (msg?: string) => void; onToken: (t: string) => void }) {
   const loc = useLocation();
   const [me, setMe] = useState<Me | null>(null);
   const [passports, setPassports] = useState<Array<{ id: string; titulo: string | null; plan: string | null }>>([]);
@@ -300,7 +302,7 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
   const [switching, setSwitching] = useState(false);
   const api = useCallback(async <T,>(body: Record<string, unknown>) => {
     const r = await callPortal<T>(slug, { ...body, token });
-    if (!r.ok && r.status === 401) onSignOut();
+    if (!r.ok && r.status === 401) onSignOut(r.error);
     return r;
   }, [slug, token, onSignOut]);
   useEffect(() => { void api<Me>({ action: 'me' }).then((r) => { if (r.ok) setMe(r); }); }, [api]);

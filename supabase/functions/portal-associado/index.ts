@@ -222,6 +222,15 @@ async function checkOtp(db: Db, ticket: string, code: string, purpose: string, i
 
 async function newSession(db: Db, org: string, member: string, ip: string | null, ua: string, trust: boolean) {
   const token = b64url(randomBytes(32));
+  // UM aparelho por vez (04/12/2026, Gabriel): entrar num aparelho derruba as outras sessões da MESMA pessoa (todos os passaportes
+  // do mesmo CPF). Sessões abertas pela equipe ("ver como o associado") não contam e não caem.
+  const { data: me0 } = await db.from('soc_members').select('holder_cpf').eq('id', member).maybeSingle();
+  const cpf = digits((me0 as { holder_cpf?: string | null } | null)?.holder_cpf);
+  const ids = cpf.length === 11 ? (await memberList(db, org, cpf)).map((x) => x.id) : [];
+  if (!ids.includes(member)) ids.push(member);
+  const { data: kicked } = await db.from('portal_sessions').update({ revoked_at: new Date().toISOString() })
+    .in('member_id', ids).is('revoked_at', null).is('staff_user_id', null).gt('expires_at', new Date().toISOString()).select('id');
+  if (kicked?.length) await event(db, org, member, 'sessao_derrubada', true, ip, null, { sessoes: kicked.length });
   await db.from('portal_sessions').insert({
     org_id: org, member_id: member, token_hash: await sha256hex(token), ip, user_agent: ua.slice(0, 300),
     expires_at: new Date(Date.now() + SESSION_HOURS * 3600_000).toISOString(),
@@ -241,6 +250,12 @@ async function requireSession(db: Db, site: Site, token: unknown): Promise<Membe
   if (!/^[A-Za-z0-9_-]{40,60}$/.test(t)) throw new PortalError('Sua sessão terminou. Entre de novo.', 401);
   const { data } = await db.from('portal_sessions').select('id, org_id, member_id, expires_at, revoked_at, last_seen_at, staff_user_id').eq('token_hash', await sha256hex(t)).maybeSingle();
   const s = data as { id: string; org_id: string; member_id: string; expires_at: string; revoked_at: string | null; last_seen_at: string; staff_user_id?: string | null } | null;
+  if (s?.revoked_at && !s.staff_user_id && s.org_id === site.s.org_id) {
+    // derrubada porque a pessoa entrou em outro aparelho (existe sessão mais nova do mesmo passaporte)
+    const { data: newer } = await db.from('portal_sessions').select('id').eq('member_id', s.member_id).is('revoked_at', null).is('staff_user_id', null)
+      .gt('created_at', s.last_seen_at).limit(1);
+    if (newer?.length) throw new PortalError('Você entrou em outro aparelho. Por segurança, o portal fica aberto em um aparelho por vez.', 401);
+  }
   if (!s || s.revoked_at || s.org_id !== site.s.org_id || Date.parse(s.expires_at) < Date.now() || Date.parse(s.last_seen_at) < Date.now() - IDLE_MIN * 60_000) {
     throw new PortalError('Sua sessão terminou. Entre de novo.', 401);
   }
