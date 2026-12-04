@@ -36,7 +36,11 @@ export function cpfOk(c: string) {
   return true;
 }
 export const cardCode = (s: string) => s.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-export const errText = (m: string) => (/does not exist|schema cache/i.test(m) ? 'O banco ainda não tem o PDV (rode o script da VPS).' : m.replace(/^.*?ERROR:\s*/, ''));
+// 04/12/2026: só a função/tabela do PDV faltando vira "rode o script"; qualquer outro erro do banco aparece como veio (antes um
+// "column … does not exist" dentro da venda virava esse aviso e escondia o motivo real)
+export const errText = (m: string) => (/schema cache|function whatsapp_hub\.pdv_\w+\(.*\) does not exist|relation "(whatsapp_hub\.)?pdv_\w+" does not exist/i.test(m)
+  ? `O banco ainda não tem esta parte do PDV (rode o script da VPS). Detalhe: ${m.replace(/^.*?ERROR:\s*/, '').slice(0, 160)}`
+  : m.replace(/^.*?ERROR:\s*/, ''));
 
 export const METHOD_LABEL: Record<PayMethod, string> = {
   dinheiro: 'Dinheiro', pix: 'Pix', maquininha_debito: 'Maquininha · débito', maquininha_credito: 'Maquininha · crédito',
