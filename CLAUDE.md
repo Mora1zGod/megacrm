@@ -1526,6 +1526,14 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
     (sessão→ponto) e operador. `pdv_card_events` (só leitura) + `pdv_cards_day` (consultas, recargas, bloqueios, entradas Day Use, última leitura).
   * Configurações: Status da estação (TEF, impressora, navegador, sincronização), abas que rolam até os cartões, Testar impressão/Salvar no topo,
     atalhos .bat do caixa e do totem. Teste: `pw_telas.js` (1440/390; mede overflow).
+  * Produtos e cadastros (04/12/2026, `PdvCatalog.tsx`, modelo do Gabriel): KPIs (produtos, pontos ativos, tipos de venda, catracas integradas =
+    `ponto_devices` purpose catraca/estacionamento ativos, online < 3 min), Novo produto; pontos à esquerda FILTRAM a lista (`sellsAt`: point_ids,
+    senão point_kinds; totem = o que os pontos de totem_sources vendem), ⋯ do ponto (editar nome / totem_sources, ativar/desativar), PointDialog;
+    produtos com busca, Categoria, Situação (ativo/inativo/sem estoque), Mais filtros (tipo, só com estoque), ordenação Produto/Preço/Situação,
+    ✎ e ⋯ (Editar, Duplicar = ProductDialog copyFrom sem código/foto/estoque, Ativar/Desativar), 50 por vez; celular vira cartões.
+    Importar/Exportar planilha no MESMO formato (Nome, Código, Categoria, Tipo, Ponto de venda, Preço, Por kg, Estoque, Situação): casa por
+    código, senão nome → atualiza; resto vira produto novo (precisa preço e ponto); nada é apagado. Aba nova **Catracas e acessos** = DevicesSettings
+    (perm ponto.manage). Cabeçalho da página muda por aba (HEAD). Teste: `pw/pw_cat.js`.
 
 ## Pente fino de segurança (04/12/2026)
 - Login: `fecharcadastro.py` fechou o cadastro público do Auth (DISABLE_SIGNUP=true, telefone desligado). Conta nova só com convite

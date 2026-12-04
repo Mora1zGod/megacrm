@@ -1,11 +1,11 @@
 // Parque → PDV (/pdv): Caixa (vender) · Vendas e caixas · Cartões · Cadastros · Configurações.
 // Escrita só por funções do banco (pdv_*); a tela lê pelo RLS (pdv.view / pdv.sell).
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   ArrowLeftRight, Ban, Banknote, BarChart3, ChartColumn, ChevronDown, CircleX, Clock, Copy, CreditCard, Download, Ellipsis, Eye, FileSpreadsheet, FileText, History, Info,
-  ImagePlus, Layers, Loader2, Lock, LockOpen, MonitorCheck, Nfc, Pencil, Plug, Plus, Printer, QrCode, Receipt, RefreshCw, Save, ScanLine, ScanQrCode, Search, Settings2,
+  DoorOpen, Layers, Loader2, Package, Lock, LockOpen, MonitorCheck, Nfc, Pencil, Plug, Printer, QrCode, Receipt, RefreshCw, Save, ScanLine, ScanQrCode, Search, Settings2,
   ShoppingBasket, ShoppingCart, SlidersHorizontal, Store, Tag, Ticket, UserRound, Wallet, Wifi, X,
 } from 'lucide-react';
 import { operatorLabel, useOperators } from '@/hooks/useOperators';
@@ -14,29 +14,39 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { usePermission } from '@/app/providers/PermissionsProvider';
 import { useScreenState } from '@/lib/screenCache';
-import { getSupabase } from '@/lib/supabase';
-import { useAppUser } from '@/app/providers/AppUserProvider';
 import { maskMoney, parseBRL } from '@/lib/money';
 import { PdvCaixa, POINT_ICON, RECARGA_KEY, TicketCheckDialog } from './PdvCaixa';
-import { Chip, KpiTile, Menu, Panel, ProductThumb } from './pdvUi';
+import { Chip, KpiTile, Menu, Panel } from './pdvUi';
 import { agentUrl, printAgent } from './escpos';
 import {
-  brl, cardCode, db, errText, fmtD, fmtT, KIND_LABEL, METHOD_LABEL, POINT_LABEL, rpc, tef, tefToken, todayAcre,
-  type CardInfo, type PayMethod, type Point, type PointKind, type Product, type ProductKind, type Sale, type Session, type Settings,
+  brl, cardCode, db, errText, fmtD, fmtT, METHOD_LABEL, rpc, tef, tefToken, todayAcre,
+  type CardInfo, type PayMethod, type Point, type Product, type Sale, type Session, type Settings,
 } from './pdvApi';
 import { DEFAULT_TERMS, downloadCashierShortcut, printCancel, printClosing, printPrefs, printSale, printTest } from './receipts';
 import { PrinterSection } from './PrinterSection';
+import { CatalogTab } from './PdvCatalog';
+
+// Catracas e acessos = a mesma tela de Configurações → Aparelhos Control iD (perm ponto.manage)
+const DevicesSettings = lazy(() => import('../ponto/PontoPage').then((m) => ({ default: m.DevicesSettings })));
 
 const field = 'h-10 w-full rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] px-3 text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--accent-primary)] focus:outline-none disabled:opacity-60';
-type Tab = 'caixa' | 'vendas' | 'cartoes' | 'cadastros' | 'config';
+type Tab = 'caixa' | 'vendas' | 'cartoes' | 'cadastros' | 'catracas' | 'config';
+const HEAD: Record<Tab, [string, string]> = {
+  caixa: ['PDV — Caixa', 'Bilheteria, quiosques e estacionamento: Day Use com QR, cartão do parque, caixa e TEF.'],
+  vendas: ['PDV — Vendas e caixas', 'Vendas do dia, caixas abertos e fechados, cancelamentos e relatórios.'],
+  cartoes: ['PDV — Cartões', 'Cartões do parque: saldo, recarga, bloqueio, segunda via e transferência.'],
+  cadastros: ['PDV — Cadastro de Produtos', 'Gerencie produtos, pontos de venda, preços, catracas e integrações do atendimento presencial.'],
+  catracas: ['PDV — Catracas e acessos', 'Catracas, leitores do estacionamento e relógios Control iD: conexão, envios e registros.'],
+  config: ['PDV — Configurações', 'Day Use, TEF, impressão térmica, comprovantes e atalhos do caixa.'],
+};
 
 export default function PdvPage() {
   const perms = usePermission();
-  const canSell = perms.can('pdv.sell'), canView = perms.can('pdv.view'), canManage = perms.can('pdv.manage');
+  const canSell = perms.can('pdv.sell'), canView = perms.can('pdv.view'), canManage = perms.can('pdv.manage'), canGates = perms.can('ponto.manage');
   const [sp, setSp] = useSearchParams();
   const tabs: Array<[Tab, string, typeof Store, boolean]> = [
     ['caixa', 'Caixa', ShoppingBasket, canSell], ['vendas', 'Vendas e caixas', Receipt, canView || canSell], ['cartoes', 'Cartões', Nfc, canView || canSell],
-    ['cadastros', 'Cadastros', Store, canManage], ['config', 'Configurações', Settings2, canManage],
+    ['cadastros', 'Produtos e cadastros', Package, canManage], ['catracas', 'Catracas e acessos', DoorOpen, canGates], ['config', 'Configurações', Settings2, canManage],
   ];
   const allowed = tabs.filter((t) => t[3]);
   const tab = (allowed.find((t) => t[0] === sp.get('aba'))?.[0] ?? allowed[0]?.[0]) as Tab | undefined;
@@ -59,10 +69,10 @@ export default function PdvPage() {
   return (
     <div className={`mx-auto flex w-full max-w-[1600px] flex-col gap-3 ${tab === 'caixa' ? 'min-h-full' : ''}`}>
       <div className="flex flex-wrap items-center gap-3">
-        <CreditCard className="h-7 w-7 text-[var(--accent-primary)]" />
+        <Store className="h-8 w-8 shrink-0 text-[var(--accent-primary)]" />
         <div className="min-w-0 flex-1">
-          <h1 className="text-page-title text-[var(--color-text-primary)]">PDV</h1>
-          <p className="text-sm text-[var(--color-text-secondary)]">Bilheteria, quiosques e estacionamento: Day Use com QR, cartão do parque, caixa e TEF.</p>
+          <h1 className="text-page-title text-[var(--color-text-primary)]">{HEAD[tab][0]}</h1>
+          <p className="text-sm text-[var(--color-text-secondary)]">{HEAD[tab][1]}</p>
         </div>
       </div>
       <div role="tablist" className="flex max-w-full flex-wrap gap-1 border-b border-[var(--color-border-card)]">
@@ -80,7 +90,8 @@ export default function PdvPage() {
           if (card !== undefined) { try { sessionStorage.setItem(RECARGA_KEY, card); } catch { /* ok */ } }
           setSp({ aba: 'caixa' });
         }} />}
-        {tab === 'cadastros' && <CatalogTab points={points} products={products} reload={() => void load()} />}
+        {tab === 'cadastros' && <CatalogTab points={points} products={products} reload={() => void load()} goGates={canGates ? () => setSp({ aba: 'catracas' }) : undefined} />}
+        {tab === 'catracas' && <Suspense fallback={<Loader2 className="mx-auto my-10 h-6 w-6 animate-spin text-[var(--accent-primary)]" />}><DevicesSettings /></Suspense>}
         {tab === 'config' && <ConfigTab key={settings ? 'ok' : 'novo'} settings={settings} reload={() => void load()} />}
       </>}
     </div>
@@ -619,207 +630,6 @@ function TransferDialog({ card, mode, onClose, onOk }: { card: CardInfo; mode: '
         {!sv && <label className="grid gap-1 text-xs font-medium text-[var(--color-text-secondary)]">Valor<input className={`${field} text-center text-lg font-bold`} inputMode="numeric" value={v} onChange={(e) => setV(maskMoney(e.target.value))} /></label>}
         <input className={field} placeholder={sv ? 'Motivo (perda, cartão danificado…)' : 'Motivo (mín. 5 letras)'} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
         <Button loading={busy} disabled={bad} onClick={async () => { setBusy(true); await onOk(to, cents, reason.trim()); setBusy(false); }}>{sv ? `Fazer segunda via (${brl(cents)})` : `Transferir ${brl(cents)}`}</Button>
-      </div>
-    </Dialog>
-  );
-}
-
-// ---------------------------------------------------------------- cadastros
-// Totem: escolhe de quais pontos ele vende (bilheteria = Day Use/recarga, estacionamento, quiosques = comida com "retire no …")
-function TotemSources({ totem, points, save }: { totem: Point; points: Point[]; save: (src: string[]) => void }) {
-  const [open, setOpen] = useState(false);
-  const [sel, setSel] = useState<string[]>(totem.totem_sources ?? []);
-  const opts = points.filter((p) => p.kind !== 'totem' && p.is_active);
-  return (
-    <>
-      <button type="button" className="text-xs font-medium text-[var(--accent-primary)]" onClick={() => setOpen(true)}>Vende de… ({(totem.totem_sources ?? []).length})</button>
-      {open && (
-        <Dialog open onClose={() => setOpen(false)} title={`${totem.name}: o que vende`} widthClass="max-w-md">
-          <p className="mb-2 text-sm text-[var(--color-text-secondary)]">O totem vende os produtos destes pontos. Comida de quiosque sai no comprovante com "RETIRE NO …". Produto por peso não aparece no totem.</p>
-          <div className="grid gap-1.5">
-            {opts.map((p) => <label key={p.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sel.includes(p.id)} onChange={(e) => setSel((v) => (e.target.checked ? [...v, p.id] : v.filter((x) => x !== p.id)))} />{p.name} <span className="text-xs text-[var(--color-text-muted)]">· {POINT_LABEL[p.kind]}</span></label>)}
-          </div>
-          <div className="mt-4 flex justify-end gap-2"><Button variant="outline" onClick={() => setOpen(false)}>Cancelar</Button><Button onClick={() => { save(sel); setOpen(false); }}>Salvar</Button></div>
-        </Dialog>
-      )}
-    </>
-  );
-}
-
-function CatalogTab({ points, products, reload }: { points: Point[]; products: Product[]; reload: () => void }) {
-  const [edit, setEdit] = useState<Product | 'new' | null>(null);
-  const [pname, setPname] = useState('');
-  const [pkind, setPkind] = useState<PointKind>('quiosque');
-  const savePoint = async (id: string | null, p: Record<string, unknown>) => {
-    try { await rpc('pdv_point_save', { p_id: id, p }); toast.success('Ponto salvo.'); setPname(''); reload(); } catch (e) { toast.error((e as Error).message); }
-  };
-  return (
-    <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
-      <section className="grid content-start gap-2 rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)] p-4">
-        <p className="font-semibold">Pontos de venda</p>
-        <ul className="grid gap-1.5 text-sm">
-          {points.map((p) => (
-            <li key={p.id} className="flex items-center gap-2 rounded-lg border border-[var(--color-border-card)] px-3 py-2">
-              <span className="min-w-0 flex-1 truncate">{p.name} <span className="text-xs text-[var(--color-text-muted)]">· {POINT_LABEL[p.kind]}</span></span>
-              <button type="button" className="text-xs font-medium text-[var(--accent-primary)]" onClick={() => void savePoint(p.id, { is_active: !p.is_active })}>{p.is_active ? 'Desativar' : 'Ativar'}</button>
-              {p.kind === 'totem' && <TotemSources totem={p} points={points} save={(src) => void savePoint(p.id, { totem_sources: src })} />}
-            </li>
-          ))}
-        </ul>
-        {points.some((p) => p.kind === 'totem') && <p className="text-xs text-[var(--color-text-muted)]">Totem: abra <a className="font-semibold text-[var(--accent-primary)] hover:underline" href="/totem" target="_blank" rel="noreferrer">/totem</a> no computador do totem (logado com um usuário que vende no PDV) e escolha o totem.</p>}
-        <div className="mt-2 grid grid-cols-[minmax(0,1fr)_130px] gap-2">
-          <input className={field} placeholder="Novo ponto (ex.: Quiosque 2)" value={pname} onChange={(e) => setPname(e.target.value)} />
-          <select className={field} value={pkind} onChange={(e) => setPkind(e.target.value as PointKind)}>{(['bilheteria', 'quiosque', 'estacionamento', 'totem'] as PointKind[]).map((k) => <option key={k} value={k}>{k === 'totem' ? 'Totem' : POINT_LABEL[k]}</option>)}</select>
-          <Button className="col-span-2" variant="outline" disabled={pname.trim().length < 2} onClick={() => void savePoint(null, { name: pname, kind: pkind })}><Plus className="h-4 w-4" />Incluir ponto</Button>
-        </div>
-      </section>
-      <section className="overflow-auto rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)]">
-        <div className="flex items-center justify-between p-3"><p className="font-semibold">Produtos</p><Button size="sm" onClick={() => setEdit('new')}><Plus className="h-4 w-4" />Novo produto</Button></div>
-        <table className="w-full min-w-[620px] text-sm">
-          <thead className="text-left text-xs text-[var(--color-text-muted)]"><tr><th className="px-3 py-2">Produto</th><th className="px-3 py-2">Tipo</th><th className="px-3 py-2">Onde vende</th><th className="px-3 py-2 text-right">Preço</th><th className="px-3 py-2 text-right">Estoque</th><th className="px-3 py-2">Situação</th></tr></thead>
-          <tbody>
-            {products.map((p) => (
-              <tr key={p.id} className="cursor-pointer border-t border-[var(--color-border-soft,var(--color-border-card))] hover:bg-[var(--color-surface-hover)]" onClick={() => setEdit(p)}>
-                <td className="px-3 py-2 font-medium"><span className="flex items-center gap-2"><ProductThumb p={p} size={32} /><span>{p.name}{p.code && <span className="ml-1 font-mono text-xs text-[var(--color-text-muted)]">#{p.code}</span>}{p.category && <span className="ml-1 text-xs text-[var(--color-text-muted)]">· {p.category}</span>}</span></span></td>
-                <td className="px-3 py-2 text-xs">{KIND_LABEL[p.kind]}</td><td className="px-3 py-2 text-xs">{p.point_ids?.length ? p.point_ids.map((id) => points.find((x) => x.id === id)?.name ?? '?').join(', ') : p.point_kinds.map((k) => POINT_LABEL[k]).join(', ')}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{p.kind === 'recarga' ? 'livre' : p.sold_by_weight ? `${brl(p.price_cents)}/kg` : brl(p.price_cents)}</td>
-                <td className={`px-3 py-2 text-right tabular-nums ${p.track_stock && (p.stock_qty ?? 0) <= 0 ? 'text-[var(--color-error)]' : ''}`}>{p.track_stock ? (p.stock_qty ?? 0).toLocaleString('pt-BR') : '—'}</td>
-                <td className="px-3 py-2 text-xs">{p.is_active ? 'Ativo' : <span className="text-[var(--color-text-muted)]">Inativo</span>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-      {edit && <ProductDialog product={edit === 'new' ? null : edit} points={points} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
-    </div>
-  );
-}
-
-// foto do produto: reduz para no máx. 600 px (WEBP, ~50 KB) antes de enviar
-async function shrinkImage(f: File): Promise<Blob> {
-  const bmp = await createImageBitmap(f);
-  const k = Math.min(1, 600 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
-  const b = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/webp', 0.85));
-  if (b && b.type === 'image/webp') return b;
-  const j = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.85));
-  if (!j) throw new Error('imagem');
-  return j;
-}
-
-function ProductDialog({ product, points, onClose, onSaved }: { product: Product | null; points: Point[]; onClose: () => void; onSaved: () => void }) {
-  const [name, setName] = useState(product?.name ?? '');
-  const [kind, setKind] = useState<ProductKind>(product?.kind ?? 'produto');
-  const [category, setCategory] = useState(product?.category ?? '');
-  const [price, setPrice] = useState(product ? maskMoney(String(product.price_cents)) : '');
-  const [pk, setPk] = useState<PointKind[]>(product?.point_kinds ?? ['quiosque']);
-  const [pids, setPids] = useState<string[]>(product?.point_ids ?? []);
-  const [active, setActive] = useState(product?.is_active ?? true);
-  const [weight, setWeight] = useState(product?.sold_by_weight ?? false);
-  const [track, setTrack] = useState(product?.track_stock ?? false);
-  const [code, setCode] = useState(product?.code ?? '');
-  const [img, setImg] = useState<string | null>(product?.image_url ?? null);
-  const [imgFile, setImgFile] = useState<Blob | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  const { orgId } = useAppUser();
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
-  const pickImage = async (f: File | undefined) => {
-    if (!f) return;
-    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { toast.error('Use foto JPG, PNG ou WEBP.'); return; }
-    try { const b = await shrinkImage(f); setImgFile(b); setPreview(URL.createObjectURL(b)); }
-    catch { toast.error('Não consegui ler esta imagem.'); }
-  };
-  const [adj, setAdj] = useState('');
-  const [adjKind, setAdjKind] = useState<'entrada' | 'ajuste'>('entrada');
-  const [reason, setReason] = useState('');
-  const [moves, setMoves] = useState<Array<{ kind: string; delta: number; balance_after: number; reason: string | null; created_at: string }>>([]);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (!product?.track_stock) return;
-    void db().from('pdv_stock_moves').select('kind, delta, balance_after, reason, created_at').eq('product_id', product.id).order('id', { ascending: false }).limit(8)
-      .then(({ data }) => setMoves((data ?? []) as typeof moves));
-  }, [product?.id, product?.track_stock]);
-  const save = async () => {
-    setBusy(true);
-    try {
-      const id = await rpc<string>('pdv_product_save', { p_id: product?.id ?? null, p: { name, kind, category, price_cents: kind === 'recarga' ? 0 : parseBRL(price) ?? 0, point_kinds: pk,
-        point_ids: pids.length ? pids : null, is_active: active, sold_by_weight: kind === 'produto' && weight, track_stock: kind === 'produto' && track } });
-      let url = img;
-      if (imgFile) {
-        // bucket público só de fotos de produto (pasta da org); o arquivo antigo fica (nada é apagado do storage)
-        const path = `${orgId}/produtos/${id}-${Date.now()}.${imgFile.type === 'image/webp' ? 'webp' : 'jpg'}`;
-        const sb = getSupabase();
-        const up = await sb.storage.from('whatsapp-hub-pdv').upload(path, imgFile, { contentType: imgFile.type, upsert: false, cacheControl: '31536000' });
-        if (up.error) throw new Error(`Foto não enviada: ${up.error.message}`);
-        url = sb.storage.from('whatsapp-hub-pdv').getPublicUrl(path).data.publicUrl;
-      }
-      if (code.trim() !== (product?.code ?? '') || url !== (product?.image_url ?? null)) await rpc('pdv_product_extra_save', { p_id: id, p_code: code.trim(), p_image_url: url });
-      toast.success('Produto salvo.'); onSaved();
-    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
-  };
-  const doAdjust = async () => {
-    if (!product) return;
-    const n = Number(adj.replace(/[^\d-]/g, ''));
-    try { const bal = await rpc<number>('pdv_stock_adjust', { p_product: product.id, p_qty: adjKind === 'entrada' ? Math.abs(n) : n, p_kind: adjKind, p_reason: reason }); toast.success(`Estoque agora: ${bal.toLocaleString('pt-BR')}`); onSaved(); }
-    catch (e) { toast.error((e as Error).message); }
-  };
-  const ofKind = points.filter((x) => pk.includes(x.kind));
-  return (
-    <Dialog open onClose={onClose} title={product ? 'Editar produto' : 'Novo produto'} widthClass="max-w-xl">
-      <div className="grid gap-3 text-sm">
-        <div className="flex items-center gap-3">
-          {preview ? <img src={preview} alt="" className="h-20 w-20 rounded-xl object-cover" /> : <ProductThumb p={{ kind, name: name || 'Produto', category, image_url: img }} size={80} />}
-          <div className="grid gap-1.5">
-            <span className="text-xs text-[var(--color-text-secondary)]">Foto do produto (aparece no caixa e no totem)</span>
-            <span className="flex flex-wrap gap-2">
-              <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--color-border-card)] px-3 text-sm font-medium hover:bg-[var(--color-surface-hover)]">
-                <ImagePlus className="h-4 w-4" />{img || preview ? 'Trocar foto' : 'Enviar foto'}
-                <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => { void pickImage(e.target.files?.[0]); e.target.value = ''; }} /></label>
-              {(img || preview) && <Button size="sm" variant="ghost" onClick={() => { setImg(null); setImgFile(null); setPreview(null); }}>Tirar foto</Button>}
-            </span>
-          </div>
-        </div>
-        <div className="grid grid-cols-[minmax(0,1fr)_140px] gap-2">
-          <label className="text-xs text-[var(--color-text-secondary)]">Nome<input className={`${field} mt-1`} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></label>
-          <label className="text-xs text-[var(--color-text-secondary)]">Código<input className={`${field} mt-1 font-mono uppercase`} value={code} maxLength={20} placeholder="Ex.: 1004" onChange={(e) => setCode(e.target.value.replace(/[^A-Za-z0-9._-]/g, '').toUpperCase())} /></label>
-        </div>
-        <label className="text-xs text-[var(--color-text-secondary)]">Tipo
-          <select className={`${field} mt-1`} value={kind} disabled={!!product} onChange={(e) => setKind(e.target.value as ProductKind)}>{(Object.keys(KIND_LABEL) as ProductKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></label>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="text-xs text-[var(--color-text-secondary)]">Categoria<input className={`${field} mt-1`} value={category} maxLength={40} placeholder="Bebidas, Lanches…" onChange={(e) => setCategory(e.target.value)} /></label>
-          <label className="text-xs text-[var(--color-text-secondary)]">{weight ? 'Preço por kg' : 'Preço'}<input className={`${field} mt-1`} inputMode="numeric" disabled={kind === 'recarga'} value={kind === 'recarga' ? 'Valor livre' : price} onChange={(e) => setPrice(maskMoney(e.target.value))} /></label>
-        </div>
-        {kind === 'produto' && (
-          <div className="flex flex-wrap gap-4">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={weight} onChange={(e) => setWeight(e.target.checked)} />Vendido por peso (preço por kg)</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={track} onChange={(e) => setTrack(e.target.checked)} />Controlar estoque</label>
-          </div>
-        )}
-        <fieldset className="flex flex-wrap gap-3"><legend className="mb-1 text-xs text-[var(--color-text-secondary)]">Tipo de ponto onde vende</legend>
-          {(['bilheteria', 'quiosque', 'estacionamento'] as PointKind[]).map((k) => (
-            <label key={k} className="flex items-center gap-1.5"><input type="checkbox" checked={pk.includes(k)} onChange={(e) => setPk((x) => (e.target.checked ? [...x, k] : x.filter((y) => y !== k)))} />{POINT_LABEL[k]}</label>
-          ))}
-        </fieldset>
-        {ofKind.length > 1 && (
-          <fieldset className="flex flex-wrap gap-3"><legend className="mb-1 text-xs text-[var(--color-text-secondary)]">Só nestes pontos (nenhum marcado = todos)</legend>
-            {ofKind.map((x) => <label key={x.id} className="flex items-center gap-1.5"><input type="checkbox" checked={pids.includes(x.id)} onChange={(e) => setPids((v) => (e.target.checked ? [...v, x.id] : v.filter((y) => y !== x.id)))} />{x.name}</label>)}
-          </fieldset>
-        )}
-        <label className="flex items-center gap-2"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />Ativo (aparece no caixa)</label>
-        <Button loading={busy} disabled={name.trim().length < 2 || !pk.length || (kind !== 'recarga' && active && !(parseBRL(price) ?? 0))} onClick={() => void save()}>Salvar</Button>
-        {product && kind === 'produto' && (
-          <div className="grid gap-2 rounded-xl bg-[var(--color-surface-hover)] p-3">
-            <p className="font-semibold">Estoque {product.track_stock ? `· ${(product.stock_qty ?? 0).toLocaleString('pt-BR')} ${product.sold_by_weight ? 'g' : 'un'}` : '(sem controle)'}</p>
-            <div className="grid grid-cols-[130px_minmax(0,1fr)] gap-2">
-              <select className={field} value={adjKind} onChange={(e) => setAdjKind(e.target.value as 'entrada' | 'ajuste')}><option value="entrada">Entrada</option><option value="ajuste">Ajuste (+/−)</option></select>
-              <input className={field} inputMode="numeric" placeholder={adjKind === 'entrada' ? 'Quantidade que chegou' : 'Ex.: -12 (perda) ou 5'} value={adj} onChange={(e) => setAdj(e.target.value.replace(/[^\d-]/g, ''))} />
-            </div>
-            <input className={field} placeholder="Motivo (nota fiscal, contagem, avaria…)" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
-            <Button variant="outline" disabled={!Number(adj) || reason.trim().length < 3} onClick={() => void doAdjust()}>Lançar</Button>
-            {moves.length > 0 && <ul className="text-xs">{moves.map((m, i) => <li key={i} className="flex justify-between py-0.5"><span>{fmtD(m.created_at)} · {m.kind}{m.reason ? ` · ${m.reason}` : ''}</span><b className="tabular-nums">{m.delta > 0 ? '+' : ''}{m.delta} → {m.balance_after}</b></li>)}</ul>}
-          </div>
-        )}
       </div>
     </Dialog>
   );

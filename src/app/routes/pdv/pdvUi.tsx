@@ -10,7 +10,13 @@ function iconFor(p: Pick<Product, 'kind' | 'name' | 'category'>): [LucideIcon, s
   if (p.kind === 'recarga') return [Nfc, '#00B9A6'];
   return textIcon(`${p.category ?? ''} ${p.name}`);
 }
-// ícone da aba de categoria do caixa
+// ícone e cor da categoria (aba do caixa, selo da lista de produtos)
+export function catTone(cat: string): [LucideIcon, string] {
+  if (/day ?use|ingresso/i.test(cat)) return [Ticket, '#0057D6'];
+  if (/estacion/i.test(cat)) return [Car, '#EA580C'];
+  if (/recarga|cart[aã]o/i.test(cat)) return [Nfc, '#00A896'];
+  return textIcon(cat);
+}
 export const catIcon = (cat: string): LucideIcon => (/day ?use|ingresso/i.test(cat) ? Ticket : /estacion/i.test(cat) ? Car : /recarga|cart[aã]o/i.test(cat) ? Nfc : textIcon(cat)[0]);
 function textIcon(text: string): [LucideIcon, string] {
   const t = text.toLowerCase();
@@ -44,13 +50,19 @@ export function Chip({ tone, children }: { tone: 'ok' | 'warn' | 'bad' | 'muted'
   return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${cls}`}><span className="h-1.5 w-1.5 rounded-full bg-current" />{children}</span>;
 }
 
-export function KpiTile({ icon: Icon, label, value, sub, color }: { icon: LucideIcon; label: string; value: string; sub?: string; color: string }) {
-  return (
-    <div className="flex items-center gap-4 rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)] p-4">
+export function KpiTile({ icon: Icon, label, value, sub, color, badge, onClick }: { icon: LucideIcon; label: string; value: string; sub?: string; color: string; badge?: ReactNode; onClick?: () => void }) {
+  const body = (
+    <>
       <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full" style={{ background: `${color}1f`, color }}><Icon className="h-6 w-6" /></span>
-      <div className="min-w-0"><p className="text-sm text-[var(--color-text-secondary)]">{label}</p><p className="truncate text-2xl font-bold tabular-nums text-[var(--color-text-primary)]">{value}</p>{sub && <p className="text-xs text-[var(--color-text-muted)]">{sub}</p>}</div>
-    </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm text-[var(--color-text-secondary)]">{label}</p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><p className="truncate text-2xl font-bold tabular-nums text-[var(--color-text-primary)]">{value}</p>{badge}</div>
+        {sub && <p className="truncate text-xs text-[var(--color-text-muted)]" title={sub}>{sub}</p>}
+      </div>
+    </>
   );
+  const cls = 'flex min-w-0 items-center gap-4 rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)] p-4 text-left';
+  return onClick ? <button type="button" onClick={onClick} className={`${cls} hover:border-[var(--accent-primary)]`}>{body}</button> : <div className={cls}>{body}</div>;
 }
 
 export function Panel({ icon: Icon, title, desc, right, children, className = '', id }: { icon?: LucideIcon; title: string; desc?: string; right?: ReactNode; children: ReactNode; className?: string; id?: string }) {
