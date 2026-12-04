@@ -149,6 +149,9 @@ Deno.serve(async (req) => {
       }
 
       const base = await appUrl(caller.orgId, body.app_url);
+      // 04/12/2026: convite registrado no banco antes (handle_new_user recusa conta sem ele)
+      const reg = await db.rpc('auth_invite_register', { p_email: email, p_org: caller.orgId, p_role: role.is_admin ? 'admin' : 'operator', p_source: 'manage-team-member' });
+      if (reg.error) return jsonResponse({ ok: false, error: `Não foi possível registrar o convite: ${reg.error.message}` }, { status: 500 });
       const { data, error } = await authAdmin.auth.admin.inviteUserByEmail(email, {
         data: {
           invited_role: role.is_admin ? 'admin' : 'operator',

@@ -141,7 +141,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       // Convite do admin inicial é best-effort — falha não desfaz a criação.
       let warning: string | undefined;
       if (adminEmail) {
-        const { error: inviteError } = await supabase.auth.admin.inviteUserByEmail(adminEmail, {
+        // 04/12/2026: convite registrado no banco antes (handle_new_user recusa conta sem ele)
+        const { error: regError } = await supabase.schema('whatsapp_hub')
+          .rpc('auth_invite_register', { p_email: adminEmail, p_org: org.id, p_role: 'admin', p_source: 'admin-orgs' });
+        const { error: inviteError } = regError ? { error: regError } : await supabase.auth.admin.inviteUserByEmail(adminEmail, {
           data: { invited_role: 'admin', invited_org_id: org.id },
         });
         if (inviteError) {

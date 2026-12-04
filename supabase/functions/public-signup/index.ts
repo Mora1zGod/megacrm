@@ -166,6 +166,9 @@ Deno.serve(async (req) => {
     // Mesmo caminho do convite (handle_new_user exige invited_org_id +
     // invited_role); o papel é sempre 'operator' até a aprovação definir o perfil.
     const authAdmin = getAuthAdminClient();
+    // 04/12/2026: convite registrado no banco antes (handle_new_user recusa conta sem ele)
+    const reg = await db.rpc('auth_invite_register', { p_email: email, p_org: org.id, p_role: 'operator', p_source: 'public-signup' });
+    if (reg.error) return jsonResponse({ ok: false, error: 'Não foi possível concluir o cadastro agora. Tente de novo em instantes.' }, { status: 500 });
     const { data: created, error: createErr } = await authAdmin.auth.admin.createUser({
       email,
       password,

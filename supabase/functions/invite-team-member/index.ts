@@ -12,7 +12,7 @@
 // ============================================================================
 
 import { requireAdmin, AuthError } from '../_shared/auth.ts';
-import { getAuthAdminClient } from '../_shared/supabase-admin.ts';
+import { getAdminClient, getAuthAdminClient } from '../_shared/supabase-admin.ts';
 import { getCredential } from '../_shared/credentials.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
 
@@ -60,6 +60,9 @@ Deno.serve(async (req) => {
     const appUrl = credUrl || (isValidAppUrl(bodyUrl) ? bodyUrl : '');
     const redirectTo = appUrl ? `${appUrl}/invite` : undefined;
 
+    // 04/12/2026: o convite precisa existir no banco ANTES (handle_new_user recusa conta sem convite registrado pelo servidor).
+    const reg = await getAdminClient().rpc('auth_invite_register', { p_email: email, p_org: caller.orgId, p_role: role, p_source: 'invite-team-member' });
+    if (reg.error) return jsonResponse({ ok: false, error: `Não foi possível registrar o convite: ${reg.error.message}` }, { status: 500 });
     const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
       data: {
         invited_role: role,

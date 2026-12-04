@@ -67,6 +67,8 @@ for line in open(ENV, encoding='utf-8'):
 if not key: sys.exit(f'Não achei a SERVICE_ROLE_KEY em {ENV}. Nada foi feito.')
 
 def criar(email, n):
+    # 04/12/2026: o convite tem de estar registrado no banco antes (handle_new_user recusa conta sem ele)
+    psql(f"select whatsapp_hub.auth_invite_register({lit(email)}, {lit(org_id)}, 'operator', 'totem_usuarios.py');")
     body = json.dumps({'email': email, 'password': senha, 'email_confirm': True,
                        'user_metadata': {'invited_org_id': org_id, 'invited_role': 'operator', 'invited_by': 'totem_usuarios.py', 'full_name': f'Totem {n:02d}'}}).encode()
     req = urllib.request.Request(f'{API}/auth/v1/admin/users', data=body, method='POST',
