@@ -521,14 +521,6 @@ type NavProps = { me: Me | null; portalBase: string; passports: PassportOpt[]; c
 // ---------------------------------------------------------------- computador (≥ 640 px): barra branca no topo (como o cabeçalho do site) + faixa com a foto
 // (04/12/2026: a barra azul da esquerda saiu a pedido do Gabriel; o menu virou o cabeçalho, o sino abre os avisos e o menu do sócio
 // fica fora de qualquer overflow-hidden — antes ele abria por trás do conteúdo)
-const SIDE = [
-  { to: 'inicio', t: 'Início', icon: Home },
-  { to: 'agendamento', t: 'Agendamentos', icon: CalendarDays },
-  { to: 'integrantes', t: 'Integrantes', icon: Users },
-  { to: 'pagamentos', t: 'Pagamentos', icon: CreditCard },
-  { to: 'documentos', t: 'Documentos', icon: FileText },
-  { to: 'estacionamento', t: 'Estacionamento', icon: Car },
-] as const;
 function useEscClose(open: boolean, close: () => void) {
   useEffect(() => {
     if (!open) return;
@@ -536,30 +528,22 @@ function useEscClose(open: boolean, close: () => void) {
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   }, [open, close]);
 }
-function DesktopBar({ logo, me, api, portalBase, active, passports, current, switching, onSwitch, onLogout }: NavProps & { logo: string; api: Api; active: string }) {
+// 04/12/2026: sem o menu de texto (as telas trocam pelos atalhos do topo fixo — DesktopHeader); logo = Início, ícone de suporte (WhatsApp)
+// ao lado do sino; menu do sócio só com o passaporte (trocar) e Sair.
+function DesktopBar({ logo, me, api, portalBase, passports, current, switching, onSwitch, onLogout }: NavProps & { logo: string; api: Api; active: string }) {
   const [open, setOpen] = useState(false);
   useEscClose(open, useCallback(() => setOpen(false), []));
   const wa = supportHref(me);
-  const link = (on: boolean) => `relative inline-flex h-16 shrink-0 items-center gap-2 px-2.5 text-[14px] font-bold transition-colors xl:px-3.5 ${on ? 'text-[#1b5fc8] after:absolute after:inset-x-2 after:bottom-0 after:h-[3px] after:rounded-full after:bg-[#1b5fc8]' : 'text-[#0a2350] hover:text-[#1b5fc8]'}`;
   return (
     <header className="sticky top-0 z-50 hidden border-b border-[#e6ebf2] bg-white/95 backdrop-blur sm:block">
       <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center gap-3 px-6 lg:px-8">
         <Link to={`${portalBase}/inicio`} aria-label="Início" className="shrink-0"><LogoBox src={logo} className="h-11" /></Link>
-        <nav aria-label="Menu do portal" className="ml-2 flex min-w-0 flex-1 items-center overflow-x-auto [scrollbar-width:none] lg:ml-4">
-          {SIDE.map((m) => {
-            const Icon = m.icon; const on = active === m.to;
-            const off = m.to === 'estacionamento' && me && !me.features.parking;
-            return (
-              <Link key={m.to} to={`${portalBase}/${m.to}`} aria-current={on ? 'page' : undefined} title={m.t} className={link(on)}>
-                <Icon className="h-[18px] w-[18px] shrink-0 lg:hidden xl:block" strokeWidth={on ? 2.3 : 1.9} />
-                <span className="hidden lg:inline">{m.t}</span>
-                {off && <span className="hidden rounded-full bg-[#eef4fc] px-1.5 py-0.5 text-[10px] font-bold text-[#1b5fc8] lg:inline">Em breve</span>}
-              </Link>
-            );
-          })}
-          {wa && <a href={wa} target="_blank" rel="noopener noreferrer" title="Suporte e ajuda" className={link(false)}><Headset className="h-[18px] w-[18px] shrink-0 lg:hidden xl:block" strokeWidth={1.9} /><span className="hidden lg:inline">Suporte</span></a>}
-        </nav>
+        <div className="flex-1" />
         <div className="flex shrink-0 items-center gap-2.5">
+          {wa && (
+            <a href={wa} target="_blank" rel="noopener noreferrer" aria-label="Suporte no WhatsApp" title="Suporte no WhatsApp"
+              className="grid h-11 w-11 place-items-center rounded-full border border-[#d3e2f0] bg-white text-[#0a2350] hover:bg-[#eef4fc]"><Headset className="h-5 w-5" /></a>
+          )}
           <NotifBell me={me} api={api} portalBase={portalBase} />
           <div className="relative">
             <button type="button" onClick={() => setOpen((x) => !x)} aria-expanded={open} aria-haspopup="menu" className="flex h-11 max-w-[220px] cursor-pointer items-center gap-2 rounded-full border border-[#d3e2f0] bg-white pl-1.5 pr-3 text-[#0a2350] hover:bg-[#eef4fc]">
@@ -578,8 +562,6 @@ function DesktopBar({ logo, me, api, portalBase, active, passports, current, swi
                         {passports.map((p) => <option key={p.id} value={p.id}>Passaporte nº {p.titulo ?? '—'}{p.plan ? ` · ${p.plan}` : ''}</option>)}
                       </select></label>
                   )}
-                  <Link to={`${portalBase}/integrantes`} onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold hover:bg-[#eef4fc]"><Users className="h-4 w-4 text-[#1b5fc8]" />Integrantes do plano</Link>
-                  <Link to={`${portalBase}/documentos`} onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold hover:bg-[#eef4fc]"><FileText className="h-4 w-4 text-[#1b5fc8]" />Meus documentos</Link>
                   <button type="button" onClick={() => { setOpen(false); onLogout(); }} className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-[#b53a1d] hover:bg-[#fdeee9]"><LogOut className="h-4 w-4" />Sair</button>
                 </div>
               </>

@@ -1463,6 +1463,8 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   `aria-current`). Os atalhos navegam com `state.keepScroll` e o efeito de rolagem do `SitePublic` respeita isso (a tela não pula para o
   topo). `DesktopTop` tem a mesma altura em todas as telas. `DesktopHome` virou só os quadros do Início (visitas + pagamentos).
   Celular segue no modelo de app (barra embaixo). Teste: `pw/pw_portal10.js`.
+- Barra do topo do portal no computador (04/12/2026): SEM o menu de texto (as telas trocam pelos atalhos do topo fixo); logo = Início;
+  ícone de suporte (WhatsApp, `supportHref`) ao lado do sino; menu do sócio só com o passaporte (trocar) e Sair. Teste: `pw/pw_portal11.js`.
 
 ## Taxa de manutenção dos sócios (03/12/2026) — `20261203680000_manutencao_socios.sql`, Parque → Portal do associado → Manutenção
 - `soc_maint_config` (1 por org; leitura socios.view, gravação só `soc_maint_config_save(p)` com socios.finance): ligada/desligada (nasce
