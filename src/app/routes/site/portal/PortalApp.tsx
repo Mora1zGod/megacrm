@@ -16,7 +16,7 @@ import { useCaptcha } from '@/components/Captcha';
 import { publicHost, SITE_HOME } from '@/lib/publicHosts';
 import { printHtml, renderDocHtml, renderPolicyHtml, type DocTemplate } from '../../socios/docTemplates';
 import type { Dependent } from '../../socios/sociosShared';
-import { DocViewer, ProtectedPdf, clampZoom } from '@/components/doc-viewer/DocViewer';
+import { ProtectedPdf, clampZoom } from '@/components/doc-viewer/DocViewer';
 
 const TOKEN_KEY = 'amai_portal_token';
 const DEVICE_KEY = 'amai_portal_device';
@@ -1571,6 +1571,7 @@ function useDocOpener(api: Api) {
   const [busy, setBusy] = useState<string | null>(null);
   const [view, setView] = useState<{ title: string; html: string; print: boolean } | null>(null);
   const [pdf, setPdf] = useState<{ title: string; url: string } | null>(null);
+  const [zoom, setZoom] = useState(1);
   useEffect(() => () => { if (pdf?.url.startsWith('blob:')) URL.revokeObjectURL(pdf.url); }, [pdf]);
   type DocResp = { url?: string; title?: string; pdf?: string; doc?: { title: string; subtitle?: string; version?: string; body: string; header_right?: string; footer?: string };
     contract?: { template: Pick<DocTemplate, 'title' | 'subtitle' | 'blocks' | 'version' | 'version_label' | 'status' | 'kind'>; vars: Record<string, string>; deps: Dependent[]; footer: string } };
@@ -1580,18 +1581,33 @@ function useDocOpener(api: Api) {
     setBusy(null);
     if (!r.ok) { setErr(r.error); return; }
     // PDF oficial (política): o próprio documento do jurídico, no visualizador — sem baixar e sem outra aba
-    if (r.pdf) { setPdf({ title: r.title ?? 'Documento', url: pdfBlobUrl(r.pdf) }); return; }
+    if (r.pdf) { setZoom(1); setPdf({ title: r.title ?? 'Documento', url: pdfBlobUrl(r.pdf) }); return; }
     // contrato: SÓ visualizar (Gabriel, 03/12/2026) — sem botão de imprimir e com a impressão bloqueada no quadro e na página
     if (r.contract) { setView({ title: 'Contrato', html: noPrint(renderDocHtml(r.contract.template, r.contract.vars, r.contract.deps, r.contract.footer)), print: false }); return; }
     // nenhum documento se imprime/baixa pelo portal (Gabriel, 03/12/2026) — só visualizar
     if (r.doc) { setView({ title: r.doc.title, html: noPrint(renderPolicyHtml(r.doc)), print: false }); return; }
     if (!r.url || !/^https:\/\//.test(r.url)) { setErr('Documento indisponível.'); return; }
     // PDF enviado pela equipe: também só no visualizador (nada se baixa pelo portal)
-    setPdf({ title: r.title ?? 'Documento', url: r.url });
+    setZoom(1); setPdf({ title: r.title ?? 'Documento', url: r.url });
   };
+  // PDF (política oficial / PDF da equipe) abre no MESMO quadro dos outros documentos (04/12/2026, Gabriel) — só as páginas
+  // desenhadas, sem texto selecionável, sem baixar, sem imprimir; −/+ de zoom
   const node = (
     <>
-      {pdf && <DocViewer files={[{ url: pdf.url, mime: 'application/pdf', name: pdf.title }]} index={0} onClose={() => setPdf(null)} />}
+      {pdf && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0a2350]/50 p-3" role="dialog" aria-modal="true" aria-label={pdf.title} onClick={() => setPdf(null)} {...NO_COPY}>
+          <style>{'@media print{body{display:none!important}}'}</style>
+          <div className="flex h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl [-webkit-user-select:none] [user-select:none]" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 border-b border-[#e1e8f1] px-4 py-3">
+              <p className="min-w-0 flex-1 truncate font-display font-bold text-[#0a2350]">{pdf.title}</p>
+              <button type="button" aria-label="Diminuir" onClick={() => setZoom((z) => clampZoom(z / 1.25))} className="grid h-8 w-8 cursor-pointer place-items-center rounded-full border border-[#d3e2f0] text-lg font-bold text-[#1b5fc8] hover:bg-[#eef4fc]">−</button>
+              <button type="button" aria-label="Ampliar" onClick={() => setZoom((z) => clampZoom(z * 1.25))} className="grid h-8 w-8 cursor-pointer place-items-center rounded-full border border-[#d3e2f0] text-lg font-bold text-[#1b5fc8] hover:bg-[#eef4fc]">+</button>
+              <button type="button" onClick={() => setPdf(null)} aria-label="Fechar" className="grid h-8 w-8 cursor-pointer place-items-center rounded-full text-[#12243d]/60 hover:bg-[#f2f6fb]"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="min-h-0 flex-1 bg-[#eef2f7]"><ProtectedPdf url={pdf.url} zoom={zoom} setZoom={setZoom} /></div>
+          </div>
+        </div>
+      )}
       {view && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0a2350]/50 p-3" role="dialog" aria-modal="true" aria-label={view.title} onClick={() => setView(null)}>
           <div className="flex h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>

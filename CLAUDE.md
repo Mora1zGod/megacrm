@@ -1629,4 +1629,5 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - Portal no computador, Início (04/12/2026, modelos do Gabriel): sem a faixa com foto (o nome "Portal do Associado" vai na barra, ao
   lado do logo); cartão do plano sem o "Plano" repetido e com a foto do parque ao lado; quadros Próxima visita + Integrantes |
   Pagamentos (último pago + próximas, "Pagar agora") | Meus documentos (abre aqui mesmo — `useDocOpener`, o mesmo da tela Documentos).
-  Faixa "Aproveite ao máximo" só no celular. Teste: `pw/pw_portal12.js`.
+  Faixa "Aproveite ao máximo" só no celular. PDF (política oficial) abre no MESMO quadro dos outros documentos (`ProtectedPdf`, −/+), não
+  mais no visualizador de tela cheia. Testes: `pw/pw_portal12.js`, `pw/pw_portal13.js`.
