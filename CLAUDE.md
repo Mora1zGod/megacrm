@@ -1452,6 +1452,12 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   sino e menu do usuário (`DesktopTop`: trocar passaporte, integrantes, documentos, sair); Início = `DesktopHome` (cartão do plano com a arte do
   cartão — arara Teco —, atalhos com "Agendar Visita" verde, Próximas Visitas pela ação `visits`, Últimos Pagamentos pela `payments`) + faixa do plano.
   Celular continua no modelo de app. Teste: `pw_portal8.js` (390/768/1366/1920).
+- Portal no computador, cabeçalho novo (04/12/2026): a barra azul da esquerda saiu; `DesktopBar` = barra branca fixa no topo (logo + menu
+  Início/Agendamentos/Integrantes/Pagamentos/Documentos/Estacionamento/Suporte, sino, menu do sócio) e `DesktopTop` = faixa com a foto
+  ("Portal do Associado AMAI PARK"). O menu do sócio abria por trás do conteúdo (estava dentro de `overflow-hidden`). Sino (`NotifBell`,
+  computador e celular) abre AVISOS: parcela vencida, parcela vencendo em 7 dias, próxima visita, contrato não ativo — antes só levava
+  para Pagamentos. Esc fecha. Site: o efeito de rolar para o `#hash` depende também do `location.key` (clicar "Garantir meu AMAI PRIME"
+  com o endereço já em #simular não fazia nada). Testes: `pw/pw_portal9.js`, `pw/pw_simular.js`.
 
 ## Taxa de manutenção dos sócios (03/12/2026) — `20261203680000_manutencao_socios.sql`, Parque → Portal do associado → Manutenção
 - `soc_maint_config` (1 por org; leitura socios.view, gravação só `soc_maint_config_save(p)` com socios.finance): ligada/desligada (nasce

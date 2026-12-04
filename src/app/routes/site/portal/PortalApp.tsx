@@ -316,13 +316,13 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
   const logout = async () => { await api({ action: 'logout' }); onSignOut(); };
   const active = loc.pathname.split('/portal/')[1]?.split('/')[0] || 'inicio';
   // celular: topo próprio (herói no Início, barra azul nas outras) + barra de navegação embaixo, no modelo de app
-  const mobileActions = <MobileActions me={me} portalBase={portalBase} passports={passports} current={current} switching={switching} onSwitch={switchTo} onLogout={logout} />;
+  const mobileActions = <MobileActions me={me} api={api} portalBase={portalBase} passports={passports} current={current} switching={switching} onSwitch={switchTo} onLogout={logout} />;
   const title = MENU.find((m) => m.to === active)?.t ?? '';
   return (
-    <div className="amai-site amai-portal min-h-dvh bg-[#f6f7fb] sm:flex">
-      <DesktopSide logo={logo} portalBase={portalBase} active={active} me={me} onLogout={logout} />
-      <div className="min-w-0 flex-1">
-      <DesktopTop me={me} portalBase={portalBase} active={active} passports={passports} current={current} switching={switching} onSwitch={switchTo} onLogout={logout} />
+    <div className="amai-site amai-portal min-h-dvh bg-[#f6f7fb]">
+      <DesktopBar logo={logo} me={me} api={api} portalBase={portalBase} active={active} passports={passports} current={current} switching={switching} onSwitch={switchTo} onLogout={logout} />
+      <div className="min-w-0">
+      <DesktopTop active={active} />
       <main className="mx-auto w-full max-w-[1400px] px-3 pb-28 pt-0 sm:px-6 sm:pb-10 sm:pt-6 lg:px-8">
       {me?.staff && (
         <p role="status" className="mb-3 flex items-center gap-2 rounded-xl border border-[#f6c60e] bg-[#fff8db] px-3 py-2 text-sm font-semibold text-[#5c4500]">
@@ -409,7 +409,9 @@ function AddendumGate({ api, onDone, onLogout }: { api: Api; onDone: () => void;
 // ---------------------------------------------------------------- celular: perfil, barra de baixo e "Mais"
 type PassportOpt = { id: string; titulo: string | null; plan: string | null };
 type NavProps = { me: Me | null; portalBase: string; passports: PassportOpt[]; current: string; switching: boolean; onSwitch: (id: string) => void; onLogout: () => void };
-// ---------------------------------------------------------------- computador (≥ 640 px): menu azul à esquerda + topo com a foto do parque
+// ---------------------------------------------------------------- computador (≥ 640 px): barra branca no topo (como o cabeçalho do site) + faixa com a foto
+// (04/12/2026: a barra azul da esquerda saiu a pedido do Gabriel; o menu virou o cabeçalho, o sino abre os avisos e o menu do sócio
+// fica fora de qualquer overflow-hidden — antes ele abria por trás do conteúdo)
 const SIDE = [
   { to: 'inicio', t: 'Início', icon: Home },
   { to: 'agendamento', t: 'Agendamentos', icon: CalendarDays },
@@ -418,57 +420,48 @@ const SIDE = [
   { to: 'documentos', t: 'Documentos', icon: FileText },
   { to: 'estacionamento', t: 'Estacionamento', icon: Car },
 ] as const;
-function DesktopSide({ logo, portalBase, active, me, onLogout }: { logo: string; portalBase: string; active: string; me: Me | null; onLogout: () => void }) {
-  const wa = supportHref(me);
-  const item = (on: boolean) => `group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors lg:px-3.5 ${on ? 'bg-white text-[#0a3a8c] shadow-md' : 'text-white/90 hover:bg-white/10'}`;
-  return (
-    <aside className="sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col bg-gradient-to-b from-[#0a3a8c] via-[#1452b4] to-[#1b5fc8] px-2.5 py-4 text-white sm:flex lg:w-60 lg:px-4">
-      <Link to={`${portalBase}/inicio`} aria-label="Início" className="mx-auto mb-6 grid place-items-center rounded-2xl bg-white/95 p-2 shadow-lg lg:w-full lg:py-3"><LogoBox src={logo} className="h-9 lg:h-12" /></Link>
-      <nav aria-label="Menu do portal" className="flex flex-1 flex-col gap-1">
-        {SIDE.map((m) => {
-          const Icon = m.icon; const on = active === m.to;
-          const off = m.to === 'estacionamento' && me && !me.features.parking;
-          return (
-            <Link key={m.to} to={`${portalBase}/${m.to}`} aria-current={on ? 'page' : undefined} title={m.t} className={item(on)}>
-              <Icon className="mx-auto h-5 w-5 shrink-0 lg:mx-0" strokeWidth={on ? 2.2 : 1.8} />
-              <span className="hidden min-w-0 flex-1 truncate lg:block">{m.t}</span>
-              {off && <span className="hidden rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] font-bold lg:inline">Em breve</span>}
-            </Link>
-          );
-        })}
-        {wa && <a href={wa} target="_blank" rel="noopener noreferrer" title="Suporte e ajuda" className={item(false)}><Headset className="mx-auto h-5 w-5 shrink-0 lg:mx-0" strokeWidth={1.8} /><span className="hidden lg:block">Suporte e Ajuda</span></a>}
-      </nav>
-      <button type="button" onClick={onLogout} title="Sair" className={`${item(false)} w-full cursor-pointer`}><LogOut className="mx-auto h-5 w-5 shrink-0 lg:mx-0" /><span className="hidden lg:block">Sair</span></button>
-    </aside>
-  );
+function useEscClose(open: boolean, close: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
+  }, [open, close]);
 }
-function DesktopTop({ me, portalBase, active, passports, current, switching, onSwitch, onLogout }: NavProps & { active: string }) {
+function DesktopBar({ logo, me, api, portalBase, active, passports, current, switching, onSwitch, onLogout }: NavProps & { logo: string; api: Api; active: string }) {
   const [open, setOpen] = useState(false);
-  const overdue = (me?.member.overdue_installments ?? 0) > 0;
-  const home = active === 'inicio';
+  useEscClose(open, useCallback(() => setOpen(false), []));
+  const wa = supportHref(me);
+  const link = (on: boolean) => `relative inline-flex h-16 shrink-0 items-center gap-2 px-2.5 text-[14px] font-bold transition-colors xl:px-3.5 ${on ? 'text-[#1b5fc8] after:absolute after:inset-x-2 after:bottom-0 after:h-[3px] after:rounded-full after:bg-[#1b5fc8]' : 'text-[#0a2350] hover:text-[#1b5fc8]'}`;
   return (
-    <header className={`relative hidden overflow-hidden text-white sm:block ${home ? 'h-40 lg:h-44' : 'h-20'}`}>
-      <img src="/site/img/complexo-toboaguas.jpg" alt="" className="absolute inset-0 h-full w-full object-cover object-[center_40%]" />
-      <div className="absolute inset-0 bg-gradient-to-r from-[#0a3a8c]/95 via-[#1b5fc8]/75 to-[#1b5fc8]/10" />
-      <div className="relative mx-auto flex h-full w-full max-w-[1400px] items-start gap-4 px-6 pt-5 lg:px-8">
-        <div className={home ? 'pt-3' : 'pt-1.5'}>
-          <p className={`font-display font-bold leading-tight drop-shadow ${home ? 'text-[30px] lg:text-[34px]' : 'text-2xl'}`}>Portal do Associado <span className="text-[#f6c60e]">AMAI Park</span></p>
-          {home && <p className="mt-1 text-[15px] text-white/90">Seu passaporte, visitas e pagamentos num lugar só.</p>}
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-3">
-          <Link to={`${portalBase}/pagamentos`} aria-label={overdue ? 'Avisos: parcela vencida' : 'Avisos'} className="relative grid h-11 w-11 place-items-center rounded-full bg-white text-[#0a2350] shadow-md hover:bg-[#eef4fc]">
-            <Bell className="h-5 w-5" />{overdue && <span className="absolute right-2.5 top-2.5 h-2.5 w-2.5 rounded-full bg-[#ef3b30] ring-2 ring-white" />}
-          </Link>
+    <header className="sticky top-0 z-50 hidden border-b border-[#e6ebf2] bg-white/95 backdrop-blur sm:block">
+      <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center gap-3 px-6 lg:px-8">
+        <Link to={`${portalBase}/inicio`} aria-label="Início" className="shrink-0"><LogoBox src={logo} className="h-11" /></Link>
+        <nav aria-label="Menu do portal" className="ml-2 flex min-w-0 flex-1 items-center overflow-x-auto [scrollbar-width:none] lg:ml-4">
+          {SIDE.map((m) => {
+            const Icon = m.icon; const on = active === m.to;
+            const off = m.to === 'estacionamento' && me && !me.features.parking;
+            return (
+              <Link key={m.to} to={`${portalBase}/${m.to}`} aria-current={on ? 'page' : undefined} title={m.t} className={link(on)}>
+                <Icon className="h-[18px] w-[18px] shrink-0 lg:hidden xl:block" strokeWidth={on ? 2.3 : 1.9} />
+                <span className="hidden lg:inline">{m.t}</span>
+                {off && <span className="hidden rounded-full bg-[#eef4fc] px-1.5 py-0.5 text-[10px] font-bold text-[#1b5fc8] lg:inline">Em breve</span>}
+              </Link>
+            );
+          })}
+          {wa && <a href={wa} target="_blank" rel="noopener noreferrer" title="Suporte e ajuda" className={link(false)}><Headset className="h-[18px] w-[18px] shrink-0 lg:hidden xl:block" strokeWidth={1.9} /><span className="hidden lg:inline">Suporte</span></a>}
+        </nav>
+        <div className="flex shrink-0 items-center gap-2.5">
+          <NotifBell me={me} api={api} portalBase={portalBase} />
           <div className="relative">
-            <button type="button" onClick={() => setOpen((x) => !x)} aria-expanded={open} className="flex h-11 max-w-[260px] cursor-pointer items-center gap-2 rounded-full bg-white pl-1.5 pr-3 text-[#0a2350] shadow-md hover:bg-[#eef4fc]">
+            <button type="button" onClick={() => setOpen((x) => !x)} aria-expanded={open} aria-haspopup="menu" className="flex h-11 max-w-[220px] cursor-pointer items-center gap-2 rounded-full border border-[#d3e2f0] bg-white pl-1.5 pr-3 text-[#0a2350] hover:bg-[#eef4fc]">
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#1b5fc8] text-sm font-bold text-white">{(me?.member.first_name ?? '?').slice(0, 1).toUpperCase()}</span>
               <span className="min-w-0 truncate text-sm font-bold">{me?.member.first_name ?? ''}</span>
               <ChevronRight className={`h-4 w-4 shrink-0 transition-transform ${open ? '-rotate-90' : 'rotate-90'}`} />
             </button>
             {open && (
               <>
-                <button type="button" aria-label="Fechar" className="fixed inset-0 z-40 cursor-default" onClick={() => setOpen(false)} />
-                <div className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-[#e1e8f1] bg-white p-2 text-[#0a2350] shadow-2xl">
+                <button type="button" aria-label="Fechar" className="fixed inset-0 z-[60] cursor-default" onClick={() => setOpen(false)} />
+                <div role="menu" className="absolute right-0 top-full z-[70] mt-2 w-80 rounded-2xl border border-[#e1e8f1] bg-white p-2 text-[#0a2350] shadow-2xl">
                   {me && <p className="px-3 pb-2 pt-1 text-sm"><span className="block font-bold">{me.member.name}</span><span className="text-[#12243d]/60">{me.member.plan ?? 'AMAI'}{me.member.titulo ? ` · nº ${me.member.titulo}` : ''}</span></p>}
                   {passports.length > 1 && (
                     <label className="mx-1 mb-1 flex items-center gap-2 rounded-xl border border-[#d3e2f0] px-3 py-2 text-sm font-semibold"><ArrowLeftRight className="h-4 w-4 shrink-0" />
@@ -488,19 +481,87 @@ function DesktopTop({ me, portalBase, active, passports, current, switching, onS
     </header>
   );
 }
+function DesktopTop({ active }: { active: string }) {
+  const home = active === 'inicio';
+  return (
+    <div className={`relative hidden overflow-hidden text-white sm:block ${home ? 'h-36 lg:h-40' : 'h-16'}`}>
+      <img src="/site/img/complexo-toboaguas.jpg" alt="" className="absolute inset-0 h-full w-full object-cover object-[center_40%]" />
+      <div className="absolute inset-0 bg-gradient-to-r from-[#0a3a8c]/95 via-[#1b5fc8]/75 to-[#1b5fc8]/10" />
+      <div className={`relative mx-auto flex h-full w-full max-w-[1400px] flex-col justify-center px-6 lg:px-8`}>
+        <p className={`font-display font-bold leading-tight drop-shadow ${home ? 'text-[30px] lg:text-[34px]' : 'text-xl'}`}>Portal do Associado <span className="text-[#f6c60e]">AMAI PARK</span></p>
+        {home && <p className="mt-1 text-[15px] text-white/90">Seu passaporte, visitas e pagamentos num lugar só.</p>}
+      </div>
+    </div>
+  );
+}
+
+// Sino: avisos de verdade (parcela vencida/vencendo, visita de hoje/próxima, contrato) — não leva mais direto para Pagamentos
+type Aviso = { k: string; tone: 'bad' | 'warn' | 'info'; t: string; s?: string; to: string };
+function NotifBell({ me, api, portalBase, mobile = false }: { me: Me | null; api: Api; portalBase: string; mobile?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<Aviso[] | null>(null);
+  const overdue = me?.member.overdue_installments ?? 0;
+  useEscClose(open, useCallback(() => setOpen(false), []));
+  useEffect(() => {
+    if (!open || list || !me) return;
+    void (async () => {
+      const out: Aviso[] = [];
+      const [pr, vr] = await Promise.all([
+        api<{ today: string; installments: Inst[] }>({ action: 'payments' }),
+        me.features.visits ? api<{ today: string; visits: Visit[] }>({ action: 'visits' }) : Promise.resolve(null),
+      ]);
+      const today = (pr.ok ? pr.today : null) ?? new Date(Date.now() - 5 * 3600_000).toISOString().slice(0, 10);
+      if (overdue > 0) out.push({ k: 'venc', tone: 'bad', t: `${overdue} parcela(s) vencida(s)`, s: 'Pague para continuar entrando no parque.', to: 'pagamentos' });
+      if (pr.ok) {
+        const lim = new Date(Date.parse(`${today}T12:00:00Z`) + 7 * 86400_000).toISOString().slice(0, 10);
+        for (const i of pr.installments.filter((x) => x.status === 'aberta' && x.due_date >= today && x.due_date <= lim).slice(0, 3)) {
+          out.push({ k: `p${i.id}`, tone: 'warn', t: `${i.label || `Parcela ${i.number}`} vence ${i.due_date === today ? 'hoje' : `em ${fmtD(i.due_date)}`}`, s: brl(i.amount_cents), to: 'pagamentos' });
+        }
+      }
+      if (vr && vr.ok) {
+        const nx = vr.visits.filter((v) => v.status === 'agendada' && v.visit_date >= vr.today).sort((a, b) => a.visit_date.localeCompare(b.visit_date))[0];
+        if (nx) out.push({ k: 'vis', tone: 'info', t: nx.visit_date === vr.today ? 'Sua visita é hoje!' : `Próxima visita: ${fmtD(nx.visit_date)}`, s: `${nx.people_count} pessoa(s)`, to: 'agendamento' });
+      }
+      if (me.member.contract_status && me.member.contract_status !== 'vigente') out.push({ k: 'ct', tone: 'warn', t: 'Contrato ainda não está ativo', s: 'Fale com a Central de Atendimento.', to: 'documentos' });
+      setList(out);
+    })();
+  }, [open, list, me, api, overdue]);
+  const dot = { bad: 'bg-[#ef3b30]', warn: 'bg-[#f6a400]', info: 'bg-[#1b5fc8]' };
+  return (
+    <div className={mobile ? '' : 'relative'}>
+      <button type="button" onClick={() => setOpen((x) => !x)} aria-expanded={open} aria-label={overdue ? 'Avisos: parcela vencida' : 'Avisos'}
+        className={`relative grid h-11 w-11 cursor-pointer place-items-center rounded-full text-[#0a2350] ${mobile ? 'bg-white shadow-md' : 'border border-[#d3e2f0] bg-white hover:bg-[#eef4fc]'}`}>
+        <Bell className="h-5 w-5" />{overdue > 0 && <span className="absolute right-2.5 top-2.5 h-2.5 w-2.5 rounded-full bg-[#ef3b30] ring-2 ring-white" />}
+      </button>
+      {open && (
+        <>
+          <button type="button" aria-label="Fechar" className="fixed inset-0 z-[60] cursor-default" onClick={() => setOpen(false)} />
+          <div role="dialog" aria-label="Avisos" className={`z-[70] rounded-2xl border border-[#e1e8f1] bg-white p-2 text-[#0a2350] shadow-2xl ${mobile ? 'fixed inset-x-3 top-[calc(env(safe-area-inset-top)+4.5rem)]' : 'absolute right-0 top-full mt-2 w-80'}`}>
+            <p className="px-3 pb-1 pt-1.5 font-display text-base font-bold">Avisos</p>
+            {!list ? <div className="grid h-20 place-items-center"><Loader2 className="h-5 w-5 animate-spin text-[#1b5fc8]" /></div>
+              : !list.length ? <p className="px-3 py-4 text-sm text-[#12243d]/65">Nenhum aviso por enquanto. Está tudo em dia! ✅</p>
+                : list.map((a) => (
+                  <Link key={a.k} to={`${portalBase}/${a.to}`} onClick={() => setOpen(false)} className="flex items-start gap-3 rounded-xl px-3 py-2.5 hover:bg-[#eef4fc]">
+                    <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${dot[a.tone]}`} />
+                    <span className="min-w-0"><span className="block text-sm font-bold">{a.t}</span>{a.s && <span className="block text-xs text-[#12243d]/65">{a.s}</span>}</span>
+                  </Link>
+                ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 function supportHref(me: Me | null) {
   const d = (me?.whatsapp ?? '').replace(/\D/g, '');
   return d.length >= 10 ? `https://wa.me/${d.startsWith('55') ? d : `55${d}`}` : null;
 }
-function MobileActions({ me, portalBase, ...rest }: NavProps) {
+function MobileActions({ me, api, portalBase, ...rest }: NavProps & { api: Api }) {
   const [open, setOpen] = useState(false);
-  const overdue = (me?.member.overdue_installments ?? 0) > 0;
   return (
     <div className="flex shrink-0 items-center gap-2 sm:hidden">
-      <Link to={`${portalBase}/pagamentos`} aria-label={overdue ? 'Avisos: parcela vencida' : 'Avisos'} className="relative grid h-11 w-11 place-items-center rounded-full bg-white text-[#0a2350] shadow-md">
-        <Bell className="h-5 w-5" />{overdue && <span className="absolute right-2.5 top-2.5 h-2.5 w-2.5 rounded-full bg-[#ef3b30] ring-2 ring-white" />}
-      </Link>
+      <NotifBell me={me} api={api} portalBase={portalBase} mobile />
       <button type="button" aria-label="Minha conta" onClick={() => setOpen(true)} className="grid h-11 w-11 place-items-center rounded-full bg-white text-[#0a2350] shadow-md"><UserRound className="h-5 w-5" /></button>
       {open && <MoreSheet me={me} portalBase={portalBase} {...rest} onClose={() => setOpen(false)} />}
     </div>

@@ -61,11 +61,12 @@ export default function SitePublic({ hostSlug }: { hostSlug?: string } = {}) {
     }
   }, [data, content]);
 
-  const { pathname, hash } = useLocation();
+  // `key` muda a cada clique: "Garantir meu AMAI PRIME" (#simular) com o endereço JÁ em #simular não fazia nada (hash igual = efeito não rodava)
+  const { pathname, hash, key } = useLocation();
   useEffect(() => {
     if (hash) { window.setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth' }), 80); return; }
     window.scrollTo(0, 0);
-  }, [pathname, hash, !!data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pathname, hash, key, !!data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (err) {
     return (
