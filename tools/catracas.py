@@ -18,6 +18,7 @@ import os, re, subprocess, sys
 
 APLICAR = '--aplicar' in sys.argv
 REENVIAR = '--reenviar' in sys.argv
+COM_TESTES = '--com-testes' in sys.argv   # cadastra Catraca 1–6 mesmo existindo as catracas de teste (que ficam como estão)
 ORG_ARG = sys.argv[sys.argv.index('--org') + 1] if '--org' in sys.argv and sys.argv.index('--org') + 1 < len(sys.argv) else None
 API = 'https://api-crm.amaipark.com'
 PS1 = '/root/catracas_rede.ps1'
@@ -86,15 +87,16 @@ faltam = [c for c in CATRACAS if c[0] not in por_num]
 if faltam:
     print(f'\nCatracas da lista que NÃO estão no CRM: {", ".join("Catraca " + str(c[0]) for c in faltam)}')
     outras = [d[1] for d in devs if d[2] == 'catraca' and num(d[1]) is None]
-    if APLICAR and outras:
+    if APLICAR and outras and not COM_TESTES:
         print(f'  NÃO cadastrei: já existem catracas no CRM com outro nome ({", ".join(outras)}). Renomeie para "Catraca N" na tela')
-        print('  (Catracas e acessos) se forem as mesmas, ou me mande esta saída. Nada foi alterado.')
+        print('  (Catracas e acessos) se forem as mesmas, ou rode com --aplicar --com-testes para cadastrar as 6 novas. Nada foi alterado.')
     elif APLICAR:
         comp = psql(f"select id from whatsapp_hub.fin_companies where org_id = {lit(ORG)} order by is_default desc, coalesce(is_active,true) desc, created_at limit 1;")
         if not comp: sys.exit('A organização não tem empresa (estabelecimento) cadastrada no Financeiro. Nada foi alterado.')
-        vals = ',\n'.join(f"({lit(ORG)}, {lit(comp[0][0])}, {lit('Catraca ' + str(c[0]))}, 'catraca', {'true' if c[5] else 'false'}, false)" for c in faltam)
+        vals = ',\n'.join(f"({lit(ORG)}, {lit(comp[0][0])}, {lit('Catraca ' + str(c[0]))}, 'catraca', {'true' if c[5] else 'false'}, {'true' if c[4] == 'em uso' else 'false'})" for c in faltam)
         psql(f"begin;\ninsert into whatsapp_hub.ponto_devices (org_id, company_id, name, purpose, is_active, gate_sync) values\n{vals};\ncommit;")
-        print('  CADASTRADAS (envio de sócios desligado). Catraca 6 entra desativada.')
+        print('  CADASTRADAS: Catraca 1 a 4 com "Enviar sócios" LIGADO (recebem todos os sócios assim que o Push responder);')
+        print('  Catraca 5 com envio desligado; Catraca 6 desativada.' + (f' As de teste ({", ".join(outras)}) ficaram como estavam.' if outras else ''))
         devs = aparelhos(); por_num = {num(d[1]): d for d in devs if d[2] == 'catraca' and num(d[1]) is not None}
     else:
         print('  (rode com --aplicar para cadastrar)')
@@ -158,6 +160,10 @@ $ErrorActionPreference = 'Stop'
 $aparelhos = @(
 __LISTA__
 )
+# outros cadastros do CRM (para dizer para qual o aparelho está apontando hoje)
+$outros = @{
+__OUTROS__
+}
 function Porta80($ip) {
   $c = New-Object Net.Sockets.TcpClient
   try { $r = $c.BeginConnect($ip, 80, $null, $null); if (-not $r.AsyncWaitHandle.WaitOne(2500)) { return $false }; $c.EndConnect($r); return $true } catch { return $false } finally { $c.Close() }
@@ -204,7 +210,7 @@ foreach ($a in $aparelhos) {
     $atual = [string]$c.push_server.push_remote_address
     if (-not $atual) { $r.Push = 'VAZIO' }
     elseif ($a.Url -and $atual -eq $a.Url) { $r.Push = 'CRM (certo)' }
-    elseif ($atual -like '*controlid-push*') { $r.Push = 'CRM, OUTRO aparelho' }
+    elseif ($atual -like '*controlid-push*') { $tk = $atual.Split('/')[-1]; $r.Push = $(if ($outros.ContainsKey($tk)) { 'CRM: ' + $outros[$tk] } else { 'CRM, outro cadastro' }) }
     else { $r.Push = 'outro servidor' }
     if ($Aplicar -and $a.Url -and $atual -ne $a.Url) {
       $cfg = @{ push_server = @{ push_remote_address = $a.Url; push_request_timeout = '30000'; push_request_period = $a.Periodo } }
@@ -223,7 +229,7 @@ $senha = $null
 $out | Format-Table -AutoSize -Wrap
 Write-Host 'Push "CRM (certo)" = a catraca chama o CRM. Depois disso a tela Catracas e acessos mostra ONLINE em poucos segundos.'
 Write-Host 'Se continuar OFFLINE com Push certo: a VLAN 20 precisa sair para a internet (HTTPS para api-crm.amaipark.com, porta 443).'
-'''.replace('__LISTA__', '\n'.join(linhas)).replace('__DATA__', subprocess.run(['date', '+%d/%m/%Y %H:%M'], capture_output=True, text=True).stdout.strip())
+'''.replace('__LISTA__', '\n'.join(linhas)).replace('__OUTROS__', '\n'.join(f"  {ps_str(d[13])} = {ps_str(d[1])}" for d in devs if d[2] in ('catraca', 'estacionamento') and d not in por_num.values())).replace('__DATA__', subprocess.run(['date', '+%d/%m/%Y %H:%M'], capture_output=True, text=True).stdout.strip())
 with open(PS1, 'w', encoding='utf-8-sig', newline='\r\n') as f: f.write(ps)
 os.chmod(PS1, 0o600)
 sem = [c[0] for c in CATRACAS if c[0] not in por_num]
