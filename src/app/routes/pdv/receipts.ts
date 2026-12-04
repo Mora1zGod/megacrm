@@ -68,15 +68,16 @@ table{width:100%;border-collapse:collapse}td{vertical-align:top;padding:.4mm 0}
 .qr{width:${paper === 80 ? 46 : 36}mm;height:${paper === 80 ? 46 : 36}mm;margin:2mm auto}.qr svg,.qr [data-qr]{display:block;width:100%;height:100%}
 .mono{font-family:'Courier New',monospace;font-weight:700;white-space:pre-wrap;font-size:${paper === 80 ? 13 : 10.5}px;line-height:1.2}
 .sig{margin-top:9mm;border-top:2px solid #000;text-align:center;font-size:.8em;padding-top:.8mm}
-.logo{display:block;margin:0 auto 1.5mm;max-width:36mm;max-height:17mm;filter:grayscale(1) contrast(1.4)}`;
+.logo{display:block;margin:0 auto 1mm;max-width:23mm;max-height:16mm}
+.qrbig{width:${paper === 80 ? 62 : 44}mm;height:${paper === 80 ? 62 : 44}mm;margin:2mm auto}.qrbig svg,.qrbig [data-qr]{display:block;width:100%;height:100%}`;
 }
 
+// cabeçalho enxuto (04/12/2026): logo pequena em preto e branco feita para a térmica + 2 linhas em letra pequena
 function head(h: Header) {
-  return `<img class="logo" src="${location.origin}/site/logo.png" alt="" onerror="this.remove()">
-<div class="c b">${esc(h.legal_name || h.name)}</div>
-${h.cnpj ? `<div class="c s">CNPJ ${esc(cnpjFmt(h.cnpj))}</div>` : ''}
-${h.address ? `<div class="c xs">${esc(h.address)}</div>` : ''}${h.city ? `<div class="c xs">${esc(h.city)}</div>` : ''}
-${h.phone ? `<div class="c xs">Tel. ${esc(phoneFmt(h.phone))}</div>` : ''}`;
+  const l1 = [h.legal_name || h.name, h.cnpj ? `CNPJ ${cnpjFmt(h.cnpj)}` : ''].filter(Boolean).join(' · ');
+  const l3 = [h.city, h.phone ? `Tel. ${phoneFmt(h.phone)}` : ''].filter(Boolean).join(' · ');
+  return `<img class="logo" src="${location.origin}/pdv/logo-termica.png" alt="" onerror="this.remove()">
+<div class="c xs b">${esc(l1)}</div>${h.address ? `<div class="c xs">${esc(h.address)}</div>` : ''}${l3 ? `<div class="c xs">${esc(l3)}</div>` : ''}`;
 }
 const via = (n: number, who: string) => (n > 0 ? `<div class="inv" style="margin-top:2mm">2ª VIA — REIMPRESSÃO ${n + 1}</div><div class="c xs">Reimpresso em ${esc(dt(new Date().toISOString()))} por ${esc(who)}</div>` : '');
 const terms = (t: string | null | undefined, d: string) => `<div class="xs" style="margin-top:2mm;text-align:justify">${esc(t || d)}</div>`;
@@ -198,15 +199,14 @@ ${its.map((i) => `<div class="row big"><span>${i.qty}x ${esc(i.description)}</sp
   if (!canceled) for (const [i, t] of tickets.entries()) {
     const day = t.kind === 'day_use';
     pages.push(`${head(h)}
-<div class="hr2"></div><div class="inv">${day ? 'INGRESSO DAY USE' : 'TICKET DE ESTACIONAMENTO'}</div>
-<div class="box"><div class="s">VÁLIDO SOMENTE EM</div><div class="huge">${esc(fmtD(t.visit_date))}</div><div class="s b">${esc(weekday(t.visit_date)).toUpperCase()}</div></div>
-<div class="qr">${qr(t.code)}</div>
-<div class="c b" style="letter-spacing:1px">${esc(t.code.replace(/(\d{5})(?=\d)/g, '$1 '))}</div>
-<div class="c b" style="margin-top:1mm">USO ÚNICO · ${day ? 'UMA ENTRADA' : 'UMA LIBERAÇÃO'}</div>
+<div class="inv">${day ? 'INGRESSO DAY USE' : 'TICKET DE ESTACIONAMENTO'}</div>
+<div class="c b" style="margin-top:1mm">VÁLIDO SÓ EM ${esc(fmtD(t.visit_date))} · ${esc(weekday(t.visit_date)).toUpperCase()}</div>
+<div class="qrbig">${qr(t.code)}</div>
+<div class="c b">${esc(t.code.replace(/(\d{5})(?=\d)/g, '$1 '))}</div>
+<div class="c xs b">USO ÚNICO · ${day ? 'UMA ENTRADA' : 'UMA LIBERAÇÃO'}</div>
 <div class="hr"></div>
-<div class="row s"><span>${day ? 'Ingresso' : 'Ticket'} ${i + 1} de ${tickets.length}</span><span>Venda nº ${sale.number}</span></div>
-<div class="row s"><span>Emitido ${esc(dt(sale.created_at))}</span></div>
-<div class="row s"><span>${esc(pointName)} · ${esc(op)}</span></div>
+<div class="row xs"><span>${day ? 'Ingresso' : 'Ticket'} ${i + 1} de ${tickets.length} · Venda nº ${sale.number}</span><span>${esc(dt(sale.created_at))}</span></div>
+<div class="row xs"><span>${esc(pointName)} · ${esc(op)}</span></div>
 ${terms(day ? settings?.terms_dayuse : settings?.terms_parking, day ? DEFAULT_TERMS.dayuse : DEFAULT_TERMS.parking)}
 <div class="c xs" style="margin-top:2mm">Aut. ${esc(auth(sale.id))}</div>${via(n, me)}`);
   }

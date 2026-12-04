@@ -1390,6 +1390,39 @@ function PixBox({ payload }: { payload: string }) {
 
 // ---------------------------------------------------------------- estacionamento (pago, por dia, QR de uso único)
 interface ParkTicket { id: string; visit_date: string; status: string; amount_cents: number; code: string | null; pix_payload: string | null; invoice_url: string | null; used_at: string | null }
+function ParkQrCard({ tickets, name, titulo }: { tickets: ParkTicket[]; name: string; titulo: string | null }) {
+  const [i, setI] = useState(0);
+  const k = Math.min(i, tickets.length - 1);
+  const t = tickets[k];
+  const n = tickets.length;
+  return (
+    <div className="rounded-2xl border border-[#e1e8f1] bg-white p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="font-bold text-[#0a2350]">{n > 1 ? `Seus QRs (${n})` : 'Seu QR'}</p>
+        <span className="rounded-full bg-[#43a83c]/10 px-2.5 py-0.5 text-xs font-bold text-[#2b7a26]">Pago — vale 1 entrada</span>
+      </div>
+      {n > 1 && (
+        <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Escolha o QR">
+          {tickets.map((x, j) => (
+            <button key={x.id} type="button" role="tab" aria-selected={j === k} onClick={() => setI(j)}
+              className={`shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${j === k ? 'border-[#1b5fc8] bg-[#1b5fc8] text-white' : 'border-[#d3e2f0] text-[#1b5fc8]'}`}>
+              {n > 1 ? `${j + 1}ª entrada · ` : ''}{fmtD(x.visit_date).slice(0, 5)}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="mt-3 flex items-center gap-2">
+        {n > 1 && <button type="button" aria-label="QR anterior" disabled={k === 0} onClick={() => setI(k - 1)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[#d3e2f0] text-[#1b5fc8] disabled:opacity-30"><ArrowLeft className="h-4 w-4" /></button>}
+        <div className="min-w-0 flex-1 text-center">
+          <TicketQr code={t.code!} />
+          <p className="mt-1 font-mono text-sm font-bold tracking-wider text-[#0a2350]">{t.code}</p>
+        </div>
+        {n > 1 && <button type="button" aria-label="Próximo QR" disabled={k === n - 1} onClick={() => setI(k + 1)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[#d3e2f0] text-[#1b5fc8] disabled:opacity-30"><ArrowRight className="h-4 w-4" /></button>}
+      </div>
+      <p className="mt-1 text-center text-xs text-[#12243d]/60">{n > 1 ? `${k + 1} de ${n} · ` : ''}Vale 1 entrada em <b>{fmtD(t.visit_date)}</b> · {name}{titulo ? ` · Passaporte ${titulo}` : ''}</p>
+    </div>
+  );
+}
 function TicketQr({ code }: { code: string }) {
   const svg = useMemo(() => { const q = qrcode(0, 'M'); q.addData(code); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); }, [code]);
   return <div className="mx-auto w-full max-w-[220px] [&_svg]:h-auto [&_svg]:w-full" role="img" aria-label="QR Code do estacionamento" dangerouslySetInnerHTML={{ __html: svg }} />;
@@ -1421,6 +1454,9 @@ function Estacionamento({ api }: { api: Api; me: Me | null }) {
   const max = new Date(Date.parse(`${d.today}T12:00:00Z`) + d.days_ahead * 86400e3).toISOString().slice(0, 10);
   const active = (d.tickets ?? []).filter((t) => t.status === 'aguardando' || t.status === 'pago');
   const old = (d.tickets ?? []).filter((t) => t.status === 'usado' || t.status === 'expirado');
+  // QRs pagos num cartão só (um QR por vez, com seletor) — antes cada entrada era um cartão com QR grande, um embaixo do outro
+  const paid = active.filter((t) => t.status === 'pago' && t.code).sort((x, y) => x.visit_date.localeCompare(y.visit_date));
+  const pending = active.filter((t) => !(t.status === 'pago' && t.code));
   return (
     <Panel>
       <Title t="Estacionamento" s="Escolha o dia, pague pelo Pix e use o QR Code na cancela. Cada QR vale UMA entrada, só no dia escolhido." />
@@ -1440,9 +1476,10 @@ function Estacionamento({ api }: { api: Api; me: Me | null }) {
             </>
           )}
         </div>
-        <div className="flex flex-col gap-3">
+        <div className={`flex flex-col gap-3 ${paid.length ? 'order-first lg:order-none' : ''}`}>
           {active.length === 0 && <div className="rounded-2xl border border-dashed border-[#d3e2f0] bg-white p-5 text-sm text-[#12243d]/60">Nenhuma entrada comprada para os próximos dias.</div>}
-          {active.map((t) => (
+          {paid.length > 0 && <ParkQrCard tickets={paid} name={d.name} titulo={d.titulo} />}
+          {pending.map((t) => (
             <div key={t.id} className="rounded-2xl border border-[#e1e8f1] bg-white p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-display text-lg font-bold text-[#0a2350]">{fmtD(t.visit_date)}</p>

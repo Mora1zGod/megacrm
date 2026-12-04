@@ -57,8 +57,9 @@ class Out {
   line(text: string, st: St) { this.apply(st); this.raw(...enc(text), 0x0a); }
   feed(n: number) { this.raw(0x1b, 0x64, n); }
   reverse(on: boolean) { this.raw(0x1d, 0x42, on ? 1 : 0); }
-  qr(data: string) {
-    const d = enc(data); const size = this.paper === 80 ? 8 : 6;
+  qr(data: string, big = false) {
+    // ticket/ingresso: módulo no máximo que cabe (código de 15 números = QR versão 1, 21 módulos → 80 mm: 21×16 = 336 pontos ≈ 42 mm)
+    const d = enc(data); const size = big ? (this.paper === 80 ? 16 : 11) : (this.paper === 80 ? 8 : 6);
     this.apply({ ...BASE, align: 1 });
     this.raw(0x1d, 0x28, 0x6b, 4, 0, 0x31, 0x41, 0x32, 0);               // modelo 2
     this.raw(0x1d, 0x28, 0x6b, 3, 0, 0x31, 0x43, size);                  // tamanho do módulo
@@ -95,7 +96,8 @@ function logoBits(src: string, paper: 80 | 58) {
     const img = new Image(); img.crossOrigin = 'anonymous';
     img.onload = () => {
       try {
-        const maxW = paper === 80 ? 288 : 208; const maxH = 150; const ratio = img.naturalWidth / Math.max(1, img.naturalHeight);
+        // logo da térmica já vem em preto e branco no tamanho certo (/pdv/logo-termica.png): nunca aumenta
+        const maxW = Math.min(paper === 80 ? 288 : 208, img.naturalWidth || 288); const maxH = 150; const ratio = img.naturalWidth / Math.max(1, img.naturalHeight);
         let w = maxW; let h = Math.round(w / ratio);
         if (h > maxH) { h = maxH; w = Math.max(8, Math.round((h * ratio) / 8) * 8); }
         const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
@@ -138,7 +140,7 @@ async function render(o: Out, el: Element, st: St): Promise<void> {
     return;
   }
   const qrEl = el.hasAttribute('data-qr') ? el : el.querySelector('[data-qr]');
-  if (qrEl && (el.hasAttribute('data-qr') || c.contains('qr') || !hasBlock(el))) { o.qr(qrEl.getAttribute('data-qr') ?? ''); return; }
+  if (qrEl && (el.hasAttribute('data-qr') || c.contains('qr') || c.contains('qrbig') || !hasBlock(el))) { o.qr(qrEl.getAttribute('data-qr') ?? '', c.contains('qrbig') || !!qrEl.closest('.qrbig')); return; }
   const s = styleOf(el, st);
   if (el.tagName === 'HR' || c.contains('hr') || c.contains('hr2')) { o.line((c.contains('hr2') ? '=' : '-').repeat(o.cols(BASE)), { ...BASE }); return; }
   if (c.contains('inv')) {
