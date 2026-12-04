@@ -1586,6 +1586,11 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   pagar/receber ver/lançar/editar (sem baixa/estorno/transferência/cadastros), tarefas/agenda/lembretes, chat, e-mail, arquivos;
   sócios e recadastramento só leitura. Escolhido à mão em Usuários.
 - Script `tools/seguranca_check.py` (VPS, só lê): login, usuários/admins, RLS, anon, buckets, portas, firewall, SSH, backups.
+- Migrar sócio para o Infinity (04/12/2026, `20261204180000_infinity_troca_plano.sql`): `soc_member_change_plan` põe o aditivo em 'aceito'
+  (já tem aceite ativo) ou 'disponivel' (existe aditivo do Infinity não revogado); sair do Infinity = 'nao_aplicavel'. O PORTAL decide pela
+  família do plano (Infinity/AMAI 10: só Regimento + Política; Infinity: pop-up do aditivo até aceitar) — no "modo equipe" o pop-up NÃO aparece
+  (`addendum_pending: !m.staff && …`) e o `me` só é lido ao abrir o portal (recarregar depois de trocar o plano). Diagnóstico de um sócio:
+  `tools/portal_socio.py <nº>` (VPS, só lê).
 - Acesso por rede + usuários só pelo dono (04/12/2026, `20261204170000_acesso_rede_usuarios.sql`, tela Configurações → Equipe e acessos →
   Acesso por rede = `StaffNetworkSettings.tsx`, ações `net_*` da `staff-mfa`, só super admin): `organizations.staff_net_lock` (nasce desligado;
   ligar exige login com código ligado + ≥1 rede, e quem liga não pode ficar trancado) + `staff_net_allow` (IPs/faixas ≥ /24 do parque). Passa:
