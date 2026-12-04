@@ -81,6 +81,15 @@ ${h.phone ? `<div class="c xs">Tel. ${esc(phoneFmt(h.phone))}</div>` : ''}`;
 const via = (n: number, who: string) => (n > 0 ? `<div class="inv" style="margin-top:2mm">2ª VIA — REIMPRESSÃO ${n + 1}</div><div class="c xs">Reimpresso em ${esc(dt(new Date().toISOString()))} por ${esc(who)}</div>` : '');
 const terms = (t: string | null | undefined, d: string) => `<div class="xs" style="margin-top:2mm;text-align:justify">${esc(t || d)}</div>`;
 
+/** @page com nome por comprovante, do tamanho medido (mm). Exportado para teste. */
+export function fitPages(doc: Document, paper: 80 | 58): string {
+  const pgs = Array.from(doc.querySelectorAll<HTMLElement>('.pg'));
+  return pgs.map((el, i) => {
+    const mm = Math.ceil((el.getBoundingClientRect().height * 25.4) / 96) + 2;
+    return mm > 10 ? `@page p${i}{size:${paper}mm ${mm}mm;margin:0}\n.pg:nth-of-type(${i + 1}){page:p${i}}` : '';
+  }).filter(Boolean).join('\n');
+}
+
 async function printHtml(pages: string[], paper: 80 | 58) {
   if (printPrefs.mode() === 'agente') {
     try { await printAgent.print(tefToken.get(), await htmlToEscPos(pages, paper)); return; }
@@ -99,6 +108,9 @@ async function printHtml(pages: string[], paper: 80 | 58) {
     if (!img || img.complete) return res();
     img.addEventListener('load', () => res()); img.addEventListener('error', () => res()); setTimeout(res, 1500);
   });
+  // cada comprovante com a ALTURA dele (página nomeada): sem isso o navegador usa o papel do driver (ex.: 80 × 297 mm) e sai papel em branco
+  const named = fitPages(doc, paper);
+  if (named) { const st = doc.createElement('style'); st.textContent = named; doc.head.appendChild(st); }
   f.contentWindow!.focus();
   f.contentWindow!.print();
   setTimeout(() => f.remove(), 60_000);
