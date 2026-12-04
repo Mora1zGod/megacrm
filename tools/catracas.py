@@ -122,7 +122,8 @@ select d.name, d.is_active, coalesce(d.gate_sync,false), coalesce(extract(epoch 
   from whatsapp_hub.ponto_devices d left join whatsapp_hub.soc_gate_state st on st.device_id = d.id and st.person_id = {lit(pid)}
  where d.org_id = {lit(ORG)} and d.purpose = 'catraca' and d.is_active order by d.name;"""):
             nm, act, sync, sec, has, ph, pf, pe, up, q = dv
-            est = 'NÃO enviada (envio desligado)' if sync != 't' else ('cadastro OK' + (', foto OK' if ph else ', FOTO AINDA NÃO CONFIRMADA') if has == 't' else 'AINDA NÃO RECEBEU o cadastro')
+            sem_foto = not (w and w[0][2])
+            est = 'NÃO enviada (envio desligado)' if sync != 't' else ('cadastro OK' + (', foto OK' if ph else ', sem rosto (entra só por QR)' if sem_foto else ', FOTO AINDA NÃO CONFIRMADA') if has == 't' else 'AINDA NÃO RECEBEU o cadastro')
             if pf: est += f' — FOTO RECUSADA pelo aparelho: {pe or "sem motivo"}'
             print(f'  {nm:<16} {"online" if sec and int(sec) < 180 else "OFFLINE":<8} {est}' + (f' (atualizado {up})' if up else '') + (f' · {q} comando(s) na fila' if q != '0' else ''))
             for lg in psql(f"""select to_char(coalesce(l.marked_at, l.received_at) at time zone 'America/Rio_Branco','DD/MM HH24:MI:SS'), l.event, coalesce(l.note,'')
