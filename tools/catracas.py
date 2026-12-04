@@ -233,10 +233,12 @@ ps = r'''# =====================================================================
 #     ... -Somente 20                                                        -> só o aparelho 192.168.20.20 (pode ser "20,22")
 #     ... -Aplicar -Standalone -Somente 20                                   -> leitor do estacionamento: grava o Push E tira do modo online
 #                                                                           (o leitor passa a decidir sozinho pelos QRs que o CRM manda)
+#     ... -VoltarOnline -Somente 20                                          -> desfaz: leitor volta ao modo online (o sistema antigo decide)
+#                                                                           e o endereço Push fica vazio
 # A saída também fica em catracas_saida.txt (mesma pasta), sem senha nem endereço Push.
 # ESTE ARQUIVO É SECRETO: tem o endereço Push de cada catraca. Não mande para ninguém. A senha é pedida na hora e não fica salva.
 # =============================================================================
-param([switch]$Aplicar, [switch]$HoraPortaria, [switch]$Standalone, [string]$Somente)
+param([switch]$Aplicar, [switch]$HoraPortaria, [switch]$Standalone, [switch]$VoltarOnline, [string]$Somente)
 $ErrorActionPreference = 'Stop'
 $aparelhos = @(
 __LISTA__
@@ -329,6 +331,13 @@ foreach ($a in $aparelhos) {
       $r.Push = $(if ([string]$c.push_server.push_remote_address -eq $a.Url) { 'GRAVADO agora' } else { 'NÃO gravou' })
     }
   } catch { $r.Push = '(não li)' }
+  if ($VoltarOnline -and $a.Nome -like 'Estacionamento*') {
+    try {
+      Api $a.Ip 'set_configuration.fcgi' @{ general = @{ online = '1' }; push_server = @{ push_remote_address = '' } } $s | Out-Null
+      $g = Api $a.Ip 'get_configuration.fcgi' @{ general = @('online') } $s
+      $r.Modo = $(if ([string]$g.general.online -eq '1') { 'ONLINE (VOLTOU agora)' } else { 'NÃO voltou' }); $r.Push = 'apagado'
+    } catch { $r.Modo += ' (não voltou)' }
+  }
   if ($Aplicar -and $Standalone -and $a.Url -and $a.Nome -like 'Estacionamento*' -and $online -eq '1') {
     try {
       Api $a.Ip 'set_configuration.fcgi' @{ general = @{ online = '0' } } $s | Out-Null
