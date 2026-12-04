@@ -81,7 +81,7 @@ export default function PdvPage() {
           setSp({ aba: 'caixa' });
         }} />}
         {tab === 'cadastros' && <CatalogTab points={points} products={products} reload={() => void load()} />}
-        {tab === 'config' && <ConfigTab key={settings?.updated_at ?? 'novo'} settings={settings} reload={() => void load()} />}
+        {tab === 'config' && <ConfigTab key={settings ? 'ok' : 'novo'} settings={settings} reload={() => void load()} />}
       </>}
     </div>
   );
@@ -871,8 +871,25 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
     try {
       await rpc('pdv_settings_save', { p: { dayuse_daily_capacity: cap, dayuse_days_ahead: Number(ahead) || 60, tef_enabled: tefOn, tef_agent_url: url, receipt_footer: footer, terms_sale: tSale, terms_dayuse: tDay, terms_parking: tPark, terms_card: tCard } });
       tefToken.set(token.trim()); agentUrl.set(url);
-      toast.success('Configurações salvas.'); reload();
+      if (await checkSaved(tefOn)) toast.success('Configurações salvas.');
+      reload();
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+  // confere no banco o que ficou gravado (o "Usar TEF" é o que libera débito/crédito no caixa)
+  const checkSaved = async (want: boolean) => {
+    const { data, error } = await db().from('pdv_settings').select('tef_enabled').maybeSingle();
+    if (error || !data) { toast.error(`Não consegui conferir o que foi salvo${error ? `: ${errText(error.message)}` : ' (configuração não encontrada).'}`); return false; }
+    if ((data as { tef_enabled: boolean }).tef_enabled !== want) { toast.error('O banco não gravou o "Usar TEF". Me mande um print desta tela.'); return false; }
+    return true;
+  };
+  // ligar/desligar o TEF grava NA HORA (não depende do botão Salvar lá no fim)
+  const toggleTef = async (v: boolean) => {
+    setTefOn(v);
+    try {
+      await rpc('pdv_settings_save', { p: { tef_enabled: v, tef_agent_url: url } });
+      if (await checkSaved(v)) toast.success(v ? 'TEF ligado: débito e crédito pelo pinpad aparecem no caixa.' : 'TEF desligado.');
+      reload();
+    } catch (e) { setTefOn(!v); toast.error((e as Error).message); }
   };
   const ping = async () => {
     tefToken.set(token.trim()); agentUrl.set(url); setTest('Testando…');
@@ -923,8 +940,8 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
 
         <Panel id="cfg-tef" icon={Wifi} title="TEF e pagamentos" desc="Pinpad ligado no computador do caixa." className="scroll-mt-14">
           <div className="grid gap-3 text-sm">
-            <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border-card)] p-3"><span><b>Usar TEF nas vendas</b><span className="block text-xs text-[var(--color-text-secondary)]">Formas "TEF · débito/crédito" no caixa e no totem.</span></span>
-              <input type="checkbox" className="h-5 w-5" checked={tefOn} onChange={(e) => setTefOn(e.target.checked)} /></label>
+            <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border-card)] p-3"><span><b>Usar TEF nas vendas</b><span className="block text-xs text-[var(--color-text-secondary)]">Formas "TEF · débito/crédito" no caixa e no totem. Grava na hora.</span></span>
+              <input type="checkbox" className="h-5 w-5" checked={tefOn} onChange={(e) => void toggleTef(e.target.checked)} /></label>
             <label className={lbl}>Endereço do agente local<input className={`${field} font-mono`} value={url} onChange={(e) => setUrl(e.target.value)} /></label>
             <label className={lbl}>Token deste computador (aparece na janela do agente; vale também para a impressora)<input className={`${field} font-mono`} value={token} onChange={(e) => setToken(e.target.value)} /></label>
             <div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={() => void ping()}><Plug className="h-4 w-4" />Testar integração</Button>{test && <span className="text-xs">{test}</span>}</div>
