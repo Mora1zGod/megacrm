@@ -322,7 +322,7 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
     <div className="amai-site amai-portal min-h-dvh bg-[#f6f7fb]">
       <DesktopBar logo={logo} me={me} api={api} portalBase={portalBase} active={active} passports={passports} current={current} switching={switching} onSwitch={switchTo} onLogout={logout} />
       <div className="min-w-0">
-      <DesktopTop active={active} />
+      <DesktopTop />
       <main className="mx-auto w-full max-w-[1400px] px-3 pb-28 pt-0 sm:px-6 sm:pb-10 sm:pt-6 lg:px-8">
       {me?.staff && (
         <p role="status" className="mb-3 flex items-center gap-2 rounded-xl border border-[#f6c60e] bg-[#fff8db] px-3 py-2 text-sm font-semibold text-[#5c4500]">
@@ -336,7 +336,9 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
           {mobileActions}
         </div>
       )}
-      <div>
+      {/* computador: saudação, cartão do plano e atalhos ficam FIXOS; clicar num atalho só troca o conteúdo de baixo */}
+      {me && <DesktopHeader me={me} api={api} portalBase={portalBase} active={active} />}
+      <div className="sm:mt-6">
         <Routes>
           <Route index element={<Navigate to="inicio" replace />} />
           <Route path="inicio" element={<Inicio me={me} api={api} logo={logo} actions={mobileActions} />} />
@@ -481,10 +483,10 @@ function DesktopBar({ logo, me, api, portalBase, active, passports, current, swi
     </header>
   );
 }
-function DesktopTop({ active }: { active: string }) {
-  const home = active === 'inicio';
+function DesktopTop() {
+  const home = true;   // o topo é o mesmo em todas as telas (só o conteúdo de baixo muda)
   return (
-    <div className={`relative hidden overflow-hidden text-white sm:block ${home ? 'h-36 lg:h-40' : 'h-16'}`}>
+    <div className="relative hidden h-36 overflow-hidden text-white sm:block lg:h-40">
       <img src="/site/img/complexo-toboaguas.jpg" alt="" className="absolute inset-0 h-full w-full object-cover object-[center_40%]" />
       <div className="absolute inset-0 bg-gradient-to-r from-[#0a3a8c]/95 via-[#1b5fc8]/75 to-[#1b5fc8]/10" />
       <div className={`relative mx-auto flex h-full w-full max-w-[1400px] flex-col justify-center px-6 lg:px-8`}>
@@ -631,7 +633,10 @@ const Loading = () => <div className="grid h-40 place-items-center"><Loader2 cla
 function Inicio({ me, api, logo, actions }: { me: Me | null; api: Api; logo: string; actions: ReactNode }) {
   const nav = useNavigate();
   const [photo, setPhoto] = useState<string | null>(null);
-  useEffect(() => { void api<{ people: Array<{ id: string; photo: { url: string | null; status: string } | null }> }>({ action: 'people' }).then((r) => { if (r.ok) setPhoto(r.people.find((p) => p.id === 'titular')?.photo?.url ?? null); }); }, [api]);
+  useEffect(() => {
+    if (window.matchMedia('(min-width: 640px)').matches) return; // computador: a foto vem do topo fixo (DesktopHeader)
+    void api<{ people: Array<{ id: string; photo: { url: string | null; status: string } | null }> }>({ action: 'people' }).then((r) => { if (r.ok) setPhoto(r.people.find((p) => p.id === 'titular')?.photo?.url ?? null); });
+  }, [api]);
   if (!me) return <div className="pt-4 sm:pt-0"><Panel><Loading /></Panel></div>;
   const m = me.member;
   const valid = !!m.valid_until && m.valid_until >= new Date().toISOString().slice(0, 10) && !['encerrado'].includes(m.contract_status);
@@ -711,7 +716,7 @@ function Inicio({ me, api, logo, actions }: { me: Me | null; api: Api; logo: str
       </ul>
     </div>
     {/* ------------------------------ computador (≥ 640 px): saudação, cartão do plano, atalhos, próximas visitas e últimos pagamentos */}
-    <DesktopHome me={me} api={api} photo={photo} valid={valid} tiles={tiles} />
+    <DesktopHome me={me} api={api} />
     <EntryQr api={api} />
     <div className="relative mt-4 overflow-hidden rounded-3xl bg-[#0a3a8c] p-5 text-white shadow-lg sm:mt-6 sm:p-7">
       <img src="/portal/faixa-p.jpg" srcSet="/portal/faixa-p.jpg 640w, /portal/faixa.jpg 1086w" sizes="(min-width: 640px) 60vw, 100vw" alt="" className="absolute inset-y-0 right-0 h-full w-3/5 object-cover object-[30%_45%]" />
@@ -728,34 +733,32 @@ function Inicio({ me, api, logo, actions }: { me: Me | null; api: Api; logo: str
 }
 
 type HomeTile = { t: string; icon: typeof Home; to?: string; href?: string | null; off?: string };
-function DesktopHome({ me, api, photo, valid, tiles }: { me: Me; api: Api; photo: string | null; valid: boolean; tiles: HomeTile[] }) {
-  const nav = useNavigate();
+// Topo FIXO do portal no computador: saudação, cartão do plano e atalhos. Fica em todas as telas — clicar num atalho só troca
+// o conteúdo de baixo (sem tela nova e sem botão de voltar). O atalho da tela aberta fica marcado.
+function DesktopHeader({ me, api, portalBase, active }: { me: Me; api: Api; portalBase: string; active: string }) {
   const m = me.member;
-  const [visits, setVisits] = useState<{ today: string; list: Visit[] } | null>(null);
-  const [pays, setPays] = useState<Inst[] | null>(null);
+  const [photo, setPhoto] = useState<string | null>(null);
+  // busca a foto de novo ao trocar de tela (troca/aprovação da foto em Integrantes aparece no cartão)
   useEffect(() => {
-    if (!window.matchMedia('(min-width: 640px)').matches) return; // celular não mostra estes quadros
-    if (me.features.visits) void api<{ visits: Visit[]; today: string }>({ action: 'visits' }).then((r) => { if (r.ok) setVisits({ today: r.today, list: r.visits }); });
-    else setVisits({ today: '', list: [] });
-    void api<{ installments: Inst[] }>({ action: 'payments' }).then((r) => { if (r.ok) setPays(r.installments); });
-  }, [api, me.features.visits]);
-  const next = visits ? visits.list.filter((v) => v.status === 'agendada' && v.visit_date >= visits.today).sort((a, b) => a.visit_date.localeCompare(b.visit_date)).slice(0, 3) : null;
-  const paid = pays ? pays.filter((i) => i.status === 'paga').sort((a, b) => (b.paid_at ?? b.due_date).localeCompare(a.paid_at ?? a.due_date)).slice(0, 4) : null;
-  const month = (d: string) => { const t = new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }); return t.charAt(0).toUpperCase() + t.slice(1); };
-  const weekday = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('pt-BR', { weekday: 'long', timeZone: 'UTC' });
-  const card = 'rounded-3xl border border-[#e6ebf2] bg-white p-5 shadow-sm lg:p-6';
+    if (!window.matchMedia('(min-width: 640px)').matches) return;
+    void api<{ people: Array<{ id: string; photo: { url: string | null; status: string } | null }> }>({ action: 'people' }).then((r) => { if (r.ok) setPhoto(r.people.find((p) => p.id === 'titular')?.photo?.url ?? null); });
+  }, [api, active]);
+  const valid = !!m.valid_until && m.valid_until >= new Date().toISOString().slice(0, 10) && !['encerrado'].includes(m.contract_status);
   const tileList: HomeTile[] = [
     ...(me.features.visits ? [{ t: 'Agendar Visita', icon: CalendarCheck, to: 'agendamento' }] : []),
-    ...tiles.filter((t) => t.to !== 'agendamento' && t.t !== 'Suporte e Ajuda'),
+    { t: 'Integrantes do Plano', icon: Users, to: 'integrantes' },
+    { t: 'Pagamentos e Faturas', icon: CreditCard, to: 'pagamentos' },
+    { t: 'Meus Documentos', icon: FileText, to: 'documentos' },
+    { t: 'Estacionamento', icon: Car, to: 'estacionamento', off: me.features.parking ? undefined : 'Em breve' },
   ];
   return (
     <div className="hidden sm:block">
       <p className="font-display text-[28px] font-bold text-[#0a2350]">Olá, {m.first_name}! 👋</p>
       <p className="text-[15px] text-[#12243d]/65">Confira o resumo do seu plano AMAI Park.</p>
-      {m.overdue_installments > 0 && (
-        <button type="button" onClick={() => nav('../pagamentos')} className="mt-4 flex w-full cursor-pointer items-center gap-2 rounded-2xl border border-[#ef5b35]/30 bg-[#ef5b35]/10 px-4 py-3 text-left text-sm font-semibold text-[#b53a1d]">
+      {m.overdue_installments > 0 && active !== 'pagamentos' && (
+        <Link to={`${portalBase}/pagamentos`} className="mt-4 flex w-full items-center gap-2 rounded-2xl border border-[#ef5b35]/30 bg-[#ef5b35]/10 px-4 py-3 text-left text-sm font-semibold text-[#b53a1d]">
           <CircleAlert className="h-4 w-4 shrink-0" />Você tem {m.overdue_installments} parcela(s) vencida(s). Clique para pagar.
-        </button>
+        </Link>
       )}
       {/* cartão do plano */}
       <div className="relative mt-5 overflow-hidden rounded-3xl bg-gradient-to-br from-[#0a3a8c] via-[#1452b4] to-[#1b5fc8] p-6 text-white shadow-xl lg:p-7">
@@ -791,15 +794,37 @@ function DesktopHome({ me, api, photo, valid, tiles }: { me: Me; api: Api; photo
         {tileList.map((t, i) => {
           const Icon = t.icon;
           const green = i === 0 && t.to === 'agendamento';
-          const cls = `flex h-full min-h-[118px] flex-col items-center justify-center gap-2 rounded-2xl border px-3 py-4 text-center shadow-sm transition-colors ${green ? 'border-transparent bg-gradient-to-b from-[#2fbf4f] to-[#1f9a3c] text-white hover:brightness-105' : t.off ? 'border-[#e6ebf2] bg-[#f2f4f8]' : 'border-[#e6ebf2] bg-white hover:border-[#1b5fc8]/50'}`;
+          const on = t.to === active;
+          const cls = `flex h-full min-h-[118px] flex-col items-center justify-center gap-2 rounded-2xl border px-3 py-4 text-center shadow-sm transition-colors ${green ? `border-transparent bg-gradient-to-b from-[#2fbf4f] to-[#1f9a3c] text-white hover:brightness-105 ${on ? 'ring-4 ring-[#1f9a3c]/30' : ''}` : t.off ? 'border-[#e6ebf2] bg-[#f2f4f8]' : on ? 'border-2 border-[#1b5fc8] bg-[#eaf1fb]' : 'border-[#e6ebf2] bg-white hover:border-[#1b5fc8]/50'}`;
           const body = (<><Icon className={`h-8 w-8 ${green ? 'text-white' : t.off ? 'text-[#8a9dc4]' : 'text-[#1b5fc8]'}`} strokeWidth={1.6} />
             <span className={`text-sm font-bold leading-tight ${green ? 'text-white' : t.off ? 'text-[#12243d]/55' : 'text-[#0a2350]'}`}>{t.t}</span>
             {t.off && <span className="text-xs text-[#12243d]/50">({t.off})</span>}</>);
-          return <li key={t.t}>{t.off ? <div className={cls} aria-disabled="true">{body}</div> : <Link to={`../${t.to}`} className={cls}>{body}</Link>}</li>;
+          return <li key={t.t}>{t.off ? <div className={cls} aria-disabled="true">{body}</div> : <Link to={`${portalBase}/${t.to}`} state={{ keepScroll: true }} aria-current={on ? 'page' : undefined} className={cls}>{body}</Link>}</li>;
         })}
       </ul>
+    </div>
+  );
+}
+
+// Início (computador): quadros de baixo — próximas visitas e últimos pagamentos (o topo fixo fica no DesktopHeader)
+function DesktopHome({ me, api }: { me: Me; api: Api }) {
+  const [visits, setVisits] = useState<{ today: string; list: Visit[] } | null>(null);
+  const [pays, setPays] = useState<Inst[] | null>(null);
+  useEffect(() => {
+    if (!window.matchMedia('(min-width: 640px)').matches) return; // celular não mostra estes quadros
+    if (me.features.visits) void api<{ visits: Visit[]; today: string }>({ action: 'visits' }).then((r) => { if (r.ok) setVisits({ today: r.today, list: r.visits }); });
+    else setVisits({ today: '', list: [] });
+    void api<{ installments: Inst[] }>({ action: 'payments' }).then((r) => { if (r.ok) setPays(r.installments); });
+  }, [api, me.features.visits]);
+  const next = visits ? visits.list.filter((v) => v.status === 'agendada' && v.visit_date >= visits.today).sort((a, b) => a.visit_date.localeCompare(b.visit_date)).slice(0, 3) : null;
+  const paid = pays ? pays.filter((i) => i.status === 'paga').sort((a, b) => (b.paid_at ?? b.due_date).localeCompare(a.paid_at ?? a.due_date)).slice(0, 4) : null;
+  const month = (d: string) => { const t = new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }); return t.charAt(0).toUpperCase() + t.slice(1); };
+  const weekday = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('pt-BR', { weekday: 'long', timeZone: 'UTC' });
+  const card = 'rounded-3xl border border-[#e6ebf2] bg-white p-5 shadow-sm lg:p-6';
+  return (
+    <div className="hidden sm:block">
       {/* próximas visitas + últimos pagamentos */}
-      <div className="mt-5 grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2">
         <section className={card}>
           <div className="flex items-center gap-2"><CalendarDays className="h-5 w-5 text-[#1b5fc8]" /><h2 className="font-display text-lg font-bold text-[#0a2350]">Próximas Visitas</h2></div>
           {!me.features.visits ? <p className="mt-4 text-sm text-[#12243d]/60">O agendamento de visitas ainda não está ligado.</p>

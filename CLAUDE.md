@@ -1458,6 +1458,11 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   computador e celular) abre AVISOS: parcela vencida, parcela vencendo em 7 dias, próxima visita, contrato não ativo — antes só levava
   para Pagamentos. Esc fecha. Site: o efeito de rolar para o `#hash` depende também do `location.key` (clicar "Garantir meu AMAI PRIME"
   com o endereço já em #simular não fazia nada). Testes: `pw/pw_portal9.js`, `pw/pw_simular.js`.
+- Portal no computador, topo FIXO (04/12/2026, pedido do Gabriel): saudação + cartão do plano + atalhos (`DesktopHeader`, renderizado no
+  `Account` acima das `Routes`) aparecem em TODAS as telas; clicar num atalho só troca o conteúdo de baixo (atalho da tela aberta marcado,
+  `aria-current`). Os atalhos navegam com `state.keepScroll` e o efeito de rolagem do `SitePublic` respeita isso (a tela não pula para o
+  topo). `DesktopTop` tem a mesma altura em todas as telas. `DesktopHome` virou só os quadros do Início (visitas + pagamentos).
+  Celular segue no modelo de app (barra embaixo). Teste: `pw/pw_portal10.js`.
 
 ## Taxa de manutenção dos sócios (03/12/2026) — `20261203680000_manutencao_socios.sql`, Parque → Portal do associado → Manutenção
 - `soc_maint_config` (1 por org; leitura socios.view, gravação só `soc_maint_config_save(p)` com socios.finance): ligada/desligada (nasce

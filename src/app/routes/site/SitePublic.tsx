@@ -62,8 +62,10 @@ export default function SitePublic({ hostSlug }: { hostSlug?: string } = {}) {
   }, [data, content]);
 
   // `key` muda a cada clique: "Garantir meu AMAI PRIME" (#simular) com o endereço JÁ em #simular não fazia nada (hash igual = efeito não rodava)
-  const { pathname, hash, key } = useLocation();
+  const { pathname, hash, key, state } = useLocation();
   useEffect(() => {
+    // atalhos do topo fixo do Portal (computador): só troca o conteúdo de baixo, a tela fica onde estava
+    if ((state as { keepScroll?: boolean } | null)?.keepScroll) return;
     if (hash) { window.setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth' }), 80); return; }
     window.scrollTo(0, 0);
   }, [pathname, hash, key, !!data]); // eslint-disable-line react-hooks/exhaustive-deps
