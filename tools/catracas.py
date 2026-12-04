@@ -153,9 +153,11 @@ ps = r'''# =====================================================================
 # Rode num computador que enxerga a VLAN 20 (192.168.20.x):
 #     powershell -ExecutionPolicy Bypass -File catracas_rede.ps1            -> só confere (nada muda nos aparelhos)
 #     powershell -ExecutionPolicy Bypass -File catracas_rede.ps1 -Aplicar   -> grava o endereço Push do CRM nas catracas que estão diferentes
+#                                                                           e acerta a hora das catracas pela hora deste computador
+#     ... -Aplicar -HoraPortaria                                             -> também acerta a hora das faciais da portaria
 # ESTE ARQUIVO É SECRETO: tem o endereço Push de cada catraca. Não mande para ninguém. A senha é pedida na hora e não fica salva.
 # =============================================================================
-param([switch]$Aplicar)
+param([switch]$Aplicar, [switch]$HoraPortaria)
 $ErrorActionPreference = 'Stop'
 $aparelhos = @(
 __LISTA__
@@ -199,6 +201,15 @@ foreach ($a in $aparelhos) {
       $h = [DateTimeOffset]::FromUnixTimeSeconds([int64]$i.time).UtcDateTime
       $dif = [math]::Round(([datetime]::Now - $h).TotalMinutes)
       $r.Hora = $h.ToString('dd/MM HH:mm') + $(if ([math]::Abs($dif) -gt 2) { " (ERRADA: $dif min)" } else { ' (ok)' })
+      if ($Aplicar -and [math]::Abs($dif) -gt 2 -and ($a.Nome -like 'Catraca*' -or $HoraPortaria)) {
+        try {
+        $n = Get-Date
+        Api $a.Ip 'set_system_time.fcgi' @{ day = $n.Day; month = $n.Month; year = $n.Year; hour = $n.Hour; minute = $n.Minute; second = $n.Second } $s | Out-Null
+        $i2 = Api $a.Ip 'system_information.fcgi' @{} $s
+        $d2 = [math]::Round(([datetime]::Now - [DateTimeOffset]::FromUnixTimeSeconds([int64]$i2.time).UtcDateTime).TotalMinutes)
+        $r.Hora = $(if ([math]::Abs($d2) -le 2) { (Get-Date).ToString('dd/MM HH:mm') + ' (ACERTADA)' } else { $r.Hora + ' (não acertou)' })
+        } catch { $r.Hora += ' (não acertou)' }
+      }
     }
   } catch { $r.Serial = '(sem informação)' }
   $obs = @()
