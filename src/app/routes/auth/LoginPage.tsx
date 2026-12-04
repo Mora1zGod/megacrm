@@ -1,7 +1,7 @@
 // Tela de login "Sistema AMAI Park" (01/12/2026) — arte oficial com os mascotes (public/login/arte.jpg) à esquerda e cartão
 // de login azul-noite à direita; no celular a arte vira faixa no topo. Cores fixas da marca (não segue o tema claro/escuro).
-// Login só por e-mail (a conta da equipe é por e-mail; não existe CPF cadastrado para a equipe). "Instalar app" usa o PWA do
-// próprio CRM: Android pelo aviso de instalação do navegador (beforeinstallprompt), iPhone pelas instruções do Safari.
+// Login só por e-mail (a conta da equipe é por e-mail; não existe CPF cadastrado para a equipe). Sem "Instalar app": o CRM não é
+// mais PWA (04/12/2026, Gabriel) — o único app instalável é o do sócio (associado.amaipark.com).
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -12,20 +12,7 @@ import { takeLogoutReason } from '@/lib/idleLogout';
 import { useCaptcha } from '@/components/Captcha';
 import { mfaCall } from '@/lib/staffMfa';
 
-interface InstallPromptEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
-let deferredPrompt: InstallPromptEvent | null = null;
-if (typeof window !== 'undefined') {
-  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e as InstallPromptEvent; });
-}
-
 const FIELD = 'h-12 w-full rounded-xl border border-white/20 bg-white/[0.06] pl-11 pr-11 text-[15px] text-white placeholder:text-[#9FB4D9] outline-none transition focus:border-[#00C6E6] focus:bg-white/[0.09] focus:ring-2 focus:ring-[#00C6E6]/30 disabled:opacity-60';
-
-function AndroidIcon() {
-  return <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden><path d="M17.6 9.48l1.84-3.18a.38.38 0 10-.66-.38l-1.86 3.22A11.4 11.4 0 0012 8.1c-1.77 0-3.43.38-4.92 1.04L5.22 5.92a.38.38 0 10-.66.38L6.4 9.48A10.7 10.7 0 001 18h22a10.7 10.7 0 00-5.4-8.52zM7 15.25a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5zm10 0a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5z" /></svg>;
-}
-function AppleIcon() {
-  return <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden><path d="M16.37 12.6c-.02-2.33 1.9-3.45 1.99-3.5-1.08-1.58-2.77-1.8-3.37-1.82-1.43-.15-2.8.84-3.53.84-.73 0-1.85-.82-3.04-.8-1.56.02-3 .91-3.8 2.31-1.62 2.81-.41 6.97 1.17 9.25.77 1.12 1.69 2.37 2.9 2.33 1.16-.05 1.6-.75 3.01-.75 1.4 0 1.8.75 3.03.73 1.25-.02 2.04-1.14 2.8-2.26.88-1.3 1.25-2.55 1.27-2.62-.03-.01-2.43-.93-2.43-3.71zM14.06 5.75c.64-.78 1.07-1.85.95-2.93-.92.04-2.04.61-2.7 1.39-.59.69-1.11 1.79-.97 2.85 1.03.08 2.08-.52 2.72-1.31z" /></svg>;
-}
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -36,9 +23,7 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [idleMsg, setIdleMsg] = useState(false);
-  const [iosHelp, setIosHelp] = useState(false);
   const [notifOn] = useState(() => typeof Notification !== 'undefined' && Notification.permission === 'granted');
-  const standalone = typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true);
 
   useEffect(() => { if (takeLogoutReason() === 'idle') setIdleMsg(true); }, []);
   // captcha (Cloudflare Turnstile) do login — 04/12/2026. Chave pública vem do servidor; sem chave cadastrada = sem captcha.
@@ -71,16 +56,6 @@ export default function LoginPage() {
     setResetting(false);
     if (error) { toast.error('Não foi possível enviar o e-mail de redefinição', { description: error.message }); return; }
     toast.success('E-mail de redefinição enviado', { description: `Enviamos um link para ${target}. Abra-o para criar uma nova senha.` });
-  };
-
-  const installAndroid = async () => {
-    if (deferredPrompt) {
-      await deferredPrompt.prompt();
-      await deferredPrompt.userChoice.catch(() => undefined);
-      deferredPrompt = null;
-      return;
-    }
-    toast.info('Instalar no Android', { description: 'No Chrome, toque no menu ⋮ e depois em "Instalar app" (ou "Adicionar à tela inicial").', duration: 9000 });
   };
 
   return (
@@ -139,21 +114,6 @@ export default function LoginPage() {
               {submitting ? <><Loader2 className="h-5 w-5 animate-spin" /> Entrando…</> : <><ArrowRight className="h-5 w-5" /> Entrar</>}
             </button>
           </form>
-
-          {!standalone && (
-            <>
-              <div className="my-5 flex items-center gap-3 text-sm text-[#C9D7F0]"><span className="h-px flex-1 bg-white/20" />Instalar app<span className="h-px flex-1 bg-white/20" /></div>
-              <div className="grid grid-cols-2 gap-3">
-                <button type="button" onClick={() => void installAndroid()} className="flex h-12 items-center justify-center gap-2 rounded-xl border border-white/40 font-semibold hover:bg-white/10"><AndroidIcon /> Android</button>
-                <button type="button" onClick={() => setIosHelp((v) => !v)} aria-expanded={iosHelp} className="flex h-12 items-center justify-center gap-2 rounded-xl border border-white/40 font-semibold hover:bg-white/10"><AppleIcon /> iOS</button>
-              </div>
-              {iosHelp && (
-                <p className="mt-3 rounded-xl bg-white/[0.06] px-3 py-2 text-sm text-[#DCE6F7]">
-                  No iPhone, abra este endereço no <b>Safari</b>, toque em <b>Compartilhar</b> (quadrado com a seta) e depois em <b>Adicionar à Tela de Início</b>.
-                </p>
-              )}
-            </>
-          )}
 
           <div className="mt-6 space-y-1.5 text-center text-sm text-[#DCE6F7]">
             <p className="flex items-center justify-center gap-2"><ShieldCheck className="h-4 w-4 text-[#27B24A]" /> Ambiente seguro e criptografado</p>

@@ -21,7 +21,7 @@
 //       que já foi respondida, ou não ver a que acabou de chegar.
 // ============================================================================
 
-const VERSION = 'amai-crm-v1';
+const VERSION = 'amai-crm-v2';   // v2 (04/12/2026): sem o manifest do CRM
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 
@@ -30,7 +30,7 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(SHELL_CACHE).then((cache) =>
-      cache.addAll(['/', '/manifest.webmanifest', '/icon-192.png']).catch(() => undefined),
+      cache.addAll(['/', '/icon-192.png']).catch(() => undefined),
     ),
   );
 });
