@@ -143,6 +143,8 @@ export default function PlanosPage() {
       disabled: dis(need || (marked!.commercial_status === 'ativo' ? 'Já está ativo' : marked!.commercial_status === 'arquivado' ? 'Plano arquivado' : false)) },
     { key: 'inativar', label: 'Inativar plano (tirar de venda)', icon: <X className="h-4 w-4" />, onClick: () => marked && setConfirm({ plan: marked, to: 'inativo' }),
       disabled: dis(need || (marked!.commercial_status !== 'ativo' ? 'Só plano ativo sai de venda' : false)) },
+    { key: 'desarquivar', label: 'Desarquivar (volta fora de venda)', icon: <Archive className="h-4 w-4" />, onClick: () => marked && setConfirm({ plan: marked, to: 'inativo' }),
+      disabled: dis(need || (marked!.commercial_status !== 'arquivado' ? 'Só plano arquivado' : false)) },
     { key: 'legado', label: 'Marcar como legado', icon: <Box className="h-4 w-4" />, onClick: () => marked && setConfirm({ plan: marked, to: 'legado' }),
       disabled: dis(need || (marked!.commercial_status === 'legado' || marked!.commercial_status === 'arquivado' ? 'Não se aplica' : false)) },
     { key: 'duplicar', label: 'Duplicar versão', icon: <Copy className="h-4 w-4" />, onClick: () => marked && void duplicate(marked), disabled: dis(need) },
@@ -357,6 +359,7 @@ function PlanPanel({ row, wide, canPlans, onClose, onDuplicate, onStatus }: { ro
       <div className="mt-4 flex flex-col gap-2">
         <Link to={`/planos/${row.id}`} className="inline-flex h-10 items-center justify-center gap-2 rounded-[var(--radius-control)] bg-[var(--accent-fill)] px-4 text-sm font-semibold text-white hover:bg-[var(--accent-fill-hover)]"><Pencil className="h-4 w-4" /> {canPlans ? 'Editar plano' : 'Ver plano'}</Link>
         {canPlans && <Button variant="outline" onClick={onDuplicate}><Copy className="h-4 w-4" /> Duplicar versão</Button>}
+        {canPlans && row.commercial_status === 'arquivado' && <Button variant="outline" onClick={() => onStatus('inativo')}><Archive className="h-4 w-4" /> Desarquivar</Button>}
         {canPlans && row.commercial_status !== 'arquivado' && (
           <div className="grid grid-cols-2 gap-2">
             {row.commercial_status !== 'ativo' && <Button variant="outline" onClick={() => onStatus('ativo')}><ShieldCheck className="h-4 w-4" /> Publicar</Button>}
@@ -380,9 +383,9 @@ function PlanPanel({ row, wide, canPlans, onClose, onDuplicate, onStatus }: { ro
 
 const STATUS_TEXT: Record<CommercialStatus, string> = {
   ativo: 'Publicar como ATIVO PARA VENDA. A equipe passa a poder vender e cadastrar sócios novos neste plano. Exige regras validadas pelo jurídico, cedente/CNPJ e preço vigente hoje.',
-  inativo: 'Tirar de venda. Sócios já vinculados continuam com o contrato e o preço deles; o plano só deixa de aparecer para cadastro novo.',
+  inativo: 'Deixar FORA DE VENDA. Sócios já vinculados continuam com o contrato e o preço deles; o plano não aparece para cadastro novo. Plano arquivado volta para cá (depois dá para editar e publicar).',
   legado: 'Marcar como LEGADO: não vende, mas continua disponível para cadastrar associados antigos deste produto.',
-  arquivado: 'ARQUIVAR. Some do catálogo e do cadastro. Nada é apagado; sócios vinculados continuam vinculados. Não volta: para usar de novo, duplique a versão.',
+  arquivado: 'ARQUIVAR. Some do catálogo e do cadastro. Nada é apagado; sócios vinculados continuam vinculados. Para usar de novo: Desarquivar (volta fora de venda) e depois Publicar.',
   rascunho: '',
 };
 export function PlanStatusDialog({ plan, to, onClose, onDone }: { plan: { id: string; name: string; members?: number }; to: CommercialStatus; onClose: () => void; onDone: () => void }) {

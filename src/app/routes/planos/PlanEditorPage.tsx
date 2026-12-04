@@ -131,7 +131,8 @@ export default function PlanEditorPage() {
   useEffect(() => { void load(); }, [load]);
 
   const draft = plan?.commercial_status === 'rascunho';
-  const lockedRules = !canPlans || !draft;
+  // 04/12/2026: regra de contrato só trava se alguém já está vinculado (o banco confere também os pedidos do site)
+  const lockedRules = !canPlans || (!draft && counts.members > 0);
   const changed = useMemo(() => (plan ? EDIT_FIELDS.filter((k) => JSON.stringify(form[k] ?? null) !== JSON.stringify(plan[k] ?? null)) : []), [form, plan]);
   const dirty = changed.length > 0;
   const set = <K extends keyof Plan>(k: K) => (v: Plan[K]) => setForm((f) => ({ ...f, [k]: v }));
@@ -185,7 +186,7 @@ export default function PlanEditorPage() {
         <div className="flex min-w-0 items-start gap-3">
           <span className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-[var(--color-accent-subtle)] text-[var(--accent-primary)] @min-[520px]/pe:inline-flex"><Layers className="h-6 w-6" /></span>
           <div className="min-w-0">
-            <h1 className="break-words text-xl font-bold text-[var(--color-text-primary)]">{canPlans && draft ? 'Editar plano' : 'Plano'} · {plan.name}</h1>
+            <h1 className="break-words text-xl font-bold text-[var(--color-text-primary)]">{canPlans && (draft || !lockedRules) ? 'Editar plano' : 'Plano'} · {plan.name}</h1>
             <div className="mt-1 flex flex-wrap items-center gap-1.5">
               <Pill l={COMMERCIAL[plan.commercial_status]} /><Pill l={plan.rules_status === 'validado' ? { label: 'Regras validadas', tone: 'ok' } : { label: 'Regras a validar', tone: 'warn' }} />
               <span className="text-xs text-[var(--color-text-muted)]">{FAMILY[plan.family]} · versão {plan.version}{plan.published_at ? ` · publicado em ${fmtDate(plan.published_at)}` : ''}</span>
@@ -202,7 +203,7 @@ export default function PlanEditorPage() {
         </div>
       </header>
 
-      {!draft && canPlans && <Notice tone="info"><Lock className="mr-1 inline h-3.5 w-3.5" /> Plano {COMMERCIAL[plan.commercial_status].label.toLowerCase()}: as regras de contrato ficam travadas (quem já assinou não muda). Para mudar regra, use <b>Duplicar versão</b> e publique a nova. Resumo, observações e instruções continuam editáveis.</Notice>}
+      {!draft && canPlans && lockedRules && <Notice tone="info"><Lock className="mr-1 inline h-3.5 w-3.5" /> Plano {COMMERCIAL[plan.commercial_status].label.toLowerCase()}: as regras de contrato ficam travadas (quem já assinou não muda). Para mudar regra, use <b>Duplicar versão</b> e publique a nova. Resumo, observações e instruções continuam editáveis.</Notice>}
       {plan.rules_status === 'a_validar' && <Notice tone="warn">Regras <b>a validar</b>: o que o contrato de referência não diz fica “A validar” — nada é preenchido por suposição. Só quem aprova pelo jurídico marca como validado.</Notice>}
 
       <div className="grid gap-4 @min-[1100px]/pe:grid-cols-[minmax(0,1fr)_320px]">
@@ -220,7 +221,7 @@ export default function PlanEditorPage() {
                   <input className={inputCls} value={f.contract_version ?? ''} onChange={(e) => set('contract_version')(e.target.value || null)} disabled={lockedRules} maxLength={80} />
                 </Field>
                 <Field label="Situação das regras" help="Só quem tem a permissão de aprovar aditivos (jurídico) marca como validadas.">
-                  <Select value={f.rules_status} onChange={set('rules_status')} options={{ a_validar: 'A validar', validado: 'Validadas pelo jurídico' }} disabled={!canApprove || !draft} />
+                  <Select value={f.rules_status} onChange={set('rules_status')} options={{ a_validar: 'A validar', validado: 'Validadas pelo jurídico' }} disabled={!canApprove || lockedRules} />
                 </Field>
                 <Field label="Resumo contratual" className="@min-[700px]/pe:col-span-2"><textarea className={`${inputCls} h-24 py-2`} value={f.summary ?? ''} onChange={(e) => set('summary')(e.target.value || null)} disabled={!canPlans} maxLength={3000} /></Field>
                 <Field label="Observações internas" className="@min-[700px]/pe:col-span-2"><textarea className={`${inputCls} h-20 py-2`} value={f.internal_notes ?? ''} onChange={(e) => set('internal_notes')(e.target.value || null)} disabled={!canPlans} maxLength={3000} /></Field>
@@ -354,6 +355,9 @@ export default function PlanEditorPage() {
                 ['Preços cadastrados', String(prices.length)], ['Aditivo', activeAdd ? ADDENDUM_DOC[activeAdd.status].label : 'Não há'], ['Aceites registrados', String(counts.accepted)],
               ].map(([k, v]) => <div key={k} className="flex justify-between gap-3 py-2"><dt className="text-[var(--color-text-secondary)]">{k}</dt><dd className="text-right font-semibold text-[var(--color-text-primary)]">{v}</dd></div>)}
             </dl>
+            {canPlans && plan.commercial_status === 'arquivado' && (
+              <div className="mt-3"><Button size="sm" variant="outline" className="w-full" onClick={() => setStatusTo('inativo')}>Desarquivar</Button></div>
+            )}
             {canPlans && plan.commercial_status !== 'arquivado' && (
               <div className="mt-3 grid grid-cols-2 gap-2">
                 {plan.commercial_status === 'ativo' && <Button size="sm" variant="outline" onClick={() => setStatusTo('inativo')}>Tirar de venda</Button>}
@@ -390,12 +394,18 @@ export default function PlanEditorPage() {
 }
 
 // ------------------------------------------------------------------------------------------------ preços versionados
+const addDaysIso = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 function PricesCard({ plan, prices, canPlans, onChanged }: { plan: Plan; prices: PlanPrice[]; canPlans: boolean; onChanged: () => void }) {
   const today = todayAcre();
   const [form, setForm] = useState({ lote: '', people: '', value: '', from: today, to: '', note: '' });
   const [busy, setBusy] = useState(false);
   const [closing, setClosing] = useState<PlanPrice | null>(null);
   const [closeDate, setCloseDate] = useState(today);
+  const [noEnd, setNoEnd] = useState(false);
+  const yesterday = addDaysIso(today, -1);
+  // fim que ainda não chegou muda (encurtar até ontem ou voltar a "sem fim"); fim passado fica no histórico — 04/12/2026
+  const canEnd = (p: PlanPrice) => !p.valid_to || p.valid_to >= today;
+  const openEnd = (p: PlanPrice) => { setClosing(p); setNoEnd(false); setCloseDate(p.valid_to ?? today); };
   const [changing, setChanging] = useState(false);
   const draft = plan.commercial_status === 'rascunho';
   // mesmo lote/pessoas juntos, o mais novo em cima
@@ -418,9 +428,10 @@ function PricesCard({ plan, prices, canPlans, onChanged }: { plan: Plan; prices:
   }
   async function close() {
     if (!closing) return;
-    const { error } = await getSupabase().from('soc_plan_prices').update({ valid_to: closeDate }).eq('id', closing.id);
-    if (error) { toast.error('Não foi possível encerrar', { description: dbError(error.message) }); return; }
-    toast.success('Vigência encerrada');
+    if (!noEnd && !closeDate) { toast.error('Informe o último dia.'); return; }
+    const { error } = await getSupabase().from('soc_plan_prices').update({ valid_to: noEnd ? null : closeDate }).eq('id', closing.id);
+    if (error) { toast.error('Não foi possível mudar a vigência', { description: dbError(error.message) }); return; }
+    toast.success(noEnd ? 'Preço volta a valer sem fim' : 'Fim da vigência gravado');
     setClosing(null);
     onChanged();
   }
@@ -432,7 +443,7 @@ function PricesCard({ plan, prices, canPlans, onChanged }: { plan: Plan; prices:
   return (
     <Card title="Tabela de preços de aquisição (por lote, pessoas e vigência)" icon={<Receipt className="h-4 w-4" />}>
       <Notice>Preço nunca vem das imagens de referência. Cadastre o valor aprovado pela diretoria com a data de início. Em plano publicado use <b>Alterar valores</b>: o preço atual fica guardado até a véspera e o novo vale a partir da data escolhida — quem já contratou guarda o preço dele.</Notice>
-      {canPlans && !draft && plan.commercial_status !== 'arquivado' && prices.some((p) => state(p) === 'vigente' && !p.valid_to) && (
+      {canPlans && !draft && plan.commercial_status !== 'arquivado' && prices.some((p) => state(p) === 'vigente') && (
         <div className="mt-3 flex justify-end"><Button onClick={() => setChanging(true)}><Pencil className="h-4 w-4" /> Alterar valores</Button></div>
       )}
       {prices.length === 0 ? <div className="mt-3 text-sm text-[var(--color-text-muted)]">Nenhum preço cadastrado.</div> : (
@@ -449,7 +460,7 @@ function PricesCard({ plan, prices, canPlans, onChanged }: { plan: Plan; prices:
                   <td className="max-w-[220px] truncate py-2 text-xs text-[var(--color-text-muted)]" title={p.note ?? ''}>{p.note}</td>
                   <td className="py-1 text-right">{canPlans && (draft
                     ? <Button size="sm" variant="ghost" onClick={() => void remove(p)}>Remover</Button>
-                    : !p.valid_to && <Button size="sm" variant="ghost" onClick={() => { setClosing(p); setCloseDate(today); }}>Encerrar</Button>)}</td>
+                    : canEnd(p) && <Button size="sm" variant="ghost" onClick={() => openEnd(p)}>{p.valid_to ? 'Mudar fim' : 'Encerrar'}</Button>)}</td>
                 </tr>
               ))}
             </tbody>
@@ -459,7 +470,7 @@ function PricesCard({ plan, prices, canPlans, onChanged }: { plan: Plan; prices:
               <li key={p.id} className="rounded-[var(--radius-control)] border border-[var(--color-border-soft)] p-3 text-sm">
                 <div className="flex items-center justify-between gap-2"><b className="text-[var(--color-text-primary)]">{brl(p.price_cents)}</b><Pill l={state(p) === 'vigente' ? { label: 'Vigente', tone: 'ok' } : state(p) === 'futuro' ? { label: 'Futuro', tone: 'info' } : { label: 'Encerrado', tone: 'muted' }} /></div>
                 <div className="text-xs text-[var(--color-text-secondary)]">Lote {p.lote ?? '—'} · {p.people ?? '—'} pessoa(s) · {fmtDate(p.valid_from)} → {p.valid_to ? fmtDate(p.valid_to) : 'sem fim'}</div>
-                {canPlans && (draft ? <Button size="sm" variant="ghost" onClick={() => void remove(p)}>Remover</Button> : !p.valid_to && <Button size="sm" variant="ghost" onClick={() => { setClosing(p); setCloseDate(today); }}>Encerrar vigência</Button>)}
+                {canPlans && (draft ? <Button size="sm" variant="ghost" onClick={() => void remove(p)}>Remover</Button> : canEnd(p) && <Button size="sm" variant="ghost" onClick={() => openEnd(p)}>{p.valid_to ? 'Mudar fim da vigência' : 'Encerrar vigência'}</Button>)}
               </li>
             ))}
           </ul>
@@ -476,12 +487,14 @@ function PricesCard({ plan, prices, canPlans, onChanged }: { plan: Plan; prices:
           <Field label="Nota (origem do valor, aprovação)" className="@min-[700px]/pe:col-span-6"><input className={inputCls} value={form.note} onChange={(e) => setForm((x) => ({ ...x, note: e.target.value }))} maxLength={300} /></Field>
         </div>
       )}
-      {changing && <ChangePricesDialog plan={plan} prices={prices.filter((p) => state(p) === 'vigente' && !p.valid_to)} onClose={() => setChanging(false)} onDone={() => { setChanging(false); onChanged(); }} />}
+      {changing && <ChangePricesDialog plan={plan} prices={prices.filter((p) => state(p) === 'vigente')} onClose={() => setChanging(false)} onDone={() => { setChanging(false); onChanged(); }} />}
       {closing && (
-        <Dialog open onClose={() => setClosing(null)} title="Encerrar vigência do preço">
+        <Dialog open onClose={() => setClosing(null)} title={closing.valid_to ? 'Mudar fim da vigência do preço' : 'Encerrar vigência do preço'}>
           <p className="text-sm text-[var(--color-text-secondary)]">{brl(closing.price_cents)} · lote {closing.lote ?? '—'} · {closing.people ?? '—'} pessoa(s). Quem já contratou continua com este preço.</p>
-          <label className={`${labelCls} mt-3`}>Último dia de vigência<input className={inputCls} type="date" value={closeDate} min={closing.valid_from} onChange={(e) => setCloseDate(e.target.value)} /></label>
-          <div className="mt-4 flex justify-end gap-2"><Button variant="outline" onClick={() => setClosing(null)}>Cancelar</Button><Button onClick={() => void close()}>Encerrar</Button></div>
+          <label className={`${labelCls} mt-3`}>Último dia de vigência<input className={inputCls} type="date" value={closeDate} disabled={noEnd} min={closing.valid_from > yesterday ? closing.valid_from : yesterday} onChange={(e) => setCloseDate(e.target.value)} /></label>
+          {closing.valid_to && <label className="mt-2 flex items-center gap-2 text-sm text-[var(--color-text-primary)]"><input type="checkbox" checked={noEnd} onChange={(e) => setNoEnd(e.target.checked)} /> Voltar a valer sem fim</label>}
+          <p className="mt-2 text-xs text-[var(--color-text-muted)]">Para trocar o valor, use <b>Alterar valores</b>: o atual vale até a véspera e o novo começa na data escolhida, sem fim.</p>
+          <div className="mt-4 flex justify-end gap-2"><Button variant="outline" onClick={() => setClosing(null)}>Cancelar</Button><Button onClick={() => void close()}>Salvar</Button></div>
         </Dialog>
       )}
     </Card>

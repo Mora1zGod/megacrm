@@ -1617,3 +1617,7 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   Usuários: `effective_permissions` nunca devolve `users.*` (só o super admin passa em has_perm/callerCan); save/duplicate/delete_access_role e
   set_user_overrides exigem super admin; policies RESTRICTIVE `*_so_dono_*` (escrita em access_roles, role_permissions, teams,
   user_permission_overrides, signup_links); invite/delete-team-member exigem super admin; front: `can('users.*')` = `isSuperAdmin`. Teste: `pw/pw_rede.js`.
+- Planos: editar e reativar (04/12/2026, `20261204190000_planos_editar_reativar.sql`): fim de preço que AINDA NÃO CHEGOU muda (tela: "Mudar fim",
+  encurtar até ontem ou "Voltar a valer sem fim"; fim passado fica travado); "Alterar valores" pega todo preço vigente e o novo nasce SEM FIM
+  (antes herdava o fim do antigo). Arquivado volta com **Desarquivar** (→ fora de venda, `soc_plan_set_status` só aceita arquivado → inativo) e
+  depois publica. Regra de contrato de plano não-rascunho só trava com sócio OU pedido do site vinculado (`_soc_plan_bi`); sem ninguém, edita.
