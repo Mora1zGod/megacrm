@@ -477,12 +477,7 @@ function PaymentDialog({ total, hasRecarga, settings, session, onClose, buildPay
             <div className="grid gap-3 rounded-2xl bg-[var(--color-surface-hover)] p-4">
               {group === 'pass' && (
                 <div className="grid items-center gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
-                  <div aria-hidden className="relative hidden h-[112px] overflow-hidden rounded-xl bg-gradient-to-br from-[#0b5bd3] to-[#1d8fe8] p-3 text-white shadow-lg sm:block">
-                    <img src="/site/logo.png" alt="" className="h-8 w-auto brightness-0 invert" />
-                    <span className="absolute bottom-0 left-0 right-0 h-8 bg-[#ffc700] [clip-path:polygon(0_45%,30%_0,60%_40%,100%_10%,100%_100%,0_100%)]" />
-                    <span className="absolute bottom-2.5 right-3 text-sm font-black tracking-wide text-[#0b2a5b]">AMAI PASS</span>
-                    <Nfc className="absolute right-3 top-3 h-5 w-5 opacity-80" />
-                  </div>
+                  <img src="/pdv/amaipass.jpg" alt="Cartão AMAI PASS" className="hidden w-full rounded-xl shadow-lg sm:block" />
                   <div className="grid gap-2">
                     <p className="flex items-center gap-2 text-sm"><Nfc className="h-5 w-5 text-[var(--accent-primary)]" />Aproxime ou passe o <b>AMAI PASS</b> no leitor</p>
                     <CardInput value={card} onChange={(c) => { setCard(c); setCardInfo(null); }} onEnter={() => void addLine()} />
