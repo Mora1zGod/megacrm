@@ -215,7 +215,7 @@ export function CatalogTab({ points, products, reload, goGates }: { points: Poin
           {filtered && <button type="button" onClick={clear} className="mb-2 inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-primary)] hover:underline"><X className="h-3.5 w-3.5" />Limpar filtros</button>}
 
           {/* tabela (tela larga) */}
-          <div className="hidden overflow-x-auto rounded-xl border border-[var(--color-border-card)] md:block">
+          <div className="relative hidden overflow-x-auto rounded-xl border border-[var(--color-border-card)] md:block">
             <table className="w-full min-w-[860px] text-sm">
               <thead className="bg-[var(--color-surface-hover)] text-left text-xs text-[var(--color-text-secondary)]">
                 <tr>

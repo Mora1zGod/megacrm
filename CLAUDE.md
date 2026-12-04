@@ -1316,6 +1316,14 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   Prévia em iframe 1440/390, Publicar com nota, Histórico com restaurar. Boleto aparece como "Não integrado". Regimento entra oculto.
 - Testes: `pw_site3.js` (site 1440/390), `pw_admin3.js` (painel) com `site_mock.js` no scratchpad.
 
+- Visual novo (04/12/2026, telas do Gabriel): cabeçalho "Site e Vendas" com pílula Ver loja | domínio (`shopUrl`: site_domain ou /site/slug),
+  abas em botões (Visão geral · Páginas e Conteúdo · Banners e Mídia · **Produtos** · Pedidos · Checkout · Configurações). Visão geral: capa com a foto
+  do hero publicado, Status da Loja (site/checkout com chave, pagamento integrado via site-admin overview, https), KPIs de 30 dias × 30 anteriores
+  (mesma janela do gráfico: dias do Acre), gráfico de faturamento por dia (SVG, dica ao passar), Acesso rápido, Produtos em destaque (planos do site com
+  menor preço vigente), Conteúdo do site, Pedidos recentes. Produtos (`ProductsTab.tsx`) = planos de `soc_plans_overview` por família, vendas/faturamento
+  de 7 dias, exportar; editar/criar vai para Planos e passaportes (sem cadastro paralelo). Cupons, campanhas, variações/kits, entrega e boleto das telas
+  do Gabriel NÃO existem no banco — não mostrar número inventado. Tabela dentro de overflow-x-auto com `sr-only`: o wrapper precisa de `relative`
+  (senão o span absoluto estica a página no celular). Teste: `pw/pw_site.js`.
 ## Portal do Associado + carnê no site (02/12/2026) — `20261203160000_portal_associado.sql`, edge `portal-associado`
 - **Carnê**: pedido do site com `site_orders.carne_installments` (N) e `carne_entry_pct`; `payment_method` continua 'pix'|'card' = como a
   ENTRADA é paga (todo o caminho Pix/Getnet/avisos igual). `amount_cents` = entrada (sem desconto do Pix), `list_cents` = total. Na baixa,

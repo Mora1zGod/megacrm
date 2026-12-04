@@ -1,29 +1,30 @@
 // Parque → Site e vendas (03/12/2026): central do site no modelo aprovado (02-PAINEL-CRM/01-visao-geral-aprovada.png).
-// Abas: Visão geral · Páginas e conteúdo · Aparência e mídia · Checkout · Pedidos · Configurações.
+// Abas: Visão geral · Páginas e conteúdo · Banners e mídia · Produtos · Pedidos · Checkout · Configurações (04/12/2026: visual novo do Gabriel).
 // Conteúdo = rascunho → Publicar (versão no histórico, dá para restaurar). Configurações valem na hora (com trilha em site_audit).
 // Preços, lotes, vigência e contrato ficam em Planos e passaportes — aqui só atalhos.
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  CloudUpload, CreditCard, ExternalLink, FileText, Globe, History, Home, Image as ImageIcon, Loader2, Monitor, MoreVertical, Package, Settings2,
-  Smartphone, Undo2,
+  CloudUpload, CreditCard, ExternalLink, Eye, FileText, History, Home, Image as ImageIcon, Loader2, Monitor, MoreVertical, Package, Settings2,
+  ShoppingCart, Smartphone, Undo2,
 } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
 import { usePermission } from '@/app/providers/PermissionsProvider';
-import { TabsBar, Notice } from '../socios/formParts';
+import { Notice } from '../socios/formParts';
 import { boxCls } from '../socios/sociosShared';
 import { fmtDT, rpcError, siteUrl, useSiteCms, type Cms, type HistoryRow } from './admin/cms';
 import { btn, btnPrimary, Modal, pathFor } from './admin/ui';
-import { OverviewTab } from './admin/OverviewTab';
+import { OverviewTab, shopUrl } from './admin/OverviewTab';
+import { ProductsTab } from './admin/ProductsTab';
 import { PagesTab } from './admin/PagesTab';
 import { AppearanceTab } from './admin/AppearanceTab';
 import { CheckoutTab } from './admin/CheckoutTab';
 import { OrdersTab } from './admin/OrdersTab';
 import { SettingsTab } from './admin/SettingsTab';
 
-export type AdminTab = 'visao' | 'paginas' | 'aparencia' | 'checkout' | 'pedidos' | 'config';
-const TABS: AdminTab[] = ['visao', 'paginas', 'aparencia', 'checkout', 'pedidos', 'config'];
+export type AdminTab = 'visao' | 'paginas' | 'aparencia' | 'produtos' | 'pedidos' | 'checkout' | 'config';
+const TABS: AdminTab[] = ['visao', 'paginas', 'aparencia', 'produtos', 'pedidos', 'checkout', 'config'];
 
 export default function SiteAdminPage() {
   const perms = usePermission();
@@ -47,15 +48,21 @@ export default function SiteAdminPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4">
-      <header className="flex flex-wrap items-start gap-3">
-        <Globe className="mt-1 h-8 w-8 shrink-0 text-[var(--accent-primary)]" strokeWidth={1.6} />
+      <header className="flex flex-wrap items-center gap-3">
+        <ShoppingCart className="h-9 w-9 shrink-0 text-[var(--accent-primary)]" strokeWidth={1.8} />
         <div className="min-w-0 flex-1">
-          <h1 className="text-page-title text-[var(--color-text-primary)]">Site e vendas</h1>
-          <p className="text-sm text-[var(--color-text-secondary)]">Gerencie o site, checkout e vendas online.</p>
+          <h1 className="text-page-title text-[var(--color-text-primary)]">Site e Vendas</h1>
+          <p className="text-sm text-[var(--color-text-secondary)]">Gerencie a loja online, conteúdos, produtos, banners e configurações do site.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {cms.settings && (
+            <a href={shopUrl(cms.settings)} target="_blank" rel="noreferrer" className="inline-flex h-10 max-w-full items-center overflow-hidden rounded-full border border-[var(--color-border-card)] bg-[var(--color-accent-subtle)] text-sm font-semibold text-[var(--accent-primary)] hover:border-[var(--accent-primary)]">
+              <span className="inline-flex items-center gap-1.5 px-4">Ver loja<ExternalLink className="h-4 w-4" /></span>
+              <span className="hidden truncate border-l border-[var(--color-border-card)] bg-[var(--color-surface)] px-4 leading-10 sm:block">{shopUrl(cms.settings).replace(/^https?:\/\//, '')}</span>
+            </a>
+          )}
           <button type="button" className={`${btn} h-10 px-4`} onClick={() => void openPreview(page ? pathFor(page) : '')} disabled={!cms.cms}>
-            <ExternalLink className="h-4 w-4" /> Prévia do site
+            <Eye className="h-4 w-4" /> Prévia
           </button>
           {canManage && (
             <button type="button" className={btnPrimary} disabled={!cms.cms || (!cms.dirty && !cms.hasUnpublished)} onClick={() => setPublishing(true)}>
@@ -67,7 +74,7 @@ export default function SiteAdminPage() {
             {menu && (
               <div className={`${boxCls} absolute right-0 top-11 z-30 w-60 p-1 shadow-lg`} onMouseLeave={() => setMenu(false)}>
                 <MenuItem icon={<History className="h-4 w-4" />} label="Histórico de publicações" onClick={() => { setMenu(false); setHistory(true); }} />
-                <MenuItem icon={<ExternalLink className="h-4 w-4" />} label="Abrir o site publicado" onClick={() => { setMenu(false); window.open(siteUrl(cms.settings?.public_slug), '_blank', 'noopener'); }} />
+                <MenuItem icon={<ExternalLink className="h-4 w-4" />} label="Abrir o site publicado" onClick={() => { setMenu(false); window.open(cms.settings ? shopUrl(cms.settings) : siteUrl(null), '_blank', 'noopener'); }} />
                 {canManage && (
                   <MenuItem icon={<Undo2 className="h-4 w-4" />} label="Descartar rascunho" disabled={!cms.hasUnpublished && !cms.dirty} onClick={async () => {
                     setMenu(false);
@@ -82,28 +89,32 @@ export default function SiteAdminPage() {
         </div>
       </header>
 
-      <TabsBar<AdminTab> value={tab} onChange={(t) => go(t)} tabs={[
-        { key: 'visao', label: 'Visão geral', icon: <Home className="h-4 w-4" /> },
-        { key: 'paginas', label: 'Páginas e conteúdo', icon: <FileText className="h-4 w-4" />, badge: cms.dirty ? <Dot /> : undefined },
-        { key: 'aparencia', label: 'Aparência e mídia', icon: <ImageIcon className="h-4 w-4" /> },
-        { key: 'checkout', label: 'Checkout', icon: <CreditCard className="h-4 w-4" /> },
-        { key: 'pedidos', label: 'Pedidos', icon: <Package className="h-4 w-4" /> },
-        { key: 'config', label: 'Configurações', icon: <Settings2 className="h-4 w-4" /> },
-      ]} />
+      <nav role="tablist" aria-label="Seções do site" className="flex max-w-full gap-2 overflow-x-auto pb-1">
+        {([
+          ['visao', 'Visão geral', Home], ['paginas', 'Páginas e Conteúdo', FileText], ['aparencia', 'Banners e Mídia', ImageIcon], ['produtos', 'Produtos', Package],
+          ['pedidos', 'Pedidos', ShoppingCart], ['checkout', 'Checkout', CreditCard], ['config', 'Configurações', Settings2],
+        ] as Array<[AdminTab, string, typeof Home]>).map(([k, l, I]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => go(k)}
+            className={`inline-flex h-11 shrink-0 items-center gap-2 rounded-xl border px-4 text-sm font-semibold transition-colors ${tab === k ? 'border-[var(--accent-fill)] bg-[var(--accent-fill)] text-white shadow-sm' : 'border-[var(--color-border-card)] bg-[var(--color-surface)] text-[var(--color-text-primary)] hover:border-[var(--accent-primary)]'}`}>
+            <I className="h-[18px] w-[18px]" />{l}{k === 'paginas' && cms.dirty && <Dot />}
+          </button>
+        ))}
+      </nav>
 
       {cms.loadErr ? <Notice tone="bad">{cms.loadErr}</Notice>
         : !cms.cms || !cms.draft ? (
-          tab === 'pedidos' ? <OrdersTab canManage={canManage} /> : <div className="grid h-48 place-items-center"><Loader2 className="h-6 w-6 animate-spin text-[var(--accent-primary)]" /></div>
+          tab === 'pedidos' ? <OrdersTab canManage={canManage} /> : tab === 'produtos' ? <ProductsTab cms={cms} /> : <div className="grid h-48 place-items-center"><Loader2 className="h-6 w-6 animate-spin text-[var(--accent-primary)]" /></div>
         ) : (
           <>
-            {!canManage && tab !== 'visao' && tab !== 'pedidos' && <Notice tone="warn">Você pode ver, mas não alterar (falta a permissão “Configurar o site”).</Notice>}
-            {(cms.dirty || cms.hasUnpublished) && tab !== 'visao' && canManage && (
+            {!canManage && tab !== 'visao' && tab !== 'pedidos' && tab !== 'produtos' && <Notice tone="warn">Você pode ver, mas não alterar (falta a permissão “Configurar o site”).</Notice>}
+            {(cms.dirty || cms.hasUnpublished) && tab !== 'visao' && tab !== 'produtos' && tab !== 'pedidos' && canManage && (
               <Notice tone="warn">{cms.dirty ? 'Há alterações não salvas no rascunho.' : 'O rascunho tem alterações ainda não publicadas.'} O público continua vendo a versão publicada até você clicar em <b>Publicar alterações</b>.</Notice>
             )}
             {tab === 'visao' && <OverviewTab cms={cms} canManage={canManage} go={go} onPreview={(p) => void openPreview(p)} />}
             {tab === 'paginas' && <PagesTab cms={cms} canManage={canManage} page={page} setPage={(p) => go('paginas', p ? { pagina: p } : undefined)} onPreview={(p) => void openPreview(p)} />}
             {tab === 'aparencia' && <AppearanceTab cms={cms} canManage={canManage} />}
             {tab === 'checkout' && <CheckoutTab cms={cms} canManage={canManage} onPreview={(p) => void openPreview(p)} />}
+            {tab === 'produtos' && <ProductsTab cms={cms} />}
             {tab === 'pedidos' && <OrdersTab canManage={canManage} />}
             {tab === 'config' && <SettingsTab cms={cms} canManage={canManage} />}
           </>
