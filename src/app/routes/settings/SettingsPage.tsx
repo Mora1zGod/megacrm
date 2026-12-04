@@ -23,6 +23,7 @@ import { AttendanceSettings } from './sections/AttendanceSettings';
 import { AccessSettings } from './sections/access/AccessSettings';
 import { StaffMfaSettings } from './sections/StaffMfaSettings';
 import { StaffNetworkSettings } from './sections/StaffNetworkSettings';
+import { TeamActivity } from './sections/TeamActivity';
 import { CompaniesSection } from './companies/CompaniesSection';
 import { CompanyEditor } from './companies/CompanyEditor';
 import { ChannelsStatus, ExternalServices, IntegrationsHub, WebhooksPanel } from './integrations/IntegrationsHub';
@@ -64,6 +65,7 @@ const SECTIONS: SectionDef[] = [
       { id: 'equipes', title: 'Equipes / setores', desc: 'Agrupe as pessoas e defina gestores', icon: UsersRound, perm: 'users.view', render: () => <AccessSettings initialTab="teams" /> },
       { id: 'filas', title: 'Filas de atendimento', desc: 'Rodízio e distribuição das conversas', icon: ListOrdered, perm: 'users.view', render: () => <TeamSettings /> },
       { id: 'login', title: 'Login com código', desc: 'Código no WhatsApp/e-mail em computador novo', icon: KeyRound, perm: 'users.edit', render: () => <StaffMfaSettings /> },
+      { id: 'atividades', title: 'Atividades da equipe', desc: 'O que cada um fez: telas, cliques, logins com IP', icon: Activity, perm: 'audit.view', render: () => <TeamActivity /> },
       { id: 'rede', title: 'Acesso por rede', desc: 'CRM só na rede do parque; aparelhos liberados fora', icon: Wifi, perm: 'users.edit', render: () => <StaffNetworkSettings /> },
     ],
   },

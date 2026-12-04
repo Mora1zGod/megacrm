@@ -11,6 +11,7 @@ import { MobileNav } from './MobileNav';
 import { SupportBanner } from './SupportBanner';
 import { MailWatcher } from '@/app/routes/email/mailWatch';
 import { PresenceTracker } from '@/hooks/usePresence';
+import { ActivityTracker } from '@/lib/activityTracker';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
 export function AppLayout() {
@@ -31,6 +32,7 @@ export function AppLayout() {
       <Sidebar />
       <MailWatcher />
       <PresenceTracker />
+      <ActivityTracker />
       <DocViewerHost />
       <MobileNav open={mobileNavOpen} onClose={() => setMobileNavOpen(false)} />
       <div className="flex-1 flex flex-col min-w-0 min-h-0">

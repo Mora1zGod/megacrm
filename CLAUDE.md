@@ -1588,6 +1588,12 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   pagar/receber ver/lançar/editar (sem baixa/estorno/transferência/cadastros), tarefas/agenda/lembretes, chat, e-mail, arquivos;
   sócios e recadastramento só leitura. Escolhido à mão em Usuários.
 - Script `tools/seguranca_check.py` (VPS, só lê): login, usuários/admins, RLS, anon, buckets, portas, firewall, SSH, backups.
+- Central de atividades (04/12/2026, `20261204140000_central_atividades.sql`, Configurações → Equipe e acessos → Atividades da equipe =
+  `TeamActivity.tsx`, perm audit.view): `ActivityTracker` (src/lib/activityTracker.tsx, no AppLayout; fora do /totem) manda telas (nome pelo
+  caminho) e cliques (só NOME de botão/link/aba/menu — nunca o que foi digitado) em lotes de até 40 / 15 s para `activity_track` (o banco põe
+  pessoa, org e IP via `_req_ip`); `activity_feed` junta tudo com IP (login/saída do log-access com aparelho, login com código, acesso por rede,
+  financeiro, sócios, recadastramento, PDV, site); `activity_summary` por pessoa. Limpeza automática de telas/cliques com +180 dias.
+  Diagnóstico de migrações não aplicadas: `tools/migcheck.py <pasta> [AAAAMMDD]` (VPS: `/root/migcheck.py /root/repo_migs`). Teste: `pw/pw_ativ.js`.
 - Migrar sócio para o Infinity (04/12/2026, `20261204180000_infinity_troca_plano.sql`): `soc_member_change_plan` põe o aditivo em 'aceito'
   (já tem aceite ativo) ou 'disponivel' (existe aditivo do Infinity não revogado); sair do Infinity = 'nao_aplicavel'. O PORTAL decide pela
   família do plano (Infinity/AMAI 10: só Regimento + Política; Infinity: pop-up do aditivo até aceitar) — no "modo equipe" o pop-up NÃO aparece
