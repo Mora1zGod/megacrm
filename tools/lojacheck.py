@@ -94,8 +94,11 @@ if 429 not in a:
     mark('warn', f'O limite de consultas não travou em 23 tentativas (respostas: {sorted(set(a))}) — me mande esta saída')
 else:
     print(f'       limite de consultas travou na tentativa {a.index(429) + 1}')
-    b = [status([f'X-Forwarded-For: 10.9.{i}.{i}', f'X-Real-IP: 10.9.{i}.{i}', f'CF-Connecting-IP: 10.9.{i}.{i}']) for i in range(5)]
-    (mark('ok', 'Trocar o IP no cabeçalho NÃO fura o limite (robô não consegue se passar por outro IP)') if set(b) == {429}
+    # 404 = o servidor respondeu a consulta = o IP falso furou o limite. 429 = limite segurou. 403 = barrado antes (também ok).
+    b = [status([f'X-Forwarded-For: 10.9.{i}.{i}']) for i in range(3)] + [status([f'X-Real-IP: 10.9.{i}.{i}']) for i in range(3)] \
+        + [status([f'X-Forwarded-For: 10.9.{i}.1, 10.9.{i}.2', f'X-Real-IP: 10.9.{i}.3']) for i in range(3)]
+    furou = [c for c in b if c not in (429, 403)]
+    (mark('ok', f'Trocar o IP no cabeçalho NÃO fura o limite (respostas: {sorted(set(b))})') if not furou
      else mark('bad', f'Com IP falso no cabeçalho o limite foi furado (respostas: {b}) — me mande esta saída'))
 print('       (este servidor fica 10 min com o limite de consultas cheio — não afeta clientes)')
 
