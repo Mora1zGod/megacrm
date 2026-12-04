@@ -152,7 +152,8 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
   }, [userId, orgId, load]);
 
   const value = useMemo<PermissionsContextValue>(() => {
-    const can = (key: string) => state.isAdmin || (state.active && state.permissions.has(key));
+    // Usuários, perfis, equipes e permissões (users.*): só o dono — super admin (04/12/2026, o banco recusa os outros)
+    const can = (key: string) => (key.startsWith('users.') ? isSuperAdmin : state.isAdmin || (state.active && state.permissions.has(key)));
     // "Ver as conversas de todos" (inbox.view_all) vale como escopo "Todas" no Atendimento.
     const scope = (module: ScopeModule): Scope => (state.isAdmin || (module === 'inbox' && can('inbox.view_all')) ? 'all' : state.scopes[module]);
     return {
@@ -172,7 +173,7 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
       },
       reload: load,
     };
-  }, [state, userId, load]);
+  }, [state, userId, load, isSuperAdmin]);
 
   return <PermissionsContext.Provider value={value}>{children}</PermissionsContext.Provider>;
 }

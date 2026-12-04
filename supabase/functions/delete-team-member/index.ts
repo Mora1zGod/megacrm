@@ -19,6 +19,8 @@ Deno.serve(async (req) => {
 
   try {
     const caller = await requireAdmin(req);
+    // 04/12/2026: usuários só pelo dono do sistema (super admin) — mesma regra do banco (users.* só para o super admin)
+    if (!caller.isSuperAdmin) throw new AuthError('Só o dono do sistema cadastra ou exclui usuários.', 403);
 
     let body: { user_id?: string };
     try {

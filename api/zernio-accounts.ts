@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { requireAdmin, isAuthFailure } from '../src/lib/admin-auth.js';
+import { requireAdmin, isAuthFailure, clientIpOf } from '../src/lib/admin-auth.js';
 import { encrypt, getCredential } from '../src/lib/credentials.js';
 
 // ============================================================================
@@ -183,7 +183,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       return res.status(405).end();
     }
 
-    const auth = await requireAdmin(authHeaderOf(req));
+    const auth = await requireAdmin(authHeaderOf(req), clientIpOf(req));
     if (isAuthFailure(auth)) {
       return res.status(auth.status).json({ success: false, message: auth.message });
     }

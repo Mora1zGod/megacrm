@@ -1,6 +1,6 @@
 import { randomBytes, createHash } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
-import { requireAdmin, isAuthFailure } from '../src/lib/admin-auth.js';
+import { requireAdmin, isAuthFailure, clientIpOf } from '../src/lib/admin-auth.js';
 
 // ============================================================================
 // api/api-keys
@@ -113,7 +113,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'DELETE') {
       return res.status(405).end();
     }
-    const auth = await requireAdmin(authHeaderOf(req));
+    const auth = await requireAdmin(authHeaderOf(req), clientIpOf(req));
     if (isAuthFailure(auth)) {
       return res.status(auth.status).json({ success: false, message: auth.message });
     }

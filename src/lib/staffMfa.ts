@@ -28,7 +28,8 @@ export const sessionOk = {
   set: (sid: string | null, verified = true) => { if (!sid) return; try { sessionStorage.setItem(OK_PREFIX + sid, verified ? '1' : String(Date.now())); } catch { /* sem storage */ } },
 };
 
-export interface MfaStatus { required: boolean; verified: boolean; method: string | null; has_session_id: boolean; channels: { whatsapp: string | null; email: string | null } }
+export interface MfaStatus { required: boolean; verified: boolean; method: string | null; has_session_id: boolean; channels: { whatsapp: string | null; email: string | null };
+  net_blocked?: boolean; ip?: string | null }   // acesso por rede (04/12/2026): fora da rede do parque e aparelho não liberado
 export interface MfaSent { channel: 'whatsapp' | 'email'; sent_to: string | null; resend_at: string }
 
 export async function mfaCall<T>(action: string, body: Record<string, unknown> = {}): Promise<T> {

@@ -1,5 +1,5 @@
 import { setupConfig } from '../setup.config.js';
-import { requireAdmin, isAuthFailure } from '../src/lib/admin-auth.js';
+import { requireAdmin, isAuthFailure, clientIpOf } from '../src/lib/admin-auth.js';
 
 // Server-side validation proxy. The frontend used to ping api.supabase.com,
 // api.vercel.com and the third-party provider APIs (OpenAI/Meta/etc.) directly
@@ -85,7 +85,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   // Segurança (28/11/2026): com o CRM instalado, só administrador logado usa o validador
   // (antes qualquer um na internet podia testar chaves por aqui).
   if (process.env.SUPABASE_URL && process.env.ALLOW_BOOTSTRAP !== '1') {
-    const auth = await requireAdmin(req.headers?.authorization ?? req.headers?.Authorization);
+    const auth = await requireAdmin(req.headers?.authorization ?? req.headers?.Authorization, clientIpOf(req));
     if (isAuthFailure(auth)) return res.status(auth.status).json({ ok: false, message: auth.message });
   }
   try {

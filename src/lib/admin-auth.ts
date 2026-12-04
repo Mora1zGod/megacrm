@@ -31,11 +31,25 @@ export function tokenSessionId(token: string): string | null {
     return typeof sid === 'string' && /^[0-9a-f-]{36}$/i.test(sid) ? sid : null;
   } catch { return null; }
 }
-export async function mfaSessionOk(token: string, userId: string, orgId: string | null, isSuper: boolean): Promise<boolean> {
-  const { data, error } = await getSupabaseAdmin().schema('whatsapp_hub')
-    .rpc('_mfa_session_ok', { p_user: userId, p_session: tokenSessionId(token), p_org: orgId, p_super: isSuper });
-  if (error) return /_mfa_session_ok|function|schema cache/i.test(error.message);   // banco sem a migração = como antes
-  return data === true;
+// IP do cliente que a Vercel viu (x-real-ip / x-forwarded-for — a Vercel troca o que vem de fora)
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function clientIpOf(req: { headers?: Record<string, any> }): string | null {
+  const h = req.headers ?? {};
+  const one = (v: unknown) => (Array.isArray(v) ? String(v[0] ?? '') : typeof v === 'string' ? v : '');
+  const ip = one(h['x-real-ip']).trim() || one(h['x-forwarded-for']).split(',')[0].trim();
+  return ip ? ip.slice(0, 64) : null;
+}
+
+// Login com código + acesso por rede (04/12/2026): 'ok' só com código confirmado e IP da rede do parque (ou aparelho liberado)
+export async function mfaSessionOk(token: string, userId: string, orgId: string | null, isSuper: boolean, ip: string | null = null): Promise<boolean> {
+  const db = getSupabaseAdmin().schema('whatsapp_hub');
+  const { data, error } = await db.rpc('_staff_access_state', { p_user: userId, p_session: tokenSessionId(token), p_org: orgId, p_super: isSuper, p_ip: ip });
+  if (!error) return data === 'ok';
+  if (!/_staff_access_state|function|schema cache/i.test(error.message)) return false;
+  // banco sem a migração 20261204170000: só o código
+  const r = await db.rpc('_mfa_session_ok', { p_user: userId, p_session: tokenSessionId(token), p_org: orgId, p_super: isSuper });
+  if (r.error) return /_mfa_session_ok|function|schema cache/i.test(r.error.message);   // banco sem a migração = como antes
+  return r.data === true;
 }
 
 function getSupabaseAdmin() {
@@ -47,6 +61,7 @@ function getSupabaseAdmin() {
 
 export async function requireAdmin(
   authHeader: string | string[] | undefined,
+  ip: string | null = null,
 ): Promise<AdminAuthResult> {
   const header = Array.isArray(authHeader) ? authHeader[0] : authHeader;
   const token = header?.startsWith('Bearer ') ? header.slice(7).trim() : '';
@@ -67,8 +82,8 @@ export async function requireAdmin(
   if (!meta.org_id) {
     return { ok: false, status: 403, message: 'Sessao sem organizacao. Faca login novamente.' };
   }
-  if (!(await mfaSessionOk(token, data.user.id, meta.org_id, meta.is_super_admin === true))) {
-    return { ok: false, status: 401, message: 'Confirme o código de acesso para continuar.' };
+  if (!(await mfaSessionOk(token, data.user.id, meta.org_id, meta.is_super_admin === true, ip))) {
+    return { ok: false, status: 401, message: 'Confirme o código de acesso para continuar (e use a rede do parque).' };
   }
   return {
     ok: true,
@@ -81,6 +96,7 @@ export async function requireAdmin(
 // Gate do console /admin: exige a claim is_super_admin no JWT.
 export async function requireSuperAdmin(
   authHeader: string | string[] | undefined,
+  ip: string | null = null,
 ): Promise<SuperAdminAuthResult> {
   const header = Array.isArray(authHeader) ? authHeader[0] : authHeader;
   const token = header?.startsWith('Bearer ') ? header.slice(7).trim() : '';
@@ -98,8 +114,8 @@ export async function requireSuperAdmin(
   if (meta.is_super_admin !== true) {
     return { ok: false, status: 403, message: 'Acesso restrito ao super admin.' };
   }
-  if (!(await mfaSessionOk(token, data.user.id, meta.org_id ?? null, true))) {
-    return { ok: false, status: 401, message: 'Confirme o código de acesso para continuar.' };
+  if (!(await mfaSessionOk(token, data.user.id, meta.org_id ?? null, true, ip))) {
+    return { ok: false, status: 401, message: 'Confirme o código de acesso para continuar (e use a rede do parque).' };
   }
   return {
     ok: true,

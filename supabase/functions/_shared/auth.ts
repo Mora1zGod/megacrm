@@ -16,6 +16,13 @@ export interface Caller {
   orgId: string | null;
   isSuperAdmin: boolean;
   sessionId: string | null;
+  ip: string | null;   // IP de quem chamou (1º do X-Forwarded-For — o Caddy troca o que vem de fora)
+}
+
+export function requestIp(req: Request): string | null {
+  const xff = req.headers.get('x-forwarded-for');
+  if (xff) return xff.split(',')[0].trim().slice(0, 64) || null;
+  return (req.headers.get('x-real-ip') ?? '').trim().slice(0, 64) || null;
 }
 
 // claim session_id do token (já validado pelo getUser) — 04/12/2026, login com código
@@ -37,6 +44,7 @@ export class AuthError extends Error {
 }
 
 export const MFA_PENDING = 'Confirme o código de acesso para continuar.';
+export const NET_BLOCKED = 'O CRM só pode ser usado na rede do AMAI Park. Fale com o administrador.';
 
 // Login com código (04/12/2026): sessão ainda não confirmada não usa nenhuma função (o banco já recusa tudo pelo RLS; aqui é o mesmo
 // para as funções que usam o service role). A própria staff-mfa e o log-access passam com { allowMfaPending: true }.
@@ -47,6 +55,16 @@ export async function mfaSessionOk(c: Caller): Promise<boolean> {
     throw new AuthError('Não foi possível conferir a sessão.', 500);
   }
   return data === true;
+}
+
+// Acesso por rede (04/12/2026): 'ok' | 'mfa' (falta o código) | 'rede' (fora da rede do parque, aparelho não liberado).
+export async function staffAccessState(c: Caller): Promise<'ok' | 'mfa' | 'rede'> {
+  const { data, error } = await getAdminClient().rpc('_staff_access_state', { p_user: c.userId, p_session: c.sessionId, p_org: c.orgId, p_super: c.isSuperAdmin, p_ip: c.ip });
+  if (error) {
+    if (/_staff_access_state|function|schema cache/i.test(error.message)) return (await mfaSessionOk(c)) ? 'ok' : 'mfa';   // banco sem a migração 20261204170000
+    throw new AuthError('Não foi possível conferir a sessão.', 500);
+  }
+  return data === 'rede' ? 'rede' : data === 'mfa' ? 'mfa' : 'ok';
 }
 
 export async function requireCaller(req: Request, opts: { allowMfaPending?: boolean } = {}): Promise<Caller> {
@@ -75,8 +93,13 @@ export async function requireCaller(req: Request, opts: { allowMfaPending?: bool
     orgId,
     isSuperAdmin: appMeta.is_super_admin === true,
     sessionId: tokenSessionId(token),
+    ip: requestIp(req),
   };
-  if (!opts.allowMfaPending && !(await mfaSessionOk(caller))) throw new AuthError(MFA_PENDING, 401);
+  if (!opts.allowMfaPending) {
+    const st = await staffAccessState(caller);
+    if (st === 'mfa') throw new AuthError(MFA_PENDING, 401);
+    if (st === 'rede') throw new AuthError(NET_BLOCKED, 403);
+  }
   return caller;
 }
 

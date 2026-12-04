@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { requireSuperAdmin, isAuthFailure } from '../../src/lib/admin-auth.js';
+import { requireSuperAdmin, isAuthFailure, clientIpOf } from '../../src/lib/admin-auth.js';
 
 // ============================================================================
 // api/admin/orgs
@@ -84,6 +84,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     const auth = await requireSuperAdmin(
       req.headers?.authorization ?? req.headers?.Authorization,
+      clientIpOf(req),
     );
     if (isAuthFailure(auth)) {
       return res.status(auth.status).json({ success: false, message: auth.message });

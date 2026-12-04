@@ -26,7 +26,7 @@ import { gunzipSync } from 'node:zlib';
 import forge from 'node-forge';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { getCredential, setCredential } from '../src/lib/credentials.js';
-import { mfaSessionOk } from '../src/lib/admin-auth.js';
+import { mfaSessionOk, clientIpOf } from '../src/lib/admin-auth.js';
 import { mailAction, MailError } from '../src/server/mail.js';
 import { parseDistResponse, parseEvent, parseEventBatchResponse, parseEventResponse, parseFullNfe, parseSummary, type InvoicePayload } from '../src/lib/nfe.js';
 
@@ -58,12 +58,17 @@ function admin(): SupabaseClient {
 }
 // Cliente com a sessão do usuário: o Postgres enxerga auth.uid() e as permissões dele.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function asUser(token: string): SupabaseClient<any, any, any> {
+function asUser(token: string, ip: string | null = null): SupabaseClient<any, any, any> {
   // apikey = chave pública: o papel vem SÓ do token do usuário.
+  // Acesso por rede (04/12/2026): o banco veria o IP da Vercel; x-crm-relay (= SEFAZ_CRON_SECRET, o mesmo segredo do Vault
+  // sefaz_cron_secret) faz o banco usar o IP do cliente que a Vercel recebeu.
+  const relay = process.env.SEFAZ_CRON_SECRET ?? '';
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (relay.length >= 32 && ip) { headers['x-crm-relay'] = relay; headers['x-crm-client-ip'] = ip; }
   return createClient(env('SUPABASE_URL'), process.env.SUPABASE_ANON_KEY || env('SUPABASE_SERVICE_ROLE_KEY'), {
     auth: { persistSession: false, autoRefreshToken: false },
     db: { schema: 'whatsapp_hub' },
-    global: { headers: { Authorization: `Bearer ${token}` } },
+    global: { headers },
   });
 }
 
@@ -81,10 +86,10 @@ async function auth(req: ApiRequest): Promise<Ctx> {
   const orgId = (data.user.app_metadata as { org_id?: string } | undefined)?.org_id;
   if (!orgId) throw new HttpError(403, 'Sessão sem organização. Entre de novo.');
   // login com código (04/12/2026): sessão ainda não confirmada não usa notas/e-mail
-  if (!(await mfaSessionOk(token, data.user.id, orgId, (data.user.app_metadata as { is_super_admin?: boolean } | undefined)?.is_super_admin === true))) {
-    throw new HttpError(401, 'Confirme o código de acesso para continuar.');
+  if (!(await mfaSessionOk(token, data.user.id, orgId, (data.user.app_metadata as { is_super_admin?: boolean } | undefined)?.is_super_admin === true, clientIpOf(req)))) {
+    throw new HttpError(401, 'Confirme o código de acesso para continuar (e use a rede do parque).');
   }
-  return { token, userId: data.user.id, orgId, db: asUser(token), sys };
+  return { token, userId: data.user.id, orgId, db: asUser(token, clientIpOf(req)), sys };
 }
 
 async function requirePerm(ctx: Ctx, key: string, what: string) {

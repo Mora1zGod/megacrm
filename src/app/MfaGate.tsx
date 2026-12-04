@@ -3,12 +3,12 @@
 // A trava de verdade é no banco (current_org_id() = NULL sem a sessão confirmada); esta tela só conduz a pessoa.
 // Depois de confirmar recarrega a página: os provedores (usuário, permissões) leem de novo já com a sessão liberada.
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { Loader2, LogOut, Mail, MessageCircle, ShieldCheck } from 'lucide-react';
+import { Loader2, LogOut, Mail, MessageCircle, ShieldCheck, WifiOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/app/providers/AuthProvider';
 import { deviceToken, mfaCall, sessionIdOf, sessionOk, type MfaSent, type MfaStatus } from '@/lib/staffMfa';
 
-type Phase = { s: 'checking' } | { s: 'ok' } | { s: 'need'; st: MfaStatus } | { s: 'error'; msg: string };
+type Phase = { s: 'checking' } | { s: 'ok' } | { s: 'need'; st: MfaStatus } | { s: 'error'; msg: string } | { s: 'net'; ip: string | null };
 
 export function MfaGate({ children }: { children: ReactElement }) {
   const { session } = useAuth();
@@ -18,13 +18,17 @@ export function MfaGate({ children }: { children: ReactElement }) {
   const key = sid ?? token;
 
   useEffect(() => {
-    if (!key || sessionOk.get(sid)) return;
+    if (!key) return;
+    // sessão já confirmada nesta aba: a tela abre na hora e a conferência roda por trás (rede do parque pode ter mudado)
+    const cached = sessionOk.get(sid);
     let alive = true;
     (async () => {
       try {
         const dev = deviceToken.get();
         const st = await mfaCall<MfaStatus>('status', dev ? { device: dev } : {});
         if (!alive) return;
+        if (st.net_blocked) { setPhase({ s: 'net', ip: st.ip ?? null }); return; }
+        if (cached) return;
         if (!st.required || st.verified) {
           sessionOk.set(sid, st.required);
           if (st.method === 'aparelho') { window.location.reload(); return; }   // confirmou agora: recarrega com os dados liberados
@@ -34,7 +38,7 @@ export function MfaGate({ children }: { children: ReactElement }) {
         if (dev) deviceToken.clear();   // token de aparelho vencido/revogado
         setPhase({ s: 'need', st });
       } catch (e) {
-        if (!alive) return;
+        if (!alive || cached) return;
         // função ainda não instalada no servidor = como antes (sem código)
         const msg = e instanceof Error ? e.message : '';
         if (/not found|404|Function not found|Failed to send a request/i.test(msg)) { setPhase({ s: 'ok' }); return; }
@@ -48,6 +52,7 @@ export function MfaGate({ children }: { children: ReactElement }) {
   if (phase.s === 'ok') return children;
   if (phase.s === 'checking') return <Shell><div className="grid place-items-center py-10"><Loader2 className="h-6 w-6 animate-spin text-[#00C6E6]" /></div></Shell>;
   if (phase.s === 'error') return <Shell><ErrorBox msg={phase.msg} /></Shell>;
+  if (phase.s === 'net') return <Shell><NetBlocked ip={phase.ip} /></Shell>;
   return <Shell><CodeForm st={phase.st} onDone={() => { sessionOk.set(sid); window.location.reload(); }} /></Shell>;
 }
 
@@ -58,6 +63,21 @@ function Shell({ children }: { children: ReactNode }) {
         <img src="/site/logo.png" alt="AMAI Park" className="mx-auto h-20 w-auto" />
         {children}
       </div>
+    </div>
+  );
+}
+
+// Acesso por rede (04/12/2026): fora da rede do parque e este aparelho não está liberado pelo dono
+function NetBlocked({ ip }: { ip: string | null }) {
+  const { signOut } = useAuth();
+  return (
+    <div className="mt-6 space-y-4 text-center" role="alert">
+      <WifiOff className="mx-auto h-10 w-10 text-[#FFC700]" />
+      <h1 className="text-[22px] font-bold" style={{ fontFamily: 'Fredoka, Inter, sans-serif' }}>Acesso só na rede do parque</h1>
+      <p className="text-sm text-[#C9D7F0]">O CRM do AMAI Park só pode ser usado conectado à internet do parque. Para usar fora, o administrador precisa liberar este aparelho.</p>
+      {ip && <p className="text-xs text-[#9FB4D9]">Seu endereço agora: <span className="font-mono">{ip}</span></p>}
+      <button type="button" className="h-11 w-full rounded-xl border border-white/30 font-semibold hover:bg-white/10" onClick={() => window.location.reload()}>Tentar de novo</button>
+      <button type="button" className="inline-flex items-center gap-1 text-sm text-[#9FB4D9] hover:underline" onClick={() => void signOut()}><LogOut className="h-4 w-4" />Sair</button>
     </div>
   );
 }
@@ -73,12 +93,12 @@ function ErrorBox({ msg }: { msg: string }) {
   );
 }
 
-export function CodeForm({ st, onDone, inline = false }: { st: MfaStatus; onDone: () => void; inline?: boolean }) {
+export function CodeForm({ st, onDone, inline = false, rememberDefault }: { st: MfaStatus; onDone: () => void; inline?: boolean; rememberDefault?: boolean }) {
   const { signOut } = useAuth();
   const [sent, setSent] = useState<MfaSent | null>(null);
   const [sending, setSending] = useState(false);
   const [code, setCode] = useState('');
-  const [remember, setRemember] = useState(!inline);
+  const [remember, setRemember] = useState(rememberDefault ?? !inline);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [now, setNow] = useState(Date.now());

@@ -4,7 +4,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import {
   Activity, BellRing, CreditCard, ArrowLeft, Bot, Building2, Cake, ChevronRight, Clock, GitBranchPlus, KeyRound, ListOrdered, Lock, Mail, MessagesSquare, Moon,
   Package, Palette, Plug, ScanFace, ScrollText, Server, Settings as SettingsIcon, ShieldCheck, Sun, Timer, UserCircle2, Users, UsersRound, Wallet,
-  Webhook, Workflow, Zap, type LucideIcon,
+  Webhook, Wifi, Workflow, Zap, type LucideIcon,
 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
@@ -22,6 +22,7 @@ import { BirthdaySettings } from './sections/BirthdaySettings';
 import { AttendanceSettings } from './sections/AttendanceSettings';
 import { AccessSettings } from './sections/access/AccessSettings';
 import { StaffMfaSettings } from './sections/StaffMfaSettings';
+import { StaffNetworkSettings } from './sections/StaffNetworkSettings';
 import { CompaniesSection } from './companies/CompaniesSection';
 import { CompanyEditor } from './companies/CompanyEditor';
 import { ChannelsStatus, ExternalServices, IntegrationsHub, WebhooksPanel } from './integrations/IntegrationsHub';
@@ -63,6 +64,7 @@ const SECTIONS: SectionDef[] = [
       { id: 'equipes', title: 'Equipes / setores', desc: 'Agrupe as pessoas e defina gestores', icon: UsersRound, perm: 'users.view', render: () => <AccessSettings initialTab="teams" /> },
       { id: 'filas', title: 'Filas de atendimento', desc: 'Rodízio e distribuição das conversas', icon: ListOrdered, perm: 'users.view', render: () => <TeamSettings /> },
       { id: 'login', title: 'Login com código', desc: 'Código no WhatsApp/e-mail em computador novo', icon: KeyRound, perm: 'users.edit', render: () => <StaffMfaSettings /> },
+      { id: 'rede', title: 'Acesso por rede', desc: 'CRM só na rede do parque; aparelhos liberados fora', icon: Wifi, perm: 'users.edit', render: () => <StaffNetworkSettings /> },
     ],
   },
   {

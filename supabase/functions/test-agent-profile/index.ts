@@ -32,7 +32,7 @@ import { jsonResponse, preflight } from '../_shared/cors.ts';
 import { loadAppCredentials } from '../_shared/tenant-credentials.ts';
 import { callLLM, type LLMProvider } from '../_shared/llm.ts';
 import { buildSystemPrompt, loadProfileById, loadActiveProfile } from '../_shared/agent-prompt.ts';
-import { MFA_PENDING, mfaSessionOk, tokenSessionId } from '../_shared/auth.ts';
+import { MFA_PENDING, NET_BLOCKED, requestIp, staffAccessState, tokenSessionId } from '../_shared/auth.ts';
 
 interface TestRequest {
   mode: 'preview' | 'chat';
@@ -100,8 +100,9 @@ Deno.serve(async (req) => {
   const orgId = typeof meta.org_id === 'string' ? meta.org_id : null;
   const role = typeof meta.role === 'string' ? meta.role : null;
   // login com código (04/12/2026): sessão não confirmada não usa a função
-  if (!(await mfaSessionOk({ userId: userData.user.id, email: null, role: null, orgId, isSuperAdmin: meta.is_super_admin === true, sessionId: tokenSessionId(token) }))) {
-    return jsonResponse({ ok: false, error: MFA_PENDING }, { status: 401 });
+  const access = await staffAccessState({ userId: userData.user.id, email: null, role: null, orgId, isSuperAdmin: meta.is_super_admin === true, sessionId: tokenSessionId(token), ip: requestIp(req) });
+  if (access !== 'ok') {
+    return jsonResponse({ ok: false, error: access === 'rede' ? NET_BLOCKED : MFA_PENDING }, { status: access === 'rede' ? 403 : 401 });
   }
   if (!orgId) return jsonResponse({ ok: false, error: 'Usuário sem organização.' }, { status: 403 });
   if (role !== 'admin') {

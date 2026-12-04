@@ -1586,3 +1586,16 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   pagar/receber ver/lançar/editar (sem baixa/estorno/transferência/cadastros), tarefas/agenda/lembretes, chat, e-mail, arquivos;
   sócios e recadastramento só leitura. Escolhido à mão em Usuários.
 - Script `tools/seguranca_check.py` (VPS, só lê): login, usuários/admins, RLS, anon, buckets, portas, firewall, SSH, backups.
+- Acesso por rede + usuários só pelo dono (04/12/2026, `20261204170000_acesso_rede_usuarios.sql`, tela Configurações → Equipe e acessos →
+  Acesso por rede = `StaffNetworkSettings.tsx`, ações `net_*` da `staff-mfa`, só super admin): `organizations.staff_net_lock` (nasce desligado;
+  ligar exige login com código ligado + ≥1 rede, e quem liga não pode ficar trancado) + `staff_net_allow` (IPs/faixas ≥ /24 do parque). Passa:
+  IP da rede, IP interno do docker (Edge Function chamando o banco com o token do usuário) ou sessão confirmada num aparelho
+  `staff_mfa_devices.remote_ok` (`staff_mfa_sessions.device_id`; aparelho liberado renova os 30 dias a cada uso). Trava no banco: `_mfa_ok()` lê o IP
+  de `request.headers` (`_req_ip`: 1º do X-Forwarded-For — o Caddy troca o que vem de fora; sem cabeçalho = Realtime = passa); Edge Functions:
+  `requireCaller` → `_staff_access_state(user, sessão, org, super, ip)` ('ok'|'mfa'|'rede', 403 `NET_BLOCKED`); Vercel: `mfaSessionOk(…, clientIpOf(req))`
+  e `asUser` de sefaz/e-mail manda `x-crm-relay` (= SEFAZ_CRON_SECRET = Vault `sefaz_cron_secret`) + `x-crm-client-ip`. `MfaGate` confere o status em
+  TODA abertura (mesmo com a sessão já confirmada) e mostra "Acesso só na rede do parque"; fora da rede nem o código é enviado. Tentativas =
+  `staff_mfa_events` kind `fora_da_rede`. Emergência: `python3 /root/tudo46.py --destravar`.
+  Usuários: `effective_permissions` nunca devolve `users.*` (só o super admin passa em has_perm/callerCan); save/duplicate/delete_access_role e
+  set_user_overrides exigem super admin; policies RESTRICTIVE `*_so_dono_*` (escrita em access_roles, role_permissions, teams,
+  user_permission_overrides, signup_links); invite/delete-team-member exigem super admin; front: `can('users.*')` = `isSuperAdmin`. Teste: `pw/pw_rede.js`.
