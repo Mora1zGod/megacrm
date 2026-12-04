@@ -1415,6 +1415,10 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   para cada ticket PAGO de HOJE (`park_gate_reconcile`, estado em `park_gate_state`). Passou com o QR → `controlid-push` chama `park_ticket_use`
   (ticket 'usado') e o QR sai na conferência seguinte. Pagou → trigger `zz_park_gate_poke` (~30 s). `park_gate_status/resync` na tela (ParkPanel).
   O leitor em modo online (`parking-gate`) continua valendo para iDAccess.
+- Foto recusada sai da catraca (04/12/2026, `20261204150000_catracas_foto_recusada.sql`): com o QR do sócio ligado, quem perde a foto
+  aprovada continua liberado (só QR), mas o rosto antigo ficava no aparelho. Passo 1b do `soc_gate_reconcile`: apaga o usuário
+  (destroy_objects) e recria sem rosto na mesma conciliação. Achado com o mesmo rosto em 2 cadastros (nº 100 e 101): a catraca escolhe
+  um deles e nega se aquele não tem agendamento. Diagnóstico de uma pessoa: `tools/catracas.py --pessoa NOME` (VPS, só lê).
 - Sem brecha (`20261203640000_qr_uso_unico_sem_brecha.sql`): quem já passou HOJE (rosto ou QR, `soc_gate_passages` evento 7) não gera outro QR
   (1 entrada por pessoa por dia; agendou N pessoas = até N QRs). `soc_gate_qr_used` e o trigger `zz_park_gate_drop` já põem o "apagar QR" na
   fila de todos os aparelhos; o `controlid-push` entrega `gate_qr_del`/`park_qr_del` NA FRENTE de tudo e, em catraca/estacionamento, lê as
