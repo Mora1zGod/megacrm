@@ -322,7 +322,6 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
     <div className="amai-site amai-portal min-h-dvh bg-[#f6f7fb]">
       <DesktopBar logo={logo} me={me} api={api} portalBase={portalBase} active={active} passports={passports} current={current} switching={switching} onSwitch={switchTo} onLogout={logout} />
       <div className="min-w-0">
-      <DesktopTop />
       <main className="mx-auto w-full max-w-[1400px] px-3 pb-28 pt-0 sm:px-6 sm:pb-10 sm:pt-6 lg:px-8">
       {me?.staff && (
         <p role="status" className="mb-3 flex items-center gap-2 rounded-xl border border-[#f6c60e] bg-[#fff8db] px-3 py-2 text-sm font-semibold text-[#5c4500]">
@@ -537,7 +536,8 @@ function DesktopBar({ logo, me, api, portalBase, passports, current, switching, 
   return (
     <header className="sticky top-0 z-50 hidden border-b border-[#e6ebf2] bg-white/95 backdrop-blur sm:block">
       <div className="mx-auto flex h-16 w-full max-w-[1400px] items-center gap-3 px-6 lg:px-8">
-        <Link to={`${portalBase}/inicio`} aria-label="Início" className="shrink-0"><LogoBox src={logo} className="h-11" /></Link>
+        <Link to={`${portalBase}/inicio`} aria-label="Início" className="flex shrink-0 items-center gap-4"><LogoBox src={logo} className="h-11" />
+          <span className="hidden h-8 w-px bg-[#d3e2f0] md:block" /><span className="hidden font-display text-xl font-bold text-[#0a2350] md:block">Portal do Associado</span></Link>
         <div className="flex-1" />
         <div className="flex shrink-0 items-center gap-2.5">
           {wa && (
@@ -572,20 +572,6 @@ function DesktopBar({ logo, me, api, portalBase, passports, current, switching, 
     </header>
   );
 }
-function DesktopTop() {
-  const home = true;   // o topo é o mesmo em todas as telas (só o conteúdo de baixo muda)
-  return (
-    <div className="relative hidden h-36 overflow-hidden text-white sm:block lg:h-40">
-      <img src="/site/img/complexo-toboaguas.jpg" alt="" className="absolute inset-0 h-full w-full object-cover object-[center_40%]" />
-      <div className="absolute inset-0 bg-gradient-to-r from-[#0a3a8c]/95 via-[#1b5fc8]/75 to-[#1b5fc8]/10" />
-      <div className={`relative mx-auto flex h-full w-full max-w-[1400px] flex-col justify-center px-6 lg:px-8`}>
-        <p className={`font-display font-bold leading-tight drop-shadow ${home ? 'text-[30px] lg:text-[34px]' : 'text-xl'}`}>Portal do Associado <span className="text-[#f6c60e]">AMAI PARK</span></p>
-        {home && <p className="mt-1 text-[15px] text-white/90">Seu passaporte, visitas e pagamentos num lugar só.</p>}
-      </div>
-    </div>
-  );
-}
-
 // Sino: avisos de verdade (parcela vencida/vencendo, visita de hoje/próxima, contrato) — não leva mais direto para Pagamentos
 type Aviso = { k: string; tone: 'bad' | 'warn' | 'info'; t: string; s?: string; to: string };
 function NotifBell({ me, api, portalBase, mobile = false }: { me: Me | null; api: Api; portalBase: string; mobile?: boolean }) {
@@ -807,7 +793,8 @@ function Inicio({ me, api, logo, actions }: { me: Me | null; api: Api; logo: str
     {/* ------------------------------ computador (≥ 640 px): saudação, cartão do plano, atalhos, próximas visitas e últimos pagamentos */}
     <DesktopHome me={me} api={api} />
     <EntryQr api={api} />
-    <div className="relative mt-4 overflow-hidden rounded-3xl bg-[#0a3a8c] p-5 text-white shadow-lg sm:mt-6 sm:p-7">
+    {/* faixa do plano: só no celular — no computador repetia o que o cartão e os quadros já mostram (04/12/2026) */}
+    <div className="relative mt-4 overflow-hidden rounded-3xl bg-[#0a3a8c] p-5 text-white shadow-lg sm:hidden">
       <img src="/portal/faixa-p.jpg" srcSet="/portal/faixa-p.jpg 640w, /portal/faixa.jpg 1086w" sizes="(min-width: 640px) 60vw, 100vw" alt="" className="absolute inset-y-0 right-0 h-full w-3/5 object-cover object-[30%_45%]" />
       <div className="absolute inset-0 bg-gradient-to-r from-[#0a3a8c] via-[#0a3a8c]/90 to-transparent" />
       <div className="relative max-w-[70%] sm:max-w-[55%]">
@@ -842,39 +829,41 @@ function DesktopHeader({ me, api, portalBase, active }: { me: Me; api: Api; port
   ];
   return (
     <div className="hidden sm:block">
-      <p className="font-display text-[28px] font-bold text-[#0a2350]">Olá, {m.first_name}! 👋</p>
-      <p className="text-[15px] text-[#12243d]/65">Confira o resumo do seu plano AMAI Park.</p>
-      {m.overdue_installments > 0 && active !== 'pagamentos' && (
-        <Link to={`${portalBase}/pagamentos`} className="mt-4 flex w-full items-center gap-2 rounded-2xl border border-[#ef5b35]/30 bg-[#ef5b35]/10 px-4 py-3 text-left text-sm font-semibold text-[#b53a1d]">
-          <CircleAlert className="h-4 w-4 shrink-0" />Você tem {m.overdue_installments} parcela(s) vencida(s). Clique para pagar.
-        </Link>
-      )}
-      {/* cartão do plano */}
-      <div className="relative mt-5 overflow-hidden rounded-3xl bg-gradient-to-br from-[#0a3a8c] via-[#1452b4] to-[#1b5fc8] p-6 text-white shadow-xl lg:p-7">
-        <img src="/site/cartao/frente.jpg" alt="" aria-hidden="true" className="pointer-events-none absolute -right-10 top-1/2 hidden w-[340px] -translate-y-1/2 rotate-[-8deg] rounded-2xl opacity-90 shadow-2xl ring-1 ring-white/20 xl:block" />
-        <div className="relative flex items-center gap-5 xl:max-w-[62%]">
-          <span className="grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-3xl border-2 border-white/40 bg-white/10">
-            {photo ? <img src={photo} alt="" className="h-full w-full object-cover" /> : <UserRound className="h-11 w-11" strokeWidth={1.4} />}
-          </span>
-          <div className="min-w-0">
-            <p className="line-clamp-2 font-display text-2xl font-bold leading-tight">{m.name}</p>
-            <p className="mt-1 flex items-center gap-1.5 text-[15px] font-bold text-[#f6c60e]"><Star className="h-4 w-4 shrink-0 fill-[#f6c60e]" />{m.plan ?? 'AMAI'}</p>
-            {m.titulo && <span className="mt-2 inline-block rounded-full border-2 border-[#f6c60e] px-2.5 py-0.5 text-xs font-bold text-[#f6c60e]">Título: {m.titulo}</span>}
-          </div>
+      <div className="relative">
+        {/* foto do parque atrás da saudação e à direita do cartão (04/12/2026, modelo do Gabriel) */}
+        <img src="/site/img/complexo-toboaguas.jpg" alt="" aria-hidden="true"
+          className="pointer-events-none absolute -right-6 -top-6 hidden h-[calc(100%+1.5rem)] w-[36%] rounded-bl-[56px] object-cover object-[center_45%] [mask-image:linear-gradient(to_right,transparent,black_45%)] lg:block lg:-right-8" />
+        <div className="relative">
+          <p className="font-display text-[28px] font-bold text-[#0a2350]">Olá, {m.first_name}! 👋</p>
+          <p className="text-[15px] text-[#12243d]/65">Confira o resumo do seu plano AMAI Park.</p>
         </div>
-        <div className="relative mt-5 grid grid-cols-1 gap-3 rounded-2xl bg-white p-4 text-[#0a2350] md:grid-cols-3 xl:max-w-[62%]">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#eaf1fb] text-[#1b5fc8]"><CalendarDays className="h-5 w-5" /></span>
-            <div className="min-w-0"><p className="text-xs text-[#12243d]/60">Válido até</p><p className="flex flex-wrap items-center gap-1.5 font-bold">{fmtD(m.valid_until)}
-              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold text-white ${valid ? 'bg-[#27b24a]' : 'bg-[#8a9dc4]'}`}><span className="h-1.5 w-1.5 rounded-full bg-white" />{valid ? 'Ativo' : 'Inativo'}</span></p></div>
+        {m.overdue_installments > 0 && active !== 'pagamentos' && (
+          <Link to={`${portalBase}/pagamentos`} className="relative mt-4 flex w-full items-center gap-2 rounded-2xl border border-[#ef5b35]/30 bg-[#ef5b35]/10 px-4 py-3 text-left text-sm font-semibold text-[#b53a1d] lg:max-w-[72%]">
+            <CircleAlert className="h-4 w-4 shrink-0" />Você tem {m.overdue_installments} parcela(s) vencida(s). Clique para pagar.
+          </Link>
+        )}
+        {/* cartão do plano: foto, nome, plano e título | válido até e pessoas (o plano já está em amarelo — não repete) */}
+        <div className="relative mt-5 flex flex-col gap-5 overflow-hidden rounded-3xl bg-gradient-to-br from-[#0a3a8c] via-[#1452b4] to-[#1b5fc8] p-6 text-white shadow-xl md:flex-row md:items-center lg:max-w-[72%] lg:p-7">
+          <div className="flex min-w-0 flex-1 items-center gap-5">
+            <span className="grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-3xl border-2 border-white/40 bg-white/10">
+              {photo ? <img src={photo} alt="" className="h-full w-full object-cover" /> : <UserRound className="h-11 w-11" strokeWidth={1.4} />}
+            </span>
+            <div className="min-w-0">
+              <p className="line-clamp-2 font-display text-2xl font-bold leading-tight">{m.name}</p>
+              <p className="mt-1 flex items-center gap-1.5 text-[15px] font-bold text-[#f6c60e]"><Star className="h-4 w-4 shrink-0 fill-[#f6c60e]" />{m.plan ?? 'AMAI'}</p>
+              {m.titulo && <span className="mt-2 inline-block rounded-full border-2 border-[#f6c60e] px-2.5 py-0.5 text-xs font-bold text-[#f6c60e]">Título: {m.titulo}</span>}
+            </div>
           </div>
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#eaf1fb] text-[#1b5fc8]"><Users className="h-5 w-5" /></span>
-            <div className="min-w-0"><p className="text-xs text-[#12243d]/60">Pessoas no plano</p><p className="font-bold">{m.people ?? 1} {(m.people ?? 1) === 1 ? 'pessoa' : 'pessoas'}</p></div>
-          </div>
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#eaf1fb] text-[#1b5fc8]"><IdCard className="h-5 w-5" /></span>
-            <div className="min-w-0"><p className="text-xs text-[#12243d]/60">Plano</p><p className="truncate font-bold">{m.plan ?? 'AMAI'}</p></div>
+          <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-4 md:border-l md:border-white/25 md:pl-6">
+            <div className="flex items-center gap-3">
+              <CalendarDays className="h-8 w-8 shrink-0 text-white/90" strokeWidth={1.6} />
+              <div><p className="text-xs text-white/75">Válido até</p><p className="text-xl font-bold">{fmtD(m.valid_until)}</p>
+                <span className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold text-white ${valid ? 'bg-[#27b24a]' : 'bg-[#8a9dc4]'}`}>{valid ? <CircleCheck className="h-3 w-3" /> : null}{valid ? 'Ativo' : 'Inativo'}</span></div>
+            </div>
+            <div className="flex items-center gap-3">
+              <Users className="h-8 w-8 shrink-0 text-white/90" strokeWidth={1.6} />
+              <div><p className="text-xs text-white/75">Pessoas no plano</p><p className="text-xl font-bold">{m.people ?? 1} {(m.people ?? 1) === 1 ? 'pessoa' : 'pessoas'}</p></div>
+            </div>
           </div>
         </div>
       </div>
@@ -895,70 +884,130 @@ function DesktopHeader({ me, api, portalBase, active }: { me: Me; api: Api; port
   );
 }
 
-// Início (computador): quadros de baixo — próximas visitas e últimos pagamentos (o topo fixo fica no DesktopHeader)
+// Início (computador): quadros de baixo (04/12/2026, modelos do Gabriel, sem repetir o que já está no topo):
+// Próxima visita + Integrantes do plano | Pagamentos (pago + próximas, com "Pagar agora") | Meus documentos (abre aqui mesmo)
 function DesktopHome({ me, api }: { me: Me; api: Api }) {
   const [visits, setVisits] = useState<{ today: string; list: Visit[] } | null>(null);
-  const [pays, setPays] = useState<Inst[] | null>(null);
+  const [pays, setPays] = useState<{ today: string; list: Inst[] } | null>(null);
+  const [people, setPeople] = useState<PersonPhoto[] | null>(null);
+  const [docs, setDocs] = useState<PortalDoc[] | null>(null);
+  const viewer = useDocOpener(api);
   useEffect(() => {
     if (!window.matchMedia('(min-width: 640px)').matches) return; // celular não mostra estes quadros
     if (me.features.visits) void api<{ visits: Visit[]; today: string }>({ action: 'visits' }).then((r) => { if (r.ok) setVisits({ today: r.today, list: r.visits }); });
     else setVisits({ today: '', list: [] });
-    void api<{ installments: Inst[] }>({ action: 'payments' }).then((r) => { if (r.ok) setPays(r.installments); });
+    void api<{ installments: Inst[]; today?: string }>({ action: 'payments' }).then((r) => { if (r.ok) setPays({ today: r.today ?? new Date(Date.now() - 5 * 3600_000).toISOString().slice(0, 10), list: r.installments }); });
+    void api<{ people: PersonPhoto[] }>({ action: 'people' }).then((r) => { if (r.ok) setPeople(r.people); });
+    void api<{ docs: PortalDoc[] }>({ action: 'docs' }).then((r) => { if (r.ok) setDocs(r.docs); });
   }, [api, me.features.visits]);
-  const next = visits ? visits.list.filter((v) => v.status === 'agendada' && v.visit_date >= visits.today).sort((a, b) => a.visit_date.localeCompare(b.visit_date)).slice(0, 3) : null;
-  const paid = pays ? pays.filter((i) => i.status === 'paga').sort((a, b) => (b.paid_at ?? b.due_date).localeCompare(a.paid_at ?? a.due_date)).slice(0, 4) : null;
+  const next = visits ? visits.list.filter((v) => v.status === 'agendada' && v.visit_date >= visits.today).sort((a, b) => a.visit_date.localeCompare(b.visit_date)).slice(0, 2) : null;
+  // último pago + as próximas em aberto (a vencida primeiro)
+  const payRows = pays ? [
+    ...pays.list.filter((i) => i.status === 'paga').sort((a, b) => (b.paid_at ?? b.due_date).localeCompare(a.paid_at ?? a.due_date)).slice(0, 1),
+    ...pays.list.filter((i) => i.status === 'aberta').sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 3),
+  ] : null;
+  const hasOpen = !!pays?.list.some((i) => i.status === 'aberta');
   const month = (d: string) => { const t = new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }); return t.charAt(0).toUpperCase() + t.slice(1); };
   const weekday = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('pt-BR', { weekday: 'long', timeZone: 'UTC' });
   const card = 'rounded-3xl border border-[#e6ebf2] bg-white p-5 shadow-sm lg:p-6';
+  const head = (icon: ReactNode, t: string, link?: { to: string; t: string }) => (
+    <div className="flex items-center gap-2">{icon}<h2 className="min-w-0 flex-1 font-display text-lg font-bold text-[#0a2350]">{t}</h2>
+      {link && <Link to={link.to} state={{ keepScroll: true }} className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-[#1b5fc8] hover:underline">{link.t}<ArrowRight className="h-4 w-4" /></Link>}</div>
+  );
+  const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
   return (
     <div className="hidden sm:block">
-      {/* próximas visitas + últimos pagamentos */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className={card}>
-          <div className="flex items-center gap-2"><CalendarDays className="h-5 w-5 text-[#1b5fc8]" /><h2 className="font-display text-lg font-bold text-[#0a2350]">Próximas Visitas</h2></div>
-          {!me.features.visits ? <p className="mt-4 text-sm text-[#12243d]/60">O agendamento de visitas ainda não está ligado.</p>
-            : next === null ? <Loading />
-              : next.length === 0 ? (
-                <div className="mt-4 flex flex-col items-center rounded-2xl bg-[#f6f9fd] px-4 py-7 text-center">
-                  <CalendarDays className="h-8 w-8 text-[#12243d]/35" strokeWidth={1.5} />
-                  <p className="mt-2 text-sm font-bold text-[#0a2350]">Nenhuma visita marcada</p>
-                  <p className="text-xs text-[#12243d]/60">Marque o dia e quem vai com você.</p>
-                  <Link to="../agendamento" className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#1b5fc8] px-4 py-2 text-sm font-bold text-white hover:bg-[#10366f]">Agendar agora<ArrowRight className="h-4 w-4" /></Link>
-                </div>
-              ) : (
-                <ul className="mt-4 flex flex-col gap-2.5">
-                  {next.map((v) => (
-                    <li key={v.id} className="flex items-center gap-3 rounded-2xl border border-[#e1e8f1] px-4 py-3">
-                      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#1b5fc8] text-white"><span className="text-center leading-none"><span className="block text-lg font-bold">{v.visit_date.slice(8, 10)}</span><span className="text-[10px] uppercase">{new Date(`${v.visit_date}T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'short', timeZone: 'UTC' }).replace('.', '')}</span></span></span>
-                      <div className="min-w-0 flex-1"><p className="font-bold capitalize text-[#0a2350]">{weekday(v.visit_date)}{v.visit_date === visits?.today ? ' · hoje' : ''}</p><p className="truncate text-xs text-[#12243d]/60">{v.people_count} {v.people_count === 1 ? 'pessoa' : 'pessoas'}{v.people?.length ? ` · ${v.people.map((x) => x.name.split(' ')[0]).join(', ')}` : ''}</p></div>
-                      <span className="rounded-full bg-[#1b5fc8]/10 px-2.5 py-0.5 text-xs font-bold text-[#1b5fc8]">Agendada</span>
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        <div className="flex flex-col gap-4">
+          {/* próxima visita */}
+          <section className={card}>
+            {head(<CalendarDays className="h-5 w-5 text-[#1b5fc8]" />, 'Próxima visita', next?.length ? { to: '../agendamento', t: 'Ver todas' } : undefined)}
+            {!me.features.visits ? <p className="mt-4 text-sm text-[#12243d]/60">O agendamento de visitas ainda não está ligado.</p>
+              : next === null ? <Loading />
+                : next.length === 0 ? (
+                  <div className="mt-3">
+                    <p className="text-sm text-[#12243d]/65">Você ainda não possui um agendamento.</p>
+                    <Link to="../agendamento" state={{ keepScroll: true }} className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#1b5fc8] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#10366f]"><CalendarCheck className="h-4 w-4" />Agendar visita</Link>
+                  </div>
+                ) : (
+                  <ul className="mt-4 flex flex-col gap-2.5">
+                    {next.map((v) => (
+                      <li key={v.id} className="flex items-center gap-3 rounded-2xl border border-[#e1e8f1] px-4 py-3">
+                        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#1b5fc8] text-white"><span className="text-center leading-none"><span className="block text-lg font-bold">{v.visit_date.slice(8, 10)}</span><span className="text-[10px] uppercase">{new Date(`${v.visit_date}T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'short', timeZone: 'UTC' }).replace('.', '')}</span></span></span>
+                        <div className="min-w-0 flex-1"><p className="font-bold capitalize text-[#0a2350]">{weekday(v.visit_date)}{v.visit_date === visits?.today ? ' · hoje' : ''}</p><p className="truncate text-xs text-[#12243d]/60">{v.people_count} {v.people_count === 1 ? 'pessoa' : 'pessoas'}{v.people?.length ? ` · ${v.people.map((x) => x.name.split(' ')[0]).join(', ')}` : ''}</p></div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+          </section>
+          {/* integrantes */}
+          <section className={card}>
+            {head(<Users className="h-5 w-5 text-[#1b5fc8]" />, 'Integrantes do plano', { to: '../integrantes', t: 'Gerenciar' })}
+            {people === null ? <Loading /> : (
+              <>
+                <p className="mt-1 text-sm text-[#12243d]/60">{people.length} {people.length === 1 ? 'pessoa cadastrada' : 'pessoas cadastradas'}</p>
+                <ul className="mt-4 flex flex-wrap gap-4">
+                  {people.slice(0, 5).map((p) => (
+                    <li key={p.id} className="flex w-[76px] flex-col items-center text-center">
+                      <span className="relative grid h-14 w-14 place-items-center overflow-hidden rounded-full bg-[#eaf1fb] text-sm font-bold text-[#1b5fc8]">
+                        {p.photo?.url ? <img src={p.photo.url} alt="" className="h-full w-full object-cover" /> : initials(p.name)}
+                      </span>
+                      <span className="mt-1.5 line-clamp-2 text-xs font-semibold leading-tight text-[#0a2350]">{p.name.split(' ')[0]}</span>
+                      <span className={`mt-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${p.id === 'titular' ? 'bg-[#27b24a]/12 text-[#1f7a37]' : 'bg-[#eaf1fb] text-[#1b5fc8]'}`}>{p.id === 'titular' ? 'Titular' : 'Dependente'}</span>
                     </li>
                   ))}
-                  <Link to="../agendamento" className="mt-1 text-sm font-bold text-[#1b5fc8] hover:underline">Ver agendamentos</Link>
+                  {people.length > 5 && <li className="grid h-14 w-14 place-items-center rounded-full bg-[#f2f6fb] text-sm font-bold text-[#12243d]/60">+{people.length - 5}</li>}
                 </ul>
-              )}
-        </section>
+              </>
+            )}
+          </section>
+        </div>
+        {/* pagamentos */}
         <section className={card}>
-          <div className="flex items-center gap-2"><CreditCard className="h-5 w-5 text-[#1b5fc8]" /><h2 className="font-display text-lg font-bold text-[#0a2350]">Últimos Pagamentos</h2></div>
-          {paid === null ? <Loading /> : paid.length === 0 ? (
+          {head(<CreditCard className="h-5 w-5 text-[#1b5fc8]" />, 'Pagamentos', { to: '../pagamentos', t: 'Ver todos' })}
+          {payRows === null ? <Loading /> : payRows.length === 0 ? (
             <div className="mt-4 flex flex-col items-center rounded-2xl bg-[#f6f9fd] px-4 py-7 text-center">
               <FolderOpen className="h-8 w-8 text-[#12243d]/35" strokeWidth={1.5} />
-              <p className="mt-2 text-sm font-bold text-[#0a2350]">Nenhum pagamento ainda</p>
-              <p className="text-xs text-[#12243d]/60">Os pagamentos feitos aparecem aqui.</p>
+              <p className="mt-2 text-sm font-bold text-[#0a2350]">Nenhuma parcela</p>
+              <p className="text-xs text-[#12243d]/60">Suas parcelas e pagamentos aparecem aqui.</p>
             </div>
           ) : (
-            <ul className="mt-4 flex flex-col divide-y divide-[#eef2f7]">
-              {paid.map((i) => (
-                <li key={i.id} className="flex items-center gap-3 py-3">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#43a83c]/10 text-[#2b7a26]"><CircleCheck className="h-5 w-5" /></span>
-                  <div className="min-w-0 flex-1"><p className="truncate font-bold text-[#0a2350]">{i.label ?? month(i.due_date)}</p><p className="text-xs text-[#12243d]/60">Pago em {fmtD(i.paid_at ?? i.due_date)}</p></div>
-                  <span className="rounded-full bg-[#43a83c]/10 px-2.5 py-0.5 text-xs font-bold text-[#2b7a26]">Pago</span>
-                  <span className="w-24 text-right font-bold tabular-nums text-[#0a2350]">{brl(i.amount_cents)}</span>
+            <ul className="mt-4 flex flex-col gap-2.5">
+              {payRows.map((i) => {
+                const paid = i.status === 'paga';
+                const late = !paid && !!pays && i.due_date < pays.today;
+                return (
+                  <li key={i.id} className="flex items-center gap-3 rounded-2xl border border-[#e1e8f1] px-3.5 py-3">
+                    <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${paid ? 'bg-[#43a83c]/12 text-[#2b7a26]' : late ? 'bg-[#ef5b35]/12 text-[#b53a1d]' : 'bg-[#f6c60e]/20 text-[#a26b00]'}`}>{paid ? <CircleCheck className="h-5 w-5" /> : late ? <CircleAlert className="h-5 w-5" /> : <CalendarDays className="h-4 w-4" />}</span>
+                    <div className="min-w-0 flex-1"><p className="truncate font-bold text-[#0a2350]">{i.label ?? month(i.due_date)}</p><p className="text-xs text-[#12243d]/60">{paid ? `Pago em ${fmtD(i.paid_at ?? i.due_date)}` : `Vence em ${fmtD(i.due_date)}`}</p></div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <span className="font-bold tabular-nums text-[#0a2350]">{brl(i.amount_cents)}</span>
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${paid ? 'bg-[#43a83c]/10 text-[#2b7a26]' : late ? 'bg-[#ef5b35]/10 text-[#b53a1d]' : 'bg-[#eaf1fb] text-[#1b5fc8]'}`}>{paid ? 'Pago' : late ? 'Vencida' : 'Em aberto'}</span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {hasOpen && <Link to="../pagamentos" state={{ keepScroll: true }} className="mt-4 flex h-11 items-center justify-center gap-2 rounded-full border-2 border-[#1b5fc8] text-sm font-bold text-[#1b5fc8] hover:bg-[#eaf1fb]"><CreditCard className="h-4 w-4" />Pagar agora</Link>}
+        </section>
+        {/* documentos: abre aqui mesmo */}
+        <section className={card}>
+          {head(<FileText className="h-5 w-5 text-[#1b5fc8]" />, 'Meus documentos', { to: '../documentos', t: 'Ver todos' })}
+          <Err m={viewer.err} />
+          {docs === null ? <Loading /> : docs.length === 0 ? <p className="mt-4 text-sm text-[#12243d]/60">Nenhum documento disponível ainda.</p> : (
+            <ul className="mt-4 flex flex-col gap-2.5">
+              {docs.map((d) => (
+                <li key={d.kind} className="flex items-center gap-3 rounded-2xl border border-[#e1e8f1] px-3.5 py-3">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#eaf1fb] text-[#1b5fc8]">{docIcon(d.kind)}</span>
+                  <div className="min-w-0 flex-1"><p className="truncate font-bold text-[#0a2350]">{d.title}</p><p className="line-clamp-1 text-xs text-[#12243d]/60">{d.description}</p></div>
+                  <button type="button" onClick={() => void viewer.open(d.kind)} className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#b9d0ee] px-3.5 py-1.5 text-xs font-bold text-[#1b5fc8] hover:bg-[#eaf1fb]">
+                    {viewer.busy === d.kind ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eye className="h-3.5 w-3.5" />}Visualizar</button>
                 </li>
               ))}
             </ul>
           )}
-          <Link to="../pagamentos" className="mt-3 inline-block text-sm font-bold text-[#1b5fc8] hover:underline">Ver histórico completo</Link>
+          {viewer.node}
         </section>
       </div>
     </div>
@@ -1513,15 +1562,14 @@ function Pagamentos({ api }: { api: Api }) {
 // ---------------------------------------------------------------- documentos
 // impressão bloqueada dentro do documento (Ctrl+P no quadro sai em branco)
 const noPrint = (html: string) => html.replace('</head>', '<style>@media print{html,body{display:none!important}}*{-webkit-user-select:none;user-select:none}</style></head>');
-function Documentos({ api, base }: { api: Api; base: string }) {
-  const [docs, setDocs] = useState<Array<{ kind: string; title: string; description: string }> | null>(null);
+type PortalDoc = { kind: string; title: string; description: string };
+// Visualizar documento do portal (sem baixar, sem imprimir, sem outra aba) — usado na tela Documentos e no quadro do Início
+function useDocOpener(api: Api) {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [view, setView] = useState<{ title: string; html: string; print: boolean } | null>(null);
   const [pdf, setPdf] = useState<{ title: string; url: string } | null>(null);
-  useEffect(() => () => { if (pdf) URL.revokeObjectURL(pdf.url); }, [pdf]);
-  void base;
-  useEffect(() => { void api<{ docs: NonNullable<typeof docs> }>({ action: 'docs' }).then((r) => { if (r.ok) setDocs(r.docs); }); }, [api]);
+  useEffect(() => () => { if (pdf?.url.startsWith('blob:')) URL.revokeObjectURL(pdf.url); }, [pdf]);
   type DocResp = { url?: string; title?: string; pdf?: string; doc?: { title: string; subtitle?: string; version?: string; body: string; header_right?: string; footer?: string };
     contract?: { template: Pick<DocTemplate, 'title' | 'subtitle' | 'blocks' | 'version' | 'version_label' | 'status' | 'kind'>; vars: Record<string, string>; deps: Dependent[]; footer: string } };
   const open = async (kind: string) => {
@@ -1531,7 +1579,6 @@ function Documentos({ api, base }: { api: Api; base: string }) {
     if (!r.ok) { setErr(r.error); return; }
     // PDF oficial (política): o próprio documento do jurídico, no visualizador — sem baixar e sem outra aba
     if (r.pdf) { setPdf({ title: r.title ?? 'Documento', url: pdfBlobUrl(r.pdf) }); return; }
-    // texto (contrato sem PDF, regimento, privacidade): abre aqui mesmo, em quadro isolado
     // contrato: SÓ visualizar (Gabriel, 03/12/2026) — sem botão de imprimir e com a impressão bloqueada no quadro e na página
     if (r.contract) { setView({ title: 'Contrato', html: noPrint(renderDocHtml(r.contract.template, r.contract.vars, r.contract.deps, r.contract.footer)), print: false }); return; }
     // nenhum documento se imprime/baixa pelo portal (Gabriel, 03/12/2026) — só visualizar
@@ -1540,22 +1587,8 @@ function Documentos({ api, base }: { api: Api; base: string }) {
     // PDF enviado pela equipe: também só no visualizador (nada se baixa pelo portal)
     setPdf({ title: r.title ?? 'Documento', url: r.url });
   };
-  return (
-    <Panel>
-      <Title t="Documentos" s="Consulte os documentos e termos do seu plano." />
-      <Err m={err} />
-      {!docs ? <Loading /> : docs.length === 0 ? <p className="text-sm text-[#12243d]/60">Nenhum documento disponível ainda.</p> : (
-        <ul className="mt-2 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {docs.map((d) => (
-            <li key={d.kind} className="flex flex-col rounded-xl border border-[#e1e8f1] bg-white p-5">
-              <span className="grid h-11 w-11 place-items-center rounded-full bg-[#eaf1fb] text-[#1b5fc8]">{d.kind === 'aditivo' ? <FileCheck2 className="h-5 w-5" /> : d.kind === 'contrato' ? <FileText className="h-5 w-5" /> : <ShieldCheck className="h-5 w-5" />}</span>
-              <p className="mt-4 font-bold text-[#0a2350]">{d.title}</p>
-              <p className="mt-1 flex-1 text-xs text-[#12243d]/60">{d.description}</p>
-              <button type="button" onClick={() => void open(d.kind)} className={`${btnBlue} mt-5 h-9 w-fit px-5 text-xs`}>{busy === d.kind ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}Visualizar</button>
-            </li>
-          ))}
-        </ul>
-      )}
+  const node = (
+    <>
       {pdf && <DocViewer files={[{ url: pdf.url, mime: 'application/pdf', name: pdf.title }]} index={0} onClose={() => setPdf(null)} />}
       {view && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0a2350]/50 p-3" role="dialog" aria-modal="true" aria-label={view.title} onClick={() => setView(null)}>
@@ -1570,6 +1603,34 @@ function Documentos({ api, base }: { api: Api; base: string }) {
           </div>
         </div>
       )}
+    </>
+  );
+  return { open, busy, err, node };
+}
+const docIcon = (kind: string) => (kind === 'aditivo' ? <FileCheck2 className="h-5 w-5" /> : kind === 'contrato' ? <FileText className="h-5 w-5" /> : <ShieldCheck className="h-5 w-5" />);
+
+function Documentos({ api, base }: { api: Api; base: string }) {
+  const [docs, setDocs] = useState<PortalDoc[] | null>(null);
+  const viewer = useDocOpener(api);
+  void base;
+  useEffect(() => { void api<{ docs: PortalDoc[] }>({ action: 'docs' }).then((r) => { if (r.ok) setDocs(r.docs); }); }, [api]);
+  return (
+    <Panel>
+      <Title t="Documentos" s="Consulte os documentos e termos do seu plano." />
+      <Err m={viewer.err} />
+      {!docs ? <Loading /> : docs.length === 0 ? <p className="text-sm text-[#12243d]/60">Nenhum documento disponível ainda.</p> : (
+        <ul className="mt-2 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {docs.map((d) => (
+            <li key={d.kind} className="flex flex-col rounded-xl border border-[#e1e8f1] bg-white p-5">
+              <span className="grid h-11 w-11 place-items-center rounded-full bg-[#eaf1fb] text-[#1b5fc8]">{docIcon(d.kind)}</span>
+              <p className="mt-4 font-bold text-[#0a2350]">{d.title}</p>
+              <p className="mt-1 flex-1 text-xs text-[#12243d]/60">{d.description}</p>
+              <button type="button" onClick={() => void viewer.open(d.kind)} className={`${btnBlue} mt-5 h-9 w-fit px-5 text-xs`}>{viewer.busy === d.kind ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}Visualizar</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {viewer.node}
     </Panel>
   );
 }
