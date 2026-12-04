@@ -14,7 +14,7 @@ import { downloadCashierShortcut, printPrefs } from './receipts';
 import { PrinterSection } from './PrinterSection';
 
 export const AGENT_ZIP = '/agente/agente-caixa-amai.zip';
-export const AGENT_VERSION = '1.1.0';
+export const AGENT_VERSION = '1.2.0';
 const field = 'h-10 w-full rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] px-3 text-sm';
 const lbl = 'grid gap-1 text-xs font-medium text-[var(--color-text-secondary)]';
 
@@ -97,8 +97,8 @@ function AgentBody({ settings, canManage, reload }: { settings: Settings | null;
           <ol className="ml-4 list-decimal space-y-1 text-[var(--color-text-secondary)]">
             <li>Instale o <b>Node.js LTS</b> (programa que roda o agente) — <a className="inline-flex items-center gap-1 text-[var(--accent-primary)] underline" href="https://nodejs.org" target="_blank" rel="noopener noreferrer">nodejs.org<ExternalLink className="h-3 w-3" /></a>.</li>
             <li>Baixe o agente e extraia em <code>C:\AMAI\agente</code>.</li>
-            <li>Dê dois cliques em <b>iniciar-com-windows.bat</b> (uma vez: passa a abrir sozinho) e em <b>iniciar.bat</b>. Deixe a janela aberta.</li>
-            <li>Copie o <b>token</b> que aparece na janela e cole aqui embaixo.</li>
+            <li>Dê dois cliques em <b>iniciar-com-windows.bat</b> (uma vez). O agente roda <b>sem janela</b>, com um ícone perto do relógio, e abre sozinho quando o Windows liga. Se ele parar, volta sozinho.</li>
+            <li>Botão direito no ícone → <b>Copiar token</b> e cole aqui embaixo.</li>
             <li>No Chrome: cadeado ao lado de crm.amaipark.com → Configurações do site → <b>Acesso à rede local</b> → Permitir.</li>
           </ol>
           <div className="grid gap-2">

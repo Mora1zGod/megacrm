@@ -64,7 +64,7 @@ export function PrinterSection() {
 
       {mode === 'agente' ? (
         <div className="grid gap-2 rounded-lg bg-[var(--color-surface-hover)] p-3">
-          {!token.trim() && <p className="text-xs text-[#b45309]">Cole o token do agente no quadro "Token deste computador" acima.</p>}
+          {!token.trim() && <p className="text-xs text-[#b45309]">Cole o token do agente no quadro "Token deste computador" acima (ícone do agente perto do relógio → Copiar token).</p>}
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" disabled={busy || !token.trim()} onClick={() => void connect()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plug className="h-4 w-4" />}Conectar ao agente</Button>
             {msg && <span className="text-xs">{msg}</span>}

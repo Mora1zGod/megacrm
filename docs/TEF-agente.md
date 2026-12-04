@@ -84,7 +84,7 @@ se a venda não gravar). Se o provedor exigir confirmação só depois da venda 
 
 Feita em cima do manual "Troca de Arquivos — Especificação Técnica v1.00 (29/06/2026)" (suporte: tef@getcard.com.br).
 
-* `agent.js` (Node 18+, sem dependências) + `iniciar.bat`. Na 1ª execução cria `config.json` com o **token** (colar no CRM) e a pasta
+* `agent.js` (Node 18+, sem dependências) + `iniciar.bat` (com janela, para teste) + `iniciar-com-windows.bat` → `iniciar-oculto.vbs` → `bandeja.ps1` (sem janela: ícone perto do relógio com Copiar token / Ver registro / Reiniciar, vigia que reabre o agente, sem "Sair"). Na 1ª execução cria `config.json` com o **token** (colar no CRM) e a pasta
   `C:\TEF_DIAL`. Escuta só em 127.0.0.1:7171; CORS só para `https://crm.amaipark.com`; responde ao preflight do Chrome (Private Network).
 * Mapeamento: `/v1/status` → **ATV** (espera `Resp\intpos.sts` até 7 s) · `/v1/payment` → **CRT** (003-000 valor em centavos, 004-000=0,
   731-000 crédito 1/débito 2, 732-000 à vista 1 / parcelado pelo estabelecimento 3 + 018-000 parcelas, 749-000=1 cartão, 716/733/735/736/738/706)

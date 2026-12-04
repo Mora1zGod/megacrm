@@ -28,7 +28,7 @@ const DIR = __dirname;
 const CFG_FILE = path.join(DIR, 'config.json');
 const STATE_FILE = path.join(DIR, 'state.json');
 const LOG_FILE = path.join(DIR, 'agent.log');
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const { execFile } = require('child_process');
 const os = require('os');
 
@@ -314,7 +314,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   const origin = req.headers.origin || '';
   if (origin && !cfg.allowedOrigins.includes(origin)) return send(res, 403, { message: 'Origem não permitida.' });
-  if (!tokenOk(req)) return send(res, 401, { message: 'Token de pareamento inválido (cole o token da janela do agente em PDV → Configurações).' });
+  if (!tokenOk(req)) return send(res, 401, { message: 'Token de pareamento inválido (cole o token do agente em Configurações → Agente do caixa; ícone do agente perto do relógio → Copiar token).' });
   let body = {};
   if (req.method === 'POST') {
     const chunks = []; let size = 0;
@@ -341,6 +341,6 @@ const server = http.createServer(async (req, res) => {
 server.requestTimeout = 0; server.headersTimeout = 60_000;
 server.listen(cfg.port, '127.0.0.1', () => {
   log(`Agente do caixa ${VERSION} em http://127.0.0.1:${cfg.port} · TEF: ${cfg.tefDir} · impressora: ${cfg.printer || '(escolher no CRM)'}`);
-  log(`Token de pareamento (cole no CRM → PDV → Configurações): ${cfg.token}`);
+  log(`Token de pareamento (cole no CRM → Configurações → Agente do caixa): ${cfg.token}`);
   if (state.pending) log('ATENÇÃO: há transação aprovada sem confirmação', { nsu: state.pending.nsu, ref: state.pending.reference }, '— abra o PDV para confirmar ou desfazer.');
 });
