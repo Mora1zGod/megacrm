@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Ban, Banknote, History, Car, Clock, CreditCard, Layers, Loader2, Lock, Minus, Nfc, Plus, Printer, QrCode,
+  ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Ban, Banknote, Calculator, Check, History, ReceiptText, Car, Clock, CreditCard, Layers, Loader2, Lock, Minus, Nfc, Plus, Printer, QrCode,
   ScanQrCode, Search, ShoppingBasket, ShoppingCart, Store, Ticket, Trash2, UserRound, Wallet, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -348,12 +348,27 @@ function RecargaDialog({ product, initialCode, onClose, onAdd }: { product: Prod
 }
 
 interface PayLine { method: PayMethod; amount_cents: number; received_cents?: number; card_code?: string; tef?: { nsu: string; auth?: string; brand?: string; installments?: number; receipt?: string; merchant?: string } }
+// Pagamento (04/12/2026, modelo do Gabriel): formas em cartões grandes (Pix · Crédito · Débito · AMAI PASS · Dinheiro · TEF), quadro da
+// forma escolhida embaixo e "Resumo do pagamento" à direita com o botão verde. Continua aceitando pagamento dividido: o botão lança o valor
+// na forma escolhida e, quando fecha o total, finaliza a venda sozinho.
+type PayGroup = 'pix' | 'credito' | 'debito' | 'pass' | 'dinheiro' | 'tef';
+const PAY_GROUPS: Record<PayGroup, { title: string; sub: string; icon: typeof Nfc }> = {
+  pix: { title: 'Pix', sub: 'Aprovação imediata', icon: QrCode },
+  credito: { title: 'Cartão de Crédito', sub: 'Na maquininha', icon: CreditCard },
+  debito: { title: 'Cartão de Débito', sub: 'Na maquininha', icon: CreditCard },
+  pass: { title: 'AMAI PASS', sub: 'Cartão do parque', icon: Nfc },
+  dinheiro: { title: 'Dinheiro', sub: 'Pagamento no caixa', icon: Banknote },
+  tef: { title: 'TEF', sub: 'Cartão no pinpad', icon: Calculator },
+};
 function PaymentDialog({ total, hasRecarga, settings, session, onClose, buildPayload, onDone }: {
   total: number; hasRecarga: boolean; settings: Settings | null; session: Session; onClose: () => void;
   buildPayload: (payments: PayLine[]) => Record<string, unknown>; onDone: (r: SaleResult, tefMerchant: string[]) => void;
 }) {
   const [lines, setLines] = useState<PayLine[]>([]);
-  const [method, setMethod] = useState<PayMethod>('dinheiro');
+  const [group, setGroup] = useState<PayGroup>('dinheiro');
+  const [tefKind, setTefKind] = useState<'debito' | 'credito'>('debito');
+  const method: PayMethod = group === 'pix' ? 'pix' : group === 'credito' ? 'maquininha_credito' : group === 'debito' ? 'maquininha_debito'
+    : group === 'pass' ? 'cartao_parque' : group === 'dinheiro' ? 'dinheiro' : tefKind === 'debito' ? 'tef_debito' : 'tef_credito';
   const paid = lines.reduce((s, l) => s + l.amount_cents, 0);
   const rest = total - paid;
   const [amount, setAmount] = useState(maskMoney(String(rest)));
@@ -363,37 +378,42 @@ function PaymentDialog({ total, hasRecarga, settings, session, onClose, buildPay
   const [installments, setInstallments] = useState('1');
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => { setAmount(maskMoney(String(Math.max(rest, 0)))); setReceived(''); }, [rest]);
-  const methods: PayMethod[] = ['dinheiro', 'pix', 'maquininha_debito', 'maquininha_credito', ...(hasRecarga ? [] : ['cartao_parque' as PayMethod]),
-    ...(settings?.tef_enabled ? ['tef_debito' as PayMethod, 'tef_credito' as PayMethod] : [])];
+  const groups: PayGroup[] = ['pix', 'credito', 'debito', ...(hasRecarga ? [] : ['pass' as PayGroup]), 'dinheiro', ...(settings?.tef_enabled ? ['tef' as PayGroup] : [])];
   const amt = Math.min(parseBRL(amount) ?? 0, rest);
   const recv = parseBRL(received) ?? 0;
   const ref = useMemo(() => `PDV-${session.id.slice(0, 8)}-${Date.now().toString(36)}`, [session.id]);
 
+  // lança na forma escolhida; fechou o total → finaliza a venda na hora
   const addLine = async () => {
     if (amt <= 0) return;
+    let line: PayLine | null = null;
     if (method === 'dinheiro') {
       if (received && recv < amt) { toast.error('Recebido menor que o valor.'); return; }
-      setLines((l) => [...l, { method, amount_cents: amt, received_cents: received ? recv : amt }]);
+      line = { method, amount_cents: amt, received_cents: received ? recv : amt };
     } else if (method === 'cartao_parque') {
-      if (card.length !== 10) { toast.error('Passe o cartão no leitor.'); return; }
+      if (card.length !== 10) { toast.error('Passe o AMAI PASS no leitor.'); return; }
       const info = cardInfo ?? await rpc<CardInfo>('pdv_card_lookup', { p_code: card }).catch((e) => { toast.error((e as Error).message); return null; });
       if (!info) return;
       if (!info.found) { toast.error('Cartão não encontrado.'); return; }
       if (info.status === 'bloqueado') { toast.error('Cartão bloqueado.'); return; }
       if ((info.balance_cents ?? 0) < amt) { toast.error(`Saldo insuficiente (${brl(info.balance_cents ?? 0)}).`); setCardInfo(info); return; }
-      setLines((l) => [...l, { method, amount_cents: amt, card_code: card }]); setCard(''); setCardInfo(null);
+      line = { method, amount_cents: amt, card_code: card }; setCard(''); setCardInfo(null);
     } else if (method === 'tef_debito' || method === 'tef_credito') {
       if (!settings) return;
       setBusy('tef');
       try {
         const r = await tef.pay(settings.tef_agent_url, { amount_cents: amt, type: method === 'tef_debito' ? 'debito' : 'credito', installments: method === 'tef_credito' ? Math.max(1, Number(installments) || 1) : 1, reference: ref });
         if (!r.approved || !r.nsu) { toast.error(r.message ?? 'Transação negada no pinpad.'); return; }
-        setLines((l) => [...l, { method, amount_cents: amt, tef: { nsu: r.nsu!, auth: r.auth, brand: r.brand, installments: r.installments, receipt: r.receipt_customer, merchant: r.receipt_merchant } }]);
+        line = { method, amount_cents: amt, tef: { nsu: r.nsu!, auth: r.auth, brand: r.brand, installments: r.installments, receipt: r.receipt_customer, merchant: r.receipt_merchant } };
         toast.success(`Aprovado${r.brand ? ` · ${r.brand}` : ''} · NSU ${r.nsu}`);
-      } catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }
+      } catch (e) { toast.error((e as Error).message); return; } finally { setBusy(null); }
     } else {
-      setLines((l) => [...l, { method, amount_cents: amt }]);
+      line = { method, amount_cents: amt };
     }
+    if (!line) return;
+    const next = [...lines, line];
+    setLines(next);
+    if (next.reduce((s, l) => s + l.amount_cents, 0) === total) await finish(next);
   };
   const removeLine = async (i: number) => {
     const l = lines[i];
@@ -405,86 +425,123 @@ function PaymentDialog({ total, hasRecarga, settings, session, onClose, buildPay
     }
     setLines((x) => x.filter((_, k) => k !== i));
   };
-  const finish = async () => {
+  const finish = async (ls: PayLine[] = lines) => {
     setBusy('save');
     try {
-      const r = await rpc<SaleResult>('pdv_sale_create', { p_session: session.id, p: buildPayload(lines.map(({ tef: t, ...l }) => (t ? { ...l, tef: { nsu: t.nsu, auth: t.auth, brand: t.brand, installments: t.installments, receipt: t.receipt } } : l))) });
+      const r = await rpc<SaleResult>('pdv_sale_create', { p_session: session.id, p: buildPayload(ls.map(({ tef: t, ...l }) => (t ? { ...l, tef: { nsu: t.nsu, auth: t.auth, brand: t.brand, installments: t.installments, receipt: t.receipt } } : l))) });
       // venda gravada → confirma o TEF (CNF) no agente; se falhar, o agente avisa na próxima consulta (transação pendente)
-      if (settings) for (const l of lines.filter((x) => x.tef)) {
+      if (settings) for (const l of ls.filter((x) => x.tef)) {
         await tef.confirm(settings.tef_agent_url, { nsu: l.tef!.nsu }).catch(() => toast.error(`Não confirmei o TEF NSU ${l.tef!.nsu} no agente: confira o pinpad.`, { duration: 15000 }));
       }
-      onDone(r, lines.map((l) => l.tef?.merchant ?? '').filter(Boolean));
+      onDone(r, ls.map((l) => l.tef?.merchant ?? '').filter(Boolean));
     } catch (e) {
       toast.error((e as Error).message);
       // venda não gravou: devolve o TEF aprovado
-      const tefs = lines.filter((l) => l.tef);
+      const tefs = ls.filter((l) => l.tef);
       if (tefs.length && settings) {
         for (const l of tefs) {
           try { await tef.cancel(settings.tef_agent_url, { nsu: l.tef!.nsu, amount_cents: l.amount_cents, reference: ref }); toast.message(`TEF NSU ${l.tef!.nsu} estornado.`); }
           catch { toast.error(`Estorne no pinpad o NSU ${l.tef!.nsu} (${brl(l.amount_cents)}).`, { duration: 20000 }); }
         }
-        setLines((x) => x.filter((l) => !l.tef));
       }
+      setLines(ls.filter((l) => !l.tef));
     } finally { setBusy(null); }
   };
   const change = lines.reduce((s, l) => s + Math.max((l.received_cents ?? l.amount_cents) - l.amount_cents, 0), 0);
+  const liveChange = method === 'dinheiro' && received && recv >= amt ? recv - amt : 0;
+  const G = PAY_GROUPS[group];
+  const closes = amt === rest;   // este lançamento fecha a venda
+  const cta = rest <= 0 ? 'Finalizar venda'
+    : method.startsWith('tef_') ? (busy === 'tef' ? 'Aguardando o pinpad…' : `Enviar ${brl(amt)} ao pinpad`)
+      : closes ? `Pagar com ${G.title}` : `Lançar ${brl(amt)} em ${G.title}`;
   return (
-    <Dialog open onClose={() => { if (!busy && !lines.some((l) => l.tef)) onClose(); else if (!busy) toast.error('Há TEF aprovado: estorne ou finalize a venda.'); }} title={`Pagamento — ${brl(total)}`} widthClass="max-w-2xl">
-      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_240px]">
-        <div className="grid content-start gap-3">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {methods.map((m) => (
-              <button key={m} type="button" disabled={rest <= 0} onClick={() => setMethod(m)}
-                className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm font-medium disabled:opacity-40 ${method === m ? 'border-[var(--accent-fill)] bg-[var(--color-accent-subtle)] text-[var(--accent-primary)]' : 'border-[var(--color-border-card)] hover:bg-[var(--color-surface-hover)]'}`}>
-                {m === 'dinheiro' ? <Banknote className="h-4 w-4" /> : m === 'pix' ? <QrCode className="h-4 w-4" /> : m === 'cartao_parque' ? <Nfc className="h-4 w-4" /> : <CreditCard className="h-4 w-4" />}{METHOD_LABEL[m]}
-              </button>
-            ))}
+    <Dialog open onClose={() => { if (!busy && !lines.some((l) => l.tef)) onClose(); else if (!busy) toast.error('Há TEF aprovado: estorne ou finalize a venda.'); }} title="Pagamento" widthClass="max-w-5xl">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <section className="grid content-start gap-4 rounded-2xl border border-[var(--color-border-card)] bg-[var(--color-surface)] p-4">
+          <h3 className="text-lg font-bold">Escolha a forma de pagamento</h3>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {groups.map((g) => {
+              const P = PAY_GROUPS[g]; const on = group === g; const I = P.icon;
+              return (
+                <button key={g} type="button" disabled={rest <= 0 || !!busy} onClick={() => setGroup(g)} aria-pressed={on}
+                  className={`relative flex flex-col items-center gap-1 rounded-2xl border-2 px-3 py-4 text-center transition disabled:opacity-40 ${on ? 'border-[var(--accent-fill)] bg-[var(--color-accent-subtle)]' : 'border-[var(--color-border-card)] hover:border-[var(--accent-primary)] hover:bg-[var(--color-surface-hover)]'}`}>
+                  {on && <span className="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-full bg-[var(--accent-fill)] text-white"><Check className="h-4 w-4" /></span>}
+                  <I className="h-8 w-8 text-[var(--accent-primary)]" />
+                  <span className="text-base font-bold leading-tight">{P.title}</span>
+                  <span className="text-xs text-[var(--color-text-secondary)]">{P.sub}</span>
+                </button>
+              );
+            })}
           </div>
           {rest > 0 && (
-            <div className="grid gap-2 rounded-xl bg-[var(--color-surface-hover)] p-3">
-              <label className="text-xs text-[var(--color-text-secondary)]">Valor nesta forma
-                <input className={`${field} mt-1 text-lg font-semibold`} inputMode="numeric" value={amount} onChange={(e) => setAmount(maskMoney(e.target.value))} /></label>
-              {method === 'dinheiro' && (
-                <label className="text-xs text-[var(--color-text-secondary)]">Recebido (para o troco)
-                  <input className={`${field} mt-1`} inputMode="numeric" placeholder={amount} value={received} onChange={(e) => setReceived(maskMoney(e.target.value))} />
-                  {received && recv >= amt && <span className="mt-1 block text-base font-bold text-[var(--color-success)]">Troco: {brl(recv - amt)}</span>}
-                </label>
+            <div className="grid gap-3 rounded-2xl bg-[var(--color-surface-hover)] p-4">
+              {group === 'pass' && (
+                <div className="grid items-center gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
+                  <div aria-hidden className="relative hidden h-[112px] overflow-hidden rounded-xl bg-gradient-to-br from-[#0b5bd3] to-[#1d8fe8] p-3 text-white shadow-lg sm:block">
+                    <img src="/site/logo.png" alt="" className="h-8 w-auto brightness-0 invert" />
+                    <span className="absolute bottom-0 left-0 right-0 h-8 bg-[#ffc700] [clip-path:polygon(0_45%,30%_0,60%_40%,100%_10%,100%_100%,0_100%)]" />
+                    <span className="absolute bottom-2.5 right-3 text-sm font-black tracking-wide text-[#0b2a5b]">AMAI PASS</span>
+                    <Nfc className="absolute right-3 top-3 h-5 w-5 opacity-80" />
+                  </div>
+                  <div className="grid gap-2">
+                    <p className="flex items-center gap-2 text-sm"><Nfc className="h-5 w-5 text-[var(--accent-primary)]" />Aproxime ou passe o <b>AMAI PASS</b> no leitor</p>
+                    <CardInput value={card} onChange={(c) => { setCard(c); setCardInfo(null); }} onEnter={() => void addLine()} />
+                    {cardInfo && <p className="text-xs">Saldo: <b>{brl(cardInfo.balance_cents ?? 0)}</b></p>}
+                  </div>
+                </div>
               )}
-              {method === 'pix' && <p className="text-xs text-[var(--color-text-secondary)]">Confira o Pix recebido no app/maquininha antes de confirmar.</p>}
-              {(method === 'maquininha_debito' || method === 'maquininha_credito') && <p className="text-xs text-[var(--color-text-secondary)]">Passe na maquininha avulsa e confirme aqui depois de aprovado.</p>}
-              {method === 'cartao_parque' && (<>
-                <CardInput value={card} onChange={(c) => { setCard(c); setCardInfo(null); }} onEnter={() => void addLine()} />
-                {cardInfo && <p className="text-xs">Saldo: <b>{brl(cardInfo.balance_cents ?? 0)}</b></p>}
-              </>)}
-              {method === 'tef_credito' && (
-                <label className="text-xs text-[var(--color-text-secondary)]">Parcelas
-                  <select className={`${field} mt-1`} value={installments} onChange={(e) => setInstallments(e.target.value)}>{Array.from({ length: 12 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}x</option>)}</select></label>
+              {group === 'tef' && (
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="inline-flex rounded-xl border border-[var(--color-border-card)] bg-[var(--color-surface)] p-1">
+                    {(['debito', 'credito'] as const).map((k) => (
+                      <button key={k} type="button" onClick={() => setTefKind(k)} className={`rounded-lg px-4 py-2 text-sm font-semibold ${tefKind === k ? 'bg-[var(--accent-fill)] text-white' : 'text-[var(--color-text-secondary)]'}`}>{k === 'debito' ? 'Débito' : 'Crédito'}</button>
+                    ))}
+                  </div>
+                  {tefKind === 'credito' && (
+                    <label className="text-xs text-[var(--color-text-secondary)]">Parcelas
+                      <select className={`${field} mt-1 w-28`} value={installments} onChange={(e) => setInstallments(e.target.value)}>{Array.from({ length: 12 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}x</option>)}</select></label>
+                  )}
+                </div>
               )}
-              <Button onClick={() => void addLine()} loading={busy === 'tef'} disabled={amt <= 0 || !!busy}>
-                {method.startsWith('tef_') ? (busy === 'tef' ? 'Aguardando o pinpad…' : 'Enviar ao pinpad') : `Lançar ${brl(amt)}`}
-              </Button>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-xs text-[var(--color-text-secondary)]">Valor nesta forma
+                  <input className={`${field} mt-1 h-12 text-lg font-semibold`} inputMode="numeric" value={amount} onChange={(e) => setAmount(maskMoney(e.target.value))} /></label>
+                {group === 'dinheiro' && (
+                  <label className="text-xs text-[var(--color-text-secondary)]">Recebido (para o troco)
+                    <input className={`${field} mt-1 h-12 text-lg`} inputMode="numeric" placeholder={amount} value={received} autoFocus onChange={(e) => setReceived(maskMoney(e.target.value))}
+                      onKeyDown={(e) => { if (e.key === 'Enter' && !busy) void addLine(); }} /></label>
+                )}
+              </div>
+              {liveChange > 0 && <p className="text-lg font-bold text-[var(--color-success)]">Troco: {brl(liveChange)}</p>}
+              {group === 'pix' && <p className="text-xs text-[var(--color-text-secondary)]">Confira o Pix recebido no app/maquininha antes de confirmar.</p>}
+              {(group === 'credito' || group === 'debito') && <p className="text-xs text-[var(--color-text-secondary)]">Passe na maquininha e confirme aqui depois de aprovado.</p>}
+              {amt < rest && amt > 0 && <p className="text-xs text-[var(--color-text-secondary)]">Pagamento dividido: depois deste, falta {brl(rest - amt)} em outra forma.</p>}
             </div>
           )}
-        </div>
-        <div className="flex flex-col gap-2 rounded-xl border border-[var(--color-border-card)] p-3 text-sm">
-          <p className="font-semibold">Pagamentos</p>
-          <ul className="flex flex-col gap-1.5">
+        </section>
+
+        <aside className="flex flex-col gap-3 rounded-2xl border border-[var(--color-border-card)] bg-[var(--color-surface)] p-4 text-sm">
+          <h3 className="flex items-center gap-2 text-lg font-bold"><ReceiptText className="h-5 w-5 text-[var(--accent-primary)]" />Resumo do pagamento</h3>
+          <div className="divide-y divide-[var(--color-border-soft,var(--color-border-card))]">
+            <p className="flex justify-between py-2.5"><span className="text-[var(--color-text-secondary)]">Total da venda</span><b className="tabular-nums">{brl(total)}</b></p>
             {lines.map((l, i) => (
-              <li key={i} className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate">{METHOD_LABEL[l.method]}{l.tef ? ` · NSU ${l.tef.nsu}` : l.card_code ? ` · ${l.card_code}` : ''}</span>
-                <span className="font-semibold tabular-nums">{brl(l.amount_cents)}</span>
-                <button type="button" aria-label="Tirar" disabled={!!busy} onClick={() => void removeLine(i)}><X className="h-4 w-4 text-[var(--color-text-muted)]" /></button>
-              </li>
+              <div key={i} className="flex items-center gap-2 py-2.5">
+                <span className="min-w-0 flex-1 truncate text-[var(--color-text-secondary)]">{l.method === 'cartao_parque' ? 'AMAI PASS' : METHOD_LABEL[l.method]}{l.tef ? ` · NSU ${l.tef.nsu}` : l.card_code ? ` · ${l.card_code.slice(-4)}` : ''}</span>
+                <b className="tabular-nums">{brl(l.amount_cents)}</b>
+                <button type="button" aria-label="Tirar pagamento" disabled={!!busy} onClick={() => void removeLine(i)}><X className="h-4 w-4 text-[var(--color-text-muted)]" /></button>
+              </div>
             ))}
-            {!lines.length && <li className="text-[var(--color-text-muted)]">Nenhum ainda.</li>}
-          </ul>
-          <div className="mt-auto grid gap-1 border-t border-[var(--color-border-card)] pt-2">
-            <p className="flex justify-between"><span>Pago</span><b className="tabular-nums">{brl(paid)}</b></p>
-            <p className="flex justify-between"><span>Falta</span><b className={`tabular-nums ${rest > 0 ? 'text-[var(--color-error)]' : ''}`}>{brl(Math.max(rest, 0))}</b></p>
-            {change > 0 && <p className="flex justify-between text-[var(--color-success)]"><span>Troco</span><b className="tabular-nums">{brl(change)}</b></p>}
+            {change > 0 && <p className="flex justify-between py-2.5 text-[var(--color-success)]"><span>Troco</span><b className="tabular-nums">{brl(change)}</b></p>}
           </div>
-          <Button size="lg" disabled={rest !== 0 || !!busy} loading={busy === 'save'} onClick={() => void finish()}>Finalizar venda</Button>
-        </div>
+          <div className="mt-auto flex items-center justify-between rounded-2xl bg-[var(--color-accent-subtle)] px-4 py-4">
+            <span className="text-base font-bold">{rest > 0 ? 'Total a pagar' : 'Pago'}</span>
+            <span className="text-2xl font-bold tabular-nums text-[var(--accent-primary)]">{brl(rest > 0 ? rest : paid)}</span>
+          </div>
+          <button type="button" disabled={!!busy || (rest > 0 ? amt <= 0 : rest !== 0)} onClick={() => void (rest > 0 ? addLine() : finish())}
+            className="inline-flex h-14 items-center justify-center gap-2 rounded-full bg-[#16a34a] px-5 text-lg font-bold text-white shadow-md transition hover:bg-[#15803d] disabled:cursor-not-allowed disabled:opacity-50">
+            {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : rest > 0 ? <G.icon className="h-5 w-5" /> : <Check className="h-5 w-5" />}{busy === 'save' ? 'Gravando a venda…' : cta}
+          </button>
+        </aside>
       </div>
     </Dialog>
   );
