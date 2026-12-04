@@ -1631,3 +1631,11 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   Pagamentos (último pago + próximas, "Pagar agora") | Meus documentos (abre aqui mesmo — `useDocOpener`, o mesmo da tela Documentos).
   Faixa "Aproveite ao máximo" só no celular. PDF (política oficial) abre no MESMO quadro dos outros documentos (`ProtectedPdf`, −/+), não
   mais no visualizador de tela cheia. Testes: `pw/pw_portal12.js`, `pw/pw_portal13.js`.
+- Catracas: UMA entrada por dia (04/12/2026, `20261204200000_catracas_uma_entrada_dia.sql`): `site_settings.gate_once_per_day` (ligado no AMAI)
+  → quem passou HOJE (rosto/QR, dia do Acre) fica com a janela fechada em todas as catracas até a meia-noite; sai e volta = pulseira.
+  Chave em Portal do associado → Intervalo entre entradas. Bloqueio chega ~10 s depois da passagem (nesse intervalo o aparelho ainda libera).
+- Comprovantes (04/12/2026, `20261204210000_pdv_textos_comprovantes.sql`): textos novos (venda, Day Use, estacionamento, recarga e
+  `terms_food` da comanda), rodapé fixo `TERMS_FOOTER` (Regimento Interno: www.amaipark.com / Guarde este comprovante.), cabeçalho em 3
+  linhas de letra pequena, logo `public/pdv/logo-termica.png` (preto e branco, feita para a térmica), ticket/ingresso com QR `.qrbig`
+  (módulo 16 no ESC/POS ≈ 42 mm) e data em 1 linha. Impressão pelo navegador: `fitPages` dá a cada comprovante a altura dele.
+  Token do agente: `useTefToken` (um só para TEF e impressora, gravado ao digitar). Portal → Estacionamento: QRs pagos num cartão só com seletor.

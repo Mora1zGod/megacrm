@@ -27,12 +27,16 @@ export const printPrefs = {
 };
 
 // textos padrão (o banco já nasce com eles; aqui só para org sem configuração) — revisar com o jurídico
+// textos dos comprovantes (04/12/2026, enviados pelo Gabriel — sujeitos à validação jurídica)
 export const DEFAULT_TERMS = {
-  sale: 'Documento sem valor fiscal. Comprovante de pagamento da operação realizada neste caixa. Confira o troco e os produtos antes de sair do caixa. Guarde este comprovante: ele é necessário para qualquer solicitação de troca, cancelamento ou reembolso, que segue o Regimento Interno e o Código de Defesa do Consumidor.',
-  dayuse: 'Ingresso válido somente na data impressa e para UMA entrada: após a leitura na catraca o QR Code perde a validade. O ingresso é ao portador: guarde-o como dinheiro; o parque não emite outro em caso de perda, extravio ou cópia já utilizada. A entrada implica o conhecimento e a aceitação do Regimento Interno (disponível na bilheteria e no site), inclusive regras de segurança, idade, altura e uso das atrações. Menores de 18 anos somente acompanhados do responsável legal. Remarcação, cancelamento e reembolso conforme o Regimento Interno e o Código de Defesa do Consumidor.',
-  parking: 'Ticket válido somente na data impressa e para UMA liberação: após a leitura o QR Code perde a validade. Apresente este ticket na saída. Não deixe objetos de valor à vista no veículo. Respeite a sinalização e o limite de velocidade. Ocorrências devem ser comunicadas à administração antes de deixar o estacionamento.',
-  card: 'O cartão do parque é ao portador: quem estiver com ele pode usar o saldo. Em caso de perda ou roubo, comunique a bilheteria com este comprovante para bloqueio do saldo restante. O saldo vale para consumo nos pontos de venda do parque. Devolução de saldo não utilizado conforme o Regimento Interno e o Código de Defesa do Consumidor, mediante este comprovante.',
+  sale: 'Documento não fiscal. Confira os produtos e valores. Guarde este comprovante. Trocas e cancelamentos conforme legislação vigente.',
+  dayuse: 'Válido somente na data indicada e para uma entrada. QR Code de uso único. Respeite as normas de segurança e o Regimento Interno. Atrações sujeitas à suspensão por razões técnicas, climáticas ou de segurança.',
+  parking: 'Válido para uma única saída. Respeite a sinalização. Mantenha o veículo trancado. Comunique imediatamente qualquer ocorrência à administração.',
+  card: 'Cartão de consumo ao portador. Confira o saldo. Em caso de perda ou furto, solicite imediatamente o bloqueio. Restituição de saldo conforme Regimento Interno e legislação vigente.',
+  food: 'Válida para uma única retirada. Confira os produtos no recebimento. Informe alergias ou restrições alimentares antes do preparo.',
 };
+/** rodapé padrão de todo comprovante do cliente */
+export const TERMS_FOOTER = ['Regimento Interno: www.amaipark.com', 'Guarde este comprovante.'];
 
 interface Header { name: string; legal_name: string; cnpj: string; address: string; city: string; phone: string; operators: Record<string, string> }
 let headerCache: Header | null = null;
@@ -80,7 +84,7 @@ function head(h: Header) {
 <div class="c xs b">${esc(l1)}</div>${h.address ? `<div class="c xs">${esc(h.address)}</div>` : ''}${l3 ? `<div class="c xs">${esc(l3)}</div>` : ''}`;
 }
 const via = (n: number, who: string) => (n > 0 ? `<div class="inv" style="margin-top:2mm">2ª VIA — REIMPRESSÃO ${n + 1}</div><div class="c xs">Reimpresso em ${esc(dt(new Date().toISOString()))} por ${esc(who)}</div>` : '');
-const terms = (t: string | null | undefined, d: string) => `<div class="xs" style="margin-top:2mm;text-align:justify">${esc(t || d)}</div>`;
+const terms = (t: string | null | undefined, d: string) => `<div class="xs" style="margin-top:2mm;text-align:justify">${esc(t || d)}</div><div style="margin-top:1mm">${TERMS_FOOTER.map((l) => `<div class="c xs">${esc(l)}</div>`).join('')}</div>`;
 
 /** @page com nome por comprovante, do tamanho medido (mm). Exportado para teste. */
 export function fitPages(doc: Document, paper: 80 | 58): string {
@@ -192,7 +196,8 @@ ${via(n, me)}`);
 ${its.map((i) => `<div class="row big"><span>${i.qty}x ${esc(i.description)}</span><span></span></div>`).join('')}
 <div class="hr"></div>
 <div class="c b">Apresente este papel no balcão do ${esc(nm)}.</div>
-<div class="c xs" style="margin-top:1mm">Pago no ${esc(pointName)} · Aut. ${esc(auth(sale.id))}</div>${via(n, me)}`);
+<div class="c xs" style="margin-top:1mm">Pago no ${esc(pointName)} · Aut. ${esc(auth(sale.id))}</div>
+${terms(settings?.terms_food, DEFAULT_TERMS.food)}${via(n, me)}`);
   }
 
   // 2) cada ingresso / ticket numa página

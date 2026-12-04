@@ -672,6 +672,7 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
   const [tDay, setTDay] = useState(settings?.terms_dayuse ?? DEFAULT_TERMS.dayuse);
   const [tPark, setTPark] = useState(settings?.terms_parking ?? DEFAULT_TERMS.parking);
   const [tCard, setTCard] = useState(settings?.terms_card ?? DEFAULT_TERMS.card);
+  const [tFood, setTFood] = useState(settings?.terms_food ?? DEFAULT_TERMS.food);
   const [test, setTest] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sec, setSec] = useState(CFG_SECTIONS[0][0]);
@@ -679,7 +680,7 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
   const save = async () => {
     setBusy(true);
     try {
-      await rpc('pdv_settings_save', { p: { dayuse_daily_capacity: cap, dayuse_days_ahead: Number(ahead) || 60, tef_enabled: tefOn, tef_agent_url: url, receipt_footer: footer, terms_sale: tSale, terms_dayuse: tDay, terms_parking: tPark, terms_card: tCard } });
+      await rpc('pdv_settings_save', { p: { dayuse_daily_capacity: cap, dayuse_days_ahead: Number(ahead) || 60, tef_enabled: tefOn, tef_agent_url: url, receipt_footer: footer, terms_sale: tSale, terms_dayuse: tDay, terms_parking: tPark, terms_card: tCard, terms_food: tFood } });
       agentUrl.set(url);
       if (await checkSaved(tefOn)) toast.success('Configurações salvas.');
       reload();
@@ -761,9 +762,9 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
 
         <div id="cfg-impressao" className="scroll-mt-14 xl:col-span-2"><PrinterSection /></div>
 
-        <Panel id="cfg-textos" icon={FileText} title="Textos dos comprovantes" desc="Saem no rodapé de cada comprovante. Texto sugerido — revise com o jurídico." className="scroll-mt-14 xl:col-span-2">
+        <Panel id="cfg-textos" icon={FileText} title="Textos dos comprovantes" desc="Saem no rodapé de cada comprovante, seguidos de &quot;Regimento Interno: www.amaipark.com · Guarde este comprovante.&quot; Sujeitos à validação jurídica." className="scroll-mt-14 xl:col-span-2">
           <div className="grid gap-3 md:grid-cols-2">
-            {([['Comprovante de venda', tSale, setTSale], ['Ingresso Day Use', tDay, setTDay], ['Ticket de estacionamento', tPark, setTPark], ['Recarga do cartão do parque', tCard, setTCard]] as const).map(([l, v, set]) => (
+            {([['Comprovante de venda', tSale, setTSale], ['Ingresso Day Use', tDay, setTDay], ['Ticket de estacionamento', tPark, setTPark], ['Recarga do cartão do parque', tCard, setTCard], ['Comanda de alimentação (retirada no quiosque)', tFood, setTFood]] as const).map(([l, v, set]) => (
               <label key={l} className={lbl}>{l}<textarea className={`${field} h-28 py-2`} maxLength={1500} value={v} onChange={(e) => set(e.target.value)} /><span className="text-right font-normal text-[var(--color-text-muted)]">{v.length}/1500</span></label>
             ))}
           </div>
