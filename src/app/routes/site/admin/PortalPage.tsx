@@ -409,6 +409,13 @@ function Config({ canManage }: { canManage: boolean }) {
         <div className="flex items-center gap-3 rounded-[var(--radius-control)] bg-[var(--color-surface-hover)] px-3 py-2 text-sm"><span className="flex-1 font-medium">Sócio pode entrar com QR Code (mostrar no portal)</span><Toggle label="QR Code" on={!!s.gate_qr_enabled} disabled={ro} onChange={(v) => void patch({ gate_qr_enabled: v }, v ? 'QR do sócio ligado: aparece no portal e vai para as catracas em até 30 segundos.' : 'QR do sócio desligado: fica oculto no portal e é apagado das catracas.')} /></div>
         <p className="mt-2 text-xs text-[var(--color-text-secondary)]">Desligada: o QR fica oculto no portal e os QRs dos sócios são apagados das catracas (o rosto continua valendo). O QR do Day Use não depende desta chave.</p>
       </Panel>
+      <Panel icon={<ScanLine className="h-5 w-5" />} title="Intervalo entre entradas" subtitle="Depois que o sócio passa em uma catraca, ele fica bloqueado em TODAS por alguns minutos — assim não dá para liberar as outras catracas para quem não é sócio. Passado o intervalo, ele entra de novo normalmente (ex.: foi ao carro e voltou).">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <F label="Minutos de bloqueio depois de passar (0 = desligado)"><input type="number" className={fieldCls} disabled={ro} min={0} max={60} defaultValue={s.gate_cooldown_min ?? 3}
+            onBlur={(e) => { const v = Math.min(60, Math.max(0, Math.round(Number(e.target.value) || 0))); if (v !== (s.gate_cooldown_min ?? 3)) void patch({ gate_cooldown_min: v }, v ? `Intervalo de ${v} min entre entradas.` : 'Intervalo entre entradas desligado.'); }} /></F>
+        </div>
+        <p className="mt-2 text-xs text-[var(--color-text-secondary)]">O bloqueio chega às outras catracas em cerca de 10 segundos e é liberado até 2 minutos depois do fim do intervalo. Vale para rosto e QR do sócio.</p>
+      </Panel>
       <Panel icon={<CalendarDays className="h-5 w-5" />} title="Agendamento de visitas">
         <div className="flex items-center gap-3 rounded-[var(--radius-control)] bg-[var(--color-surface-hover)] px-3 py-2 text-sm"><span className="flex-1 font-medium">Agendamento pelo portal</span><Toggle label="Agendamento" on={!!s.visit_enabled} disabled={ro} onChange={(v) => void patch({ visit_enabled: v }, v ? 'Agendamento ligado.' : 'Agendamento desligado.')} /></div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">

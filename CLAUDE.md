@@ -1419,6 +1419,10 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   aprovada continua liberado (só QR), mas o rosto antigo ficava no aparelho. Passo 1b do `soc_gate_reconcile`: apaga o usuário
   (destroy_objects) e recria sem rosto na mesma conciliação. Achado com o mesmo rosto em 2 cadastros (nº 100 e 101): a catraca escolhe
   um deles e nega se aquele não tem agendamento. Diagnóstico de uma pessoa: `tools/catracas.py --pessoa NOME` (VPS, só lê).
+- Intervalo entre entradas (04/12/2026, `20261204160000_catracas_intervalo.sql`): passou (evento 7, rosto ou QR) em QUALQUER catraca →
+  bloqueado em TODAS por `site_settings.gate_cooldown_min` (padrão 3, 0 = desligado; Portal do associado → "Intervalo entre entradas").
+  A conciliação fecha a janela (begin/end = 946684800, não depende do fuso do aparelho); trigger `zz_soc_gate_poke` em soc_gate_passages
+  cutuca as catracas (~10 s); reabre na conferência periódica (≤ 2 min depois do fim). Sem catraca de saída: quem vai ao carro volta depois.
 - Sem brecha (`20261203640000_qr_uso_unico_sem_brecha.sql`): quem já passou HOJE (rosto ou QR, `soc_gate_passages` evento 7) não gera outro QR
   (1 entrada por pessoa por dia; agendou N pessoas = até N QRs). `soc_gate_qr_used` e o trigger `zz_park_gate_drop` já põem o "apagar QR" na
   fila de todos os aparelhos; o `controlid-push` entrega `gate_qr_del`/`park_qr_del` NA FRENTE de tudo e, em catraca/estacionamento, lê as
