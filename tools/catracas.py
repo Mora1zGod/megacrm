@@ -10,6 +10,8 @@
 #   python3 catracas.py --reenviar     -> manda TODOS os sócios de novo para as catracas com envio ligado
 #                                         (precisa depois da troca para o modo Pro 50k, que apagou os cadastros locais).
 #   --org "AMAI PARK"                  -> escolhe a organização (padrão: a que tem "amai park" no nome).
+#   --pessoa "Gabriel"                 -> SÓ CONFERE uma pessoa: se o CRM libera hoje, agendamento, o que cada catraca já recebeu
+#                                         (cadastro/foto), comandos na fila e as últimas leituras dela em cada catraca (liberou/negou e por quê).
 #
 # O .ps1 leva o endereço Push (secreto) de cada catraca: fica só no /root (permissão 600) e no seu computador.
 # Nada aqui mostra token, senha ou endereço Push na tela. Faciais da portaria: só entram no teste de rede (não são cadastradas).
@@ -19,6 +21,7 @@ import os, re, subprocess, sys
 APLICAR = '--aplicar' in sys.argv
 REENVIAR = '--reenviar' in sys.argv
 COM_TESTES = '--com-testes' in sys.argv   # cadastra Catraca 1–6 mesmo existindo as catracas de teste (que ficam como estão)
+PESSOA = sys.argv[sys.argv.index('--pessoa') + 1] if '--pessoa' in sys.argv and sys.argv.index('--pessoa') + 1 < len(sys.argv) else None
 ORG_ARG = sys.argv[sys.argv.index('--org') + 1] if '--org' in sys.argv and sys.argv.index('--org') + 1 < len(sys.argv) else None
 API = 'https://api-crm.amaipark.com'
 PS1 = '/root/catracas_rede.ps1'
@@ -82,6 +85,58 @@ devs = aparelhos()
 num = lambda name: (lambda m: int(m.group(1)) if m else None)(re.search(r'catraca\s*0?(\d+)', name, re.I))
 por_num = {num(d[1]): d for d in devs if d[2] == 'catraca' and num(d[1]) is not None}
 faltam = [c for c in CATRACAS if c[0] not in por_num]
+
+# ------------------------------------------------------------------ diagnóstico de uma pessoa
+EVT = {1: 'aparelho inválido', 2: 'regra inválida', 3: 'NÃO IDENTIFICADO (rosto não reconhecido)', 4: 'identificação pendente', 5: 'tempo esgotado',
+       6: 'ACESSO NEGADO (fora do horário/agendamento ou regra)', 7: 'LIBERADO', 8: 'pendente', 9: 'não é administrador', 10: 'não identificado',
+       11: 'botoeira', 12: 'pela interface web', 13: 'desistiu (não girou a catraca)', 14: 'sem resposta', 15: 'interfonia'}
+if PESSOA:
+    t = '%' + PESSOA.strip().replace('%', '') + '%'
+    gente = psql(f"""
+select i.person_id, i.device_user_id, coalesce(d.name, m.holder_name), m.id, (d.id is not null)
+  from whatsapp_hub.soc_gate_ids i join whatsapp_hub.soc_members m on m.id = i.member_id
+  left join whatsapp_hub.soc_dependents d on d.id = i.dependent_id
+ where i.org_id = {lit(ORG)} and coalesce(d.name, m.holder_name) ilike {lit(t)} order by 3 limit 5;""")
+    if not gente:
+        sys.exit(f'\nNinguém com "{PESSOA}" no nome já recebeu número de catraca (o CRM ainda não mandou essa pessoa para nenhuma catraca).\n'
+                 'Confira em Sócios: contrato vigente, parcelas em dia e foto do rosto APROVADA.')
+    for pid, uid, nome, mid, dep in gente:
+        print('\n' + '=' * 100 + f'\n{nome}  ({"dependente" if dep == "t" else "titular"})  — número na catraca: {uid}')
+        w = psql(f"""select begin_at, end_at, coalesce(photo_path,''),
+                      to_char(to_timestamp(begin_at) at time zone 'UTC','DD/MM HH24:MI'), to_char(to_timestamp(end_at) at time zone 'UTC','DD/MM HH24:MI')
+                     from whatsapp_hub._soc_gate_desired({lit(ORG)}) where person_id = {lit(pid)};""")
+        if not w: print('  CRM HOJE: NÃO libera (saiu da lista: contrato, parcela vencida ou foto) → as catracas recebem o comando de apagar.')
+        else:
+            b, e, ph, bt, et = w[0]
+            janela = 'qualquer dia (sem agendamento obrigatório)' if b == '0' else 'SEM agendamento futuro → bloqueado' if b == '946684800' else f'de {bt} até {et} (hora do aparelho)'
+            print(f'  CRM HOJE: libera — janela: {janela}; foto aprovada: {"sim" if ph else "NÃO"}')
+        for v in psql(f"""select to_char(visit_date,'DD/MM/YYYY'), status, to_char(created_at at time zone 'America/Rio_Branco','DD/MM HH24:MI'),
+                                 (select string_agg(x->>'id', ',') from jsonb_array_elements(people) x)
+                            from whatsapp_hub.soc_visits where member_id = {lit(mid)} and visit_date >= current_date - 1 order by visit_date limit 5;"""):
+            print(f'  Agendamento {v[0]}: {v[1]} (feito {v[2]})' + ('' if (('titular' if dep != 't' else pid) in (v[3] or '').split(',')) else '  ← ESTA PESSOA NÃO ESTÁ NA LISTA DO AGENDAMENTO'))
+        for dv in psql(f"""
+select d.name, d.is_active, coalesce(d.gate_sync,false), coalesce(extract(epoch from now()-d.last_seen_at)::int::text,''),
+       (st.person_id is not null), coalesce(st.photo_path,''), coalesce(st.photo_failed,''), coalesce(left(st.photo_error,80),''),
+       coalesce(to_char(st.updated_at at time zone 'America/Rio_Branco','DD/MM HH24:MI'),''),
+       (select count(*) from whatsapp_hub.ponto_device_cmds c where c.device_id = d.id and c.status in ('pending','sent') and c.kind <> 'load_logs')
+  from whatsapp_hub.ponto_devices d left join whatsapp_hub.soc_gate_state st on st.device_id = d.id and st.person_id = {lit(pid)}
+ where d.org_id = {lit(ORG)} and d.purpose = 'catraca' and d.is_active order by d.name;"""):
+            nm, act, sync, sec, has, ph, pf, pe, up, q = dv
+            est = 'NÃO enviada (envio desligado)' if sync != 't' else ('cadastro OK' + (', foto OK' if ph else ', FOTO AINDA NÃO CONFIRMADA') if has == 't' else 'AINDA NÃO RECEBEU o cadastro')
+            if pf: est += f' — FOTO RECUSADA pelo aparelho: {pe or "sem motivo"}'
+            print(f'  {nm:<16} {"online" if sec and int(sec) < 180 else "OFFLINE":<8} {est}' + (f' (atualizado {up})' if up else '') + (f' · {q} comando(s) na fila' if q != '0' else ''))
+            for lg in psql(f"""select to_char(coalesce(l.marked_at, l.received_at) at time zone 'America/Rio_Branco','DD/MM HH24:MI:SS'), l.event, coalesce(l.note,'')
+                                  from whatsapp_hub.ponto_device_logs l join whatsapp_hub.ponto_devices d on d.id = l.device_id
+                                 where d.name = {lit(nm)} and d.org_id = {lit(ORG)} and l.device_user_id = {uid} and l.received_at > now() - interval '1 day'
+                                 order by l.id desc limit 4;"""):
+                print(f'      leitura {lg[0]}: {EVT.get(int(lg[1] or 0), "evento " + str(lg[1]))} {lg[2]}')
+    print('\nÚltimas leituras SEM pessoa (rosto não reconhecido) em cada catraca, 2 h:')
+    for lg in psql(f"""select d.name, to_char(coalesce(l.marked_at,l.received_at) at time zone 'America/Rio_Branco','DD/MM HH24:MI:SS'), l.event
+                          from whatsapp_hub.ponto_device_logs l join whatsapp_hub.ponto_devices d on d.id = l.device_id
+                         where d.org_id = {lit(ORG)} and d.purpose = 'catraca' and coalesce(l.device_user_id,0) = 0 and l.received_at > now() - interval '2 hours'
+                         order by l.id desc limit 12;"""):
+        print(f'  {lg[0]:<16} {lg[1]}: {EVT.get(int(lg[2] or 0), "evento " + str(lg[2]))}')
+    sys.exit(0)
 
 # ------------------------------------------------------------------ cadastrar as que faltam
 if faltam:
