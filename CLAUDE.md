@@ -1512,3 +1512,17 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   pdv.kiosk e não é admin cai direto em `/totem` (`AppLayout` redireciona); no totem "Sair" = trocar de usuário. Usuários dos totens:
   `tools/totem_usuarios.py` na VPS (`--de 1 --ate 28 --aplicar`; senha digitada na hora com getpass, nunca em arquivo; cria pelo Auth admin com
   `invited_org_id`, põe perfil Totem, `display_name` "Totem NN"; quem já existe não tem a senha trocada).
+- Telas novas do PDV (03/12/2026, layout do Gabriel; `20261203840000_pdv_telas.sql`; peças em `pdvUi.tsx`: ProductThumb, Chip, KpiTile, Panel, Menu):
+  * Caixa: busca por nome/código (Enter com código exato adiciona), abas de categoria com ícone/contagem, cartões com foto ("+ Adicionar"),
+    painel Venda (Em andamento, Cód., −/+, ×, Cliente = nome ou CPF válido → `customer_doc`, Subtotal/Desconto/Total, Cobrar verde).
+    Atalhos: Ler cartão (`pdv_card_read`, registra a consulta no ponto), Conferir QR, Recarga do cartão, Sangria/suprimento, Fechar caixa.
+  * Produto: `code` (≤20, maiúsculo) e `image_url` (bucket PÚBLICO `whatsapp-hub-pdv/<org>/produtos/`, só jpeg/png/webp 3 MB, upload só
+    pdv.manage; a tela reduz para 600 px WEBP) gravados por `pdv_product_extra_save` (recusa foto fora da pasta da org). Foto aparece no totem.
+  * Vendas e caixas: filtros Data/Ponto/Status/Forma (inclui "Misto")/busca (nº, cliente, CPF, valor), KPIs, Caixas do dia (operador via
+    list_operators), Totais por ponto, tabela com Pagamento (pdv_payments do dia), 👁 e ⋯ (Reimprimir, Cancelar), Exportar Excel/PDF, 25/página.
+  * Cartões = Central de Cartões: `pdv_card_read`, Recarregar (vai ao Caixa com o cartão via sessionStorage `megacrm_pdv_recarga_card`),
+    Bloquear/Desbloquear, Segunda via (`pdv_card_admin` 'segunda_via': cartão novo recebe titular e saldo, antigo bloqueado), Transferir saldo
+    ('transferir'; moves `transf_saida`/`transf_entrada`), Ajuste, dados (nome/telefone). Extrato paginado (10) com filtro de tipo, origem
+    (sessão→ponto) e operador. `pdv_card_events` (só leitura) + `pdv_cards_day` (consultas, recargas, bloqueios, entradas Day Use, última leitura).
+  * Configurações: Status da estação (TEF, impressora, navegador, sincronização), abas que rolam até os cartões, Testar impressão/Salvar no topo,
+    atalhos .bat do caixa e do totem. Teste: `pw_telas.js` (1440/390; mede overflow).

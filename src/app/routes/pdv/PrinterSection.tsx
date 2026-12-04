@@ -45,8 +45,8 @@ export function PrinterSection() {
 
   return (
     <section className="grid gap-3 rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)] p-4 text-sm">
-      <p className="flex items-center gap-2 font-semibold"><Printer className="h-4 w-4" />Impressora térmica DESTE computador</p>
-      <p className="text-xs text-[var(--color-text-muted)]">Vale para este computador, não para o usuário: quem entrar no CRM neste caixa imprime nesta impressora. Em outro caixa (ex.: AMAI MIX → AMAI CENTER), vale a impressora configurada lá.</p>
+      <p className="flex items-center gap-3 text-base font-semibold"><Printer className="h-6 w-6 text-[var(--accent-primary)]" />Impressora térmica deste computador</p>
+      <p className="text-xs text-[var(--color-text-secondary)]">Vale para este computador, não para o usuário: quem entrar no CRM neste caixa imprime nesta impressora. Em outro caixa (ex.: AMAI MIX → AMAI CENTER), vale a impressora configurada lá.</p>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className={`flex cursor-pointer gap-2 rounded-lg border p-3 ${mode === 'agente' ? 'border-[var(--accent-primary)] bg-[var(--color-accent-subtle)]' : 'border-[var(--color-border-card)]'}`}>
           <input type="radio" className="mt-0.5" checked={mode === 'agente'} onChange={() => setM('agente')} />

@@ -10,6 +10,7 @@ import { getSupabase } from '@/lib/supabase';
 import { usePermission } from '@/app/providers/PermissionsProvider';
 import { brl, cardCode, db, fmtD, rpc, tef, todayAcre, type Point, type Product, type SaleResult, type Settings } from './pdvApi';
 import { downloadCashierShortcut, printSale } from './receipts';
+import { ProductThumb } from './pdvUi';
 
 const TOTEM_KEY = 'megacrm_totem_point';
 const IDLE_MS = 90_000;
@@ -335,6 +336,7 @@ function Kiosk({ totem, points, products, settings, sessionId, exitLabel, onExit
                     return (
                       <div key={p.id} className={`flex flex-col rounded-3xl bg-white p-4 text-[#0a2350] shadow-lg ${q ? 'ring-4 ring-[#FFC700]' : ''}`}>
                         <button type="button" className="flex-1 text-left" onClick={() => add(p, src, 1)}>
+                          <span className="mb-2 flex justify-center"><ProductThumb p={p} size={84} /></span>
                           <p className="text-lg font-bold leading-tight">{p.name}</p>
                           {p.category && <p className="text-sm opacity-60">{p.category}</p>}
                           <p className="mt-2 text-2xl font-black text-[#0057D6]">{brl(p.price_cents)}</p>

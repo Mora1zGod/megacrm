@@ -8,7 +8,7 @@ export type PayMethod = 'dinheiro' | 'pix' | 'maquininha_debito' | 'maquininha_c
 
 export interface Point { id: string; name: string; kind: PointKind; is_active: boolean; position: number; totem_sources?: string[] | null }
 export interface Product { id: string; name: string; kind: ProductKind; category: string | null; price_cents: number; point_kinds: PointKind[]; is_active: boolean; position: number;
-  point_ids?: string[] | null; sold_by_weight?: boolean; track_stock?: boolean; stock_qty?: number }
+  point_ids?: string[] | null; sold_by_weight?: boolean; track_stock?: boolean; stock_qty?: number; code?: string | null; image_url?: string | null }
 export interface Settings { org_id: string; dayuse_daily_capacity: number | null; dayuse_days_ahead: number; tef_enabled: boolean; tef_agent_url: string; receipt_footer: string | null; updated_at?: string;
   terms_sale?: string | null; terms_dayuse?: string | null; terms_parking?: string | null; terms_card?: string | null }
 export interface Session { id: string; point_id: string; status: 'aberto' | 'fechado'; opened_by: string; opened_at: string; opening_cents: number; closed_at: string | null;
@@ -16,8 +16,8 @@ export interface Session { id: string; point_id: string; status: 'aberto' | 'fec
 export interface Summary { opening_cents: number; cash_sales_cents: number; suprimento_cents: number; sangria_cents: number; expected_cash_cents: number;
   by_method: Partial<Record<PayMethod, number>>; sales: number; total_cents: number; canceled: number; counted_cents?: number; difference_cents?: number }
 export interface Sale { id: string; number: number; point_id: string; session_id: string; status: 'concluida' | 'cancelada'; subtotal_cents: number; discount_cents: number;
-  total_cents: number; customer_name: string | null; created_at: string; canceled_at: string | null; cancel_reason: string | null }
-export interface CardInfo { found: boolean; id?: string; code: string; holder_name?: string | null; balance_cents?: number; status?: 'ativo' | 'bloqueado';
+  total_cents: number; customer_name: string | null; customer_doc?: string | null; created_at: string; canceled_at: string | null; cancel_reason: string | null }
+export interface CardInfo { found: boolean; id?: string; code: string; holder_name?: string | null; holder_phone?: string | null; created_at?: string; balance_cents?: number; status?: 'ativo' | 'bloqueado';
   moves?: Array<{ kind: string; amount_cents: number; balance_after: number; at: string; note: string | null }> }
 export interface SaleResult { sale_id: string; number: number; total_cents: number; change_cents: number;
   tickets: Array<{ code: string; kind: 'day_use' | 'estacionamento'; name: string; visit_date: string }>;
@@ -30,6 +30,11 @@ export const lineCents = (priceCents: number, qty: number, weightG?: number) => 
 export const brl = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const fmtD = (d: string | null | undefined) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
 export const fmtT = (d: string) => new Date(d).toLocaleTimeString('pt-BR', { timeZone: 'America/Rio_Branco', hour: '2-digit', minute: '2-digit' });
+export function cpfOk(c: string) {
+  if (!/^\d{11}$/.test(c) || /^(\d)\1{10}$/.test(c)) return false;
+  for (const n of [9, 10]) { let s = 0; for (let i = 0; i < n; i++) s += Number(c[i]) * (n + 1 - i); if (((s * 10) % 11) % 10 !== Number(c[n])) return false; }
+  return true;
+}
 export const cardCode = (s: string) => s.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 export const errText = (m: string) => (/does not exist|schema cache/i.test(m) ? 'O banco ainda não tem o PDV (rode o script da VPS).' : m.replace(/^.*?ERROR:\s*/, ''));
 
@@ -68,7 +73,7 @@ async function tefCall<T>(base: string, path: string, body?: unknown, timeoutMs 
     return j as T;
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw new Error('O pinpad não respondeu a tempo.');
-    if (e instanceof TypeError) throw new Error('Agente TEF não encontrado neste computador (ele está instalado e aberto?).');
+    if (e instanceof TypeError) throw new Error(`Agente do caixa não respondeu neste computador. Confira: a janela do agente está aberta? Abra ${base.replace(/\/$/, '')}/v1/info neste navegador (tem que responder). No Chrome: cadeado → Configurações do site → Acesso à rede local → Permitir.`);
     throw e;
   } finally { window.clearTimeout(t); }
 }

@@ -6,23 +6,24 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import qrcode from 'qrcode-generator';
 import {
-  ArrowDownToLine, ArrowUpFromLine, Banknote, Car, CreditCard, Loader2, Lock, Minus, Nfc, Plus, Printer, QrCode, Receipt, ScanLine, Search,
-  ShoppingBasket, Store, Ticket, Trash2, Wallet, X,
+  ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Banknote, Car, Clock, CreditCard, Layers, Loader2, Lock, Minus, Nfc, Plus, Printer, QrCode,
+  ScanQrCode, Search, ShoppingBasket, ShoppingCart, Store, Ticket, Trash2, UserRound, Wallet, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { maskMoney, parseBRL } from '@/lib/money';
 import {
-  brl, cardCode, db, fmtD, kg, lineCents, fmtT, METHOD_LABEL, POINT_LABEL, rpc, tef, todayAcre,
+  brl, cardCode, cpfOk, db, fmtD, kg, lineCents, fmtT, METHOD_LABEL, POINT_LABEL, rpc, tef, todayAcre,
   type CardInfo, type PayMethod, type Point, type Product, type SaleResult, type Session, type Settings, type Summary,
 } from './pdvApi';
 import { printCashMove, printClosing, printPrefs, printSale } from './receipts';
+import { catIcon, Chip, ProductThumb } from './pdvUi';
 
 const field = 'h-10 w-full rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] px-3 text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--accent-primary)] focus:outline-none';
 const POINT_KEY = 'megacrm_pdv_point';
 const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ok */ } };
-const POINT_ICON = { bilheteria: Ticket, quiosque: Store, estacionamento: Car, totem: Store } as const;
+export const POINT_ICON = { bilheteria: Ticket, quiosque: Store, estacionamento: Car, totem: Store } as const;
 
 interface CartLine { key: string; product: Product; qty: number; amount_cents?: number; card_code?: string; weight_g?: number }
 
@@ -37,6 +38,8 @@ export function PdvCaixa({ points, products, settings, reloadAll }: { points: Po
     setSession((data as Session | null) ?? null);
   }, [point?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setSession(undefined); void loadSession(); }, [loadSession]);
+  // ponto deste computador (a Central de Cartões registra as leituras nele)
+  useEffect(() => { if (point) lsSet(POINT_KEY, point.id); }, [point?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!active.length) return <Empty text="Nenhum ponto de venda ativo. Cadastre em PDV → Cadastros." />;
   return (
@@ -84,32 +87,50 @@ function OpenSession({ point, onOpened }: { point: Point; onOpened: () => void }
   );
 }
 
+// Recarga pedida pela Central de Cartões ("Fazer recarga do cartão"): o caixa abre o diálogo já com o cartão
+export const RECARGA_KEY = 'megacrm_pdv_recarga_card';
+
 function Register({ point, session, products, settings, onClosed }: { point: Point; session: Session; products: Product[]; settings: Settings | null; onClosed: () => void }) {
   const list = useMemo(() => products.filter((p) => p.is_active && p.point_kinds.includes(point.kind) && (!p.point_ids || p.point_ids.includes(point.id))).sort((a, b) => a.position - b.position || a.name.localeCompare(b.name)), [products, point.kind, point.id]);
   const cats = useMemo(() => [...new Set(list.map((p) => p.category ?? 'Outros'))], [list]);
+  const recargaProduct = list.find((p) => p.kind === 'recarga') ?? null;
   const [cat, setCat] = useState<string>('');
   const [q, setQ] = useState('');
   const [cart, setCart] = useState<CartLine[]>([]);
   const [visitDate, setVisitDate] = useState(todayAcre());
   const [discount, setDiscount] = useState('');
   const [customer, setCustomer] = useState('');
-  const [recarga, setRecarga] = useState<Product | null>(null);
+  const [recarga, setRecarga] = useState<{ p: Product; code?: string } | null>(null);
   const [pay, setPay] = useState(false);
   const [result, setResult] = useState<{ r: SaleResult; m: string[] } | null>(null);
   const [dlg, setDlg] = useState<null | 'card' | 'move' | 'ticket' | 'close'>(null);
-  const shown = list.filter((p) => (!cat || (p.category ?? 'Outros') === cat) && (!q || p.name.toLowerCase().includes(q.toLowerCase())));
+  const ql = q.trim().toLowerCase();
+  const shown = list.filter((p) => (!cat || (p.category ?? 'Outros') === cat) && (!ql || p.name.toLowerCase().includes(ql) || (p.code ?? '').toLowerCase().includes(ql)));
   const subtotal = cart.reduce((s, l) => s + (l.product.kind === 'recarga' ? l.amount_cents ?? 0 : lineCents(l.product.price_cents, l.qty, l.weight_g)), 0);
   const disc = Math.min(parseBRL(discount) ?? 0, subtotal);
   const total = subtotal - disc;
   const hasDated = cart.some((l) => l.product.kind === 'day_use' || l.product.kind === 'estacionamento');
+  const custDigits = customer.replace(/\D/g, '');
+  const custIsCpf = custDigits.length === 11 && /^[\d.\-\s]+$/.test(customer.trim()) && cpfOk(custDigits);
   const [weighing, setWeighing] = useState<Product | null>(null);
   const add = (p: Product) => {
-    if (p.kind === 'recarga') { setRecarga(p); return; }
+    if (p.kind === 'recarga') { setRecarga({ p }); return; }
     if (p.sold_by_weight) { setWeighing(p); return; }
-    setCart((c) => { const i = c.findIndex((l) => l.product.id === p.id); if (i >= 0) return c.map((l, k) => (k === i ? { ...l, qty: Math.min(l.qty + 1, 999) } : l)); return [...c, { key: crypto.randomUUID(), product: p, qty: 1 }]; });
+    setCart((c) => { const i = c.findIndex((l) => l.product.id === p.id && !l.weight_g); if (i >= 0) return c.map((l, k) => (k === i ? { ...l, qty: Math.min(l.qty + 1, 999) } : l)); return [...c, { key: crypto.randomUUID(), product: p, qty: 1 }]; });
+  };
+  // leitor de código de barras / código digitado + Enter: código exato adiciona direto
+  const onSearchEnter = () => {
+    const exact = list.find((p) => p.code && p.code.toLowerCase() === ql) ?? (shown.length === 1 ? shown[0] : null);
+    if (exact) { add(exact); setQ(''); }
   };
   const setQty = (key: string, d: number) => setCart((c) => c.flatMap((l) => (l.key !== key ? [l] : l.qty + d <= 0 ? [] : [{ ...l, qty: Math.min(l.qty + d, 999) }])));
   const clear = () => { setCart([]); setDiscount(''); setCustomer(''); setVisitDate(todayAcre()); };
+  useEffect(() => {
+    let code: string | null = null;
+    try { code = sessionStorage.getItem(RECARGA_KEY); sessionStorage.removeItem(RECARGA_KEY); } catch { /* ok */ }
+    if (code && recargaProduct) setRecarga({ p: recargaProduct, code });
+    else if (code) toast.error('Este ponto não vende recarga do cartão: escolha a Bilheteria.');
+  }, [recargaProduct?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // TEF aprovado que ficou sem confirmar (queda de energia, aba fechada): o operador decide — nunca o sistema sozinho
   const [tefPending, setTefPending] = useState<{ nsu: string; amount_cents: number; reference: string } | null>(null);
   useEffect(() => {
@@ -125,9 +146,10 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
     } catch (e) { toast.error((e as Error).message); }
   };
   const maxDate = (() => { const d = new Date(`${todayAcre()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + (settings?.dayuse_days_ahead ?? 60)); return d.toISOString().slice(0, 10); })();
+  const catCount = (c: string) => list.filter((p) => (p.category ?? 'Outros') === c).length;
 
   return (
-    <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">
+    <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
       {tefPending && (
         <div role="alert" className="col-span-full flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-[#f59e0b] bg-[rgba(245,158,11,0.12)] p-3 text-sm">
           <b>Há um TEF aprovado sem confirmação</b> (NSU {tefPending.nsu}, {brl(tefPending.amount_cents)}). Confira se a venda dele foi gravada em "Vendas e caixas":
@@ -135,101 +157,132 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
         </div>
       )}
       {/* produtos */}
-      <section className="flex min-h-0 flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)] p-3">
+      <section className="flex min-h-0 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[180px] flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-muted)]" />
-            <input className={`${field} pl-9`} placeholder="Buscar produto" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-          <Button variant="outline" size="sm" onClick={() => setDlg('card')}><Nfc className="h-4 w-4" />Cartão</Button>
-          <Button variant="outline" size="sm" onClick={() => setDlg('ticket')}><ScanLine className="h-4 w-4" />Conferir QR</Button>
-          <Button variant="outline" size="sm" onClick={() => setDlg('move')}><Banknote className="h-4 w-4" />Sangria / suprimento</Button>
-          <Button variant="secondary" size="sm" onClick={() => setDlg('close')}><Lock className="h-4 w-4" />Fechar caixa</Button>
+          <div className="relative basis-full 2xl:basis-auto 2xl:flex-1"><Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--color-text-muted)]" />
+            <input className={`${field} h-12 rounded-xl pl-11 text-base`} placeholder="Buscar produto por nome ou código" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && onSearchEnter()} /></div>
+          <ToolBtn icon={Nfc} label="Ler cartão" onClick={() => setDlg('card')} />
+          <ToolBtn icon={ScanQrCode} label="Conferir QR" onClick={() => setDlg('ticket')} />
+          {recargaProduct && <ToolBtn icon={Wallet} label="Recarga do cartão" onClick={() => setRecarga({ p: recargaProduct })} />}
+          <ToolBtn icon={ArrowLeftRight} label="Sangria / suprimento" onClick={() => setDlg('move')} />
+          <ToolBtn icon={Lock} label="Fechar caixa" onClick={() => setDlg('close')} />
         </div>
         {cats.length > 1 && (
-          <div className="flex flex-wrap gap-1.5">
-            {['', ...cats].map((c) => (
-              <button key={c || 'todas'} type="button" onClick={() => setCat(c)} className={`rounded-full px-3 py-1 text-xs font-medium ${cat === c ? 'bg-[var(--color-accent-subtle)] text-[var(--accent-primary)]' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]'}`}>{c || 'Todas'}</button>
-            ))}
+          <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-[var(--color-border-card)]">
+            {['', ...cats].map((c) => {
+              const I = c ? catIcon(c) : Layers; const on = cat === c;
+              return (
+                <button key={c || 'todas'} role="tab" aria-selected={on} type="button" onClick={() => setCat(c)}
+                  className={`-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium ${on ? 'border-[var(--accent-primary)] text-[var(--accent-primary)]' : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'}`}>
+                  <I className="h-4 w-4" />{c || 'Todas'}<span className={`rounded-full px-1.5 text-[11px] ${on ? 'bg-[var(--color-accent-subtle)]' : 'bg-[var(--color-surface-hover)]'}`}>{c ? catCount(c) : list.length}</span>
+                </button>
+              );
+            })}
           </div>
         )}
-        <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-2 overflow-auto sm:grid-cols-3 xl:grid-cols-4">
-          {shown.map((p) => (
-            <li key={p.id}>
-              <button type="button" onClick={() => add(p)} className="flex h-full min-h-[96px] w-full flex-col justify-between rounded-xl border border-[var(--color-border-card)] bg-[var(--color-surface-raised,var(--color-surface))] p-3 text-left transition hover:-translate-y-0.5 hover:border-[var(--accent-primary)] hover:shadow-md active:translate-y-0">
-                <span className="flex items-start gap-2 text-sm font-semibold leading-tight">
-                  {p.kind === 'day_use' ? <Ticket className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" /> : p.kind === 'estacionamento' ? <Car className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" /> : p.kind === 'recarga' ? <Nfc className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" /> : <ShoppingBasket className="h-4 w-4 shrink-0 text-[var(--color-text-muted)]" />}
-                  <span className="line-clamp-2">{p.name}</span>
-                </span>
-                <span className="mt-2 text-base font-bold tabular-nums text-[var(--accent-primary)]">{p.kind === 'recarga' ? 'Valor livre' : p.sold_by_weight ? `${brl(p.price_cents)}/kg` : brl(p.price_cents)}</span>
-                {p.track_stock && <span className={`text-[11px] ${(p.stock_qty ?? 0) <= 0 ? 'font-semibold text-[var(--color-error)]' : (p.stock_qty ?? 0) < 24 ? 'text-[#b45309]' : 'text-[var(--color-text-muted)]'}`}>{(p.stock_qty ?? 0) <= 0 ? 'Sem estoque no sistema' : `Estoque: ${(p.stock_qty ?? 0).toLocaleString('pt-BR')}`}</span>}
-              </button>
-            </li>
-          ))}
-          {!shown.length && <li className="col-span-full p-6 text-center text-sm text-[var(--color-text-muted)]">Nenhum produto ativo para {POINT_LABEL[point.kind].toLowerCase()}.</li>}
+        <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-3 overflow-auto pb-1 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+          {shown.map((p) => {
+            const out = p.track_stock && (p.stock_qty ?? 0) <= 0;
+            return (
+              <li key={p.id}>
+                <div className="flex h-full flex-col rounded-2xl border border-[var(--color-border-card)] bg-[var(--color-surface)] p-3 transition hover:border-[var(--accent-primary)] hover:shadow-md">
+                  <button type="button" onClick={() => add(p)} className="flex flex-1 flex-col text-left" aria-label={`Adicionar ${p.name}`}>
+                    <span className="grid h-24 place-items-center"><ProductThumb p={p} size={88} /></span>
+                    <span className="mt-2 line-clamp-2 text-sm font-semibold leading-tight text-[var(--color-text-primary)]">{p.name}</span>
+                    <span className="mt-0.5 truncate text-xs text-[var(--color-text-muted)]">{p.category ?? KIND_SHORT[p.kind]}{p.code ? ` · Cód. ${p.code}` : ''}</span>
+                    <span className="mt-1.5 text-base font-bold tabular-nums text-[var(--color-text-primary)]">{p.kind === 'recarga' ? 'Valor livre' : p.sold_by_weight ? `${brl(p.price_cents)}/kg` : brl(p.price_cents)}</span>
+                    {p.track_stock && <span className={`text-[11px] ${out ? 'font-semibold text-[var(--color-error)]' : (p.stock_qty ?? 0) < 24 ? 'text-[#b45309]' : 'text-[var(--color-text-muted)]'}`}>{out ? 'Sem estoque no sistema' : `Estoque: ${(p.stock_qty ?? 0).toLocaleString('pt-BR')}`}</span>}
+                  </button>
+                  <button type="button" onClick={() => add(p)} className="mt-2 inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[var(--accent-primary)] text-sm font-semibold text-[var(--accent-primary)] hover:bg-[var(--color-accent-subtle)]"><Plus className="h-4 w-4" />Adicionar</button>
+                </div>
+              </li>
+            );
+          })}
+          {!shown.length && <li className="col-span-full p-6 text-center text-sm text-[var(--color-text-muted)]">{list.length ? 'Nenhum produto encontrado.' : `Nenhum produto ativo para ${POINT_LABEL[point.kind].toLowerCase()}.`}</li>}
         </ul>
       </section>
-      {/* carrinho */}
-      <section className="flex min-h-[420px] flex-col rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)]">
-        <header className="flex items-center gap-2 border-b border-[var(--color-border-soft,var(--color-border-card))] px-4 py-3">
-          <Receipt className="h-4 w-4 text-[var(--accent-primary)]" /><span className="font-semibold">Venda</span>
-          <span className="ml-auto text-xs text-[var(--color-text-muted)]">Caixa aberto às {fmtT(session.opened_at)}</span>
+      {/* venda */}
+      <section className="flex min-h-[460px] flex-col rounded-[var(--radius-card)] border border-[var(--color-border-card)] bg-[var(--color-surface)] lg:sticky lg:top-0 lg:max-h-[calc(100dvh-9rem)]">
+        <header className="flex items-center gap-2 px-4 pb-2 pt-4">
+          <ShoppingCart className="h-5 w-5 text-[var(--accent-primary)]" /><span className="text-lg font-semibold">Venda</span>
+          <span className="ml-auto">{cart.length ? <Chip tone="ok">Em andamento</Chip> : <Chip tone="muted">Livre</Chip>}</span>
         </header>
-        <ul className="min-h-0 flex-1 divide-y divide-[var(--color-border-soft,var(--color-border-card))] overflow-auto">
+        <p className="flex items-center gap-1.5 px-4 pb-3 text-xs text-[var(--color-text-secondary)]"><Clock className="h-3.5 w-3.5" />Caixa aberto às {fmtT(session.opened_at)} · {point.name}</p>
+        <ul className="min-h-0 flex-1 divide-y divide-[var(--color-border-soft,var(--color-border-card))] overflow-auto border-y border-[var(--color-border-soft,var(--color-border-card))]">
           {cart.map((l) => (
-            <li key={l.key} className="flex items-center gap-2 px-4 py-2.5">
+            <li key={l.key} className="flex items-center gap-3 px-4 py-3">
+              <ProductThumb p={l.product} size={44} />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{l.product.name}</p>
-                <p className="text-xs text-[var(--color-text-muted)]">{l.product.kind === 'recarga' ? `Cartão ${l.card_code}` : l.weight_g ? `${kg(l.weight_g)} × ${brl(l.product.price_cents)}/kg` : `${brl(l.product.price_cents)} cada`}</p>
+                <p className="truncate text-sm font-semibold">{l.product.name}</p>
+                <p className="truncate text-xs text-[var(--color-text-muted)]">{l.product.kind === 'recarga' ? `Cartão ${l.card_code}` : l.weight_g ? `${kg(l.weight_g)} × ${brl(l.product.price_cents)}/kg` : [l.product.code ? `Cód. ${l.product.code}` : null, l.product.category ?? KIND_SHORT[l.product.kind]].filter(Boolean).join(' · ')}</p>
+                {l.product.kind !== 'recarga' && !l.weight_g && (
+                  <div className="mt-1.5 inline-flex items-center rounded-lg border border-[var(--color-border-card)]">
+                    <button type="button" aria-label="Menos" className="grid h-7 w-8 place-items-center" onClick={() => setQty(l.key, -1)}><Minus className="h-3.5 w-3.5" /></button>
+                    <span className="w-7 text-center text-sm font-semibold tabular-nums">{l.qty}</span>
+                    <button type="button" aria-label="Mais" className="grid h-7 w-8 place-items-center" onClick={() => setQty(l.key, 1)}><Plus className="h-3.5 w-3.5" /></button>
+                  </div>
+                )}
               </div>
-              {l.product.kind !== 'recarga' && !l.weight_g ? (
-                <div className="flex items-center gap-1">
-                  <button type="button" aria-label="Menos" className="grid h-7 w-7 place-items-center rounded-full border border-[var(--color-border-card)]" onClick={() => setQty(l.key, -1)}><Minus className="h-3.5 w-3.5" /></button>
-                  <span className="w-7 text-center text-sm font-semibold tabular-nums">{l.qty}</span>
-                  <button type="button" aria-label="Mais" className="grid h-7 w-7 place-items-center rounded-full border border-[var(--color-border-card)]" onClick={() => setQty(l.key, 1)}><Plus className="h-3.5 w-3.5" /></button>
-                </div>
-              ) : <button type="button" aria-label="Tirar" onClick={() => setCart((c) => c.filter((x) => x.key !== l.key))}><Trash2 className="h-4 w-4 text-[var(--color-text-muted)]" /></button>}
-              <span className="w-20 text-right text-sm font-semibold tabular-nums">{brl(l.product.kind === 'recarga' ? l.amount_cents ?? 0 : lineCents(l.product.price_cents, l.qty, l.weight_g))}</span>
+              <span className="text-right text-sm font-bold tabular-nums">{brl(l.product.kind === 'recarga' ? l.amount_cents ?? 0 : lineCents(l.product.price_cents, l.qty, l.weight_g))}</span>
+              <button type="button" aria-label={`Tirar ${l.product.name}`} className="grid h-7 w-7 place-items-center rounded-full text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-error)]" onClick={() => setCart((c) => c.filter((x) => x.key !== l.key))}><X className="h-4 w-4" /></button>
             </li>
           ))}
-          {!cart.length && <li className="p-8 text-center text-sm text-[var(--color-text-muted)]">Toque nos produtos para adicionar.</li>}
+          {!cart.length && <li className="grid h-full min-h-[140px] place-items-center p-8 text-center text-sm text-[var(--color-text-muted)]"><span><ShoppingBasket className="mx-auto mb-2 h-8 w-8 opacity-50" />Toque em um produto para adicionar.</span></li>}
         </ul>
-        <div className="grid gap-2 border-t border-[var(--color-border-soft,var(--color-border-card))] px-4 py-3 text-sm">
+        <div className="grid gap-2.5 px-4 py-3 text-sm">
           {hasDated && (
-            <label className="flex items-center gap-2"><span className="w-28 shrink-0 text-xs text-[var(--color-text-secondary)]">Data da visita</span>
+            <label className="grid gap-1 text-xs font-medium text-[var(--color-text-secondary)]">Data da visita
               <input type="date" className={field} value={visitDate} min={todayAcre()} max={maxDate} onChange={(e) => setVisitDate(e.target.value || todayAcre())} /></label>
           )}
-          <label className="flex items-center gap-2"><span className="w-28 shrink-0 text-xs text-[var(--color-text-secondary)]">Cliente (opcional)</span>
-            <input className={field} value={customer} maxLength={80} onChange={(e) => setCustomer(e.target.value)} /></label>
-          <label className="flex items-center gap-2"><span className="w-28 shrink-0 text-xs text-[var(--color-text-secondary)]">Desconto</span>
-            <input className={field} inputMode="numeric" placeholder="R$ 0,00" value={discount} onChange={(e) => setDiscount(maskMoney(e.target.value))} /></label>
-          <div className="mt-1 flex items-end justify-between">
-            <span className="text-[var(--color-text-secondary)]">Total{disc > 0 && <span className="ml-1 text-xs">({brl(subtotal)} − {brl(disc)})</span>}</span>
-            <span className="text-3xl font-bold tabular-nums">{brl(total)}</span>
+          <label className="grid gap-1 text-xs font-medium text-[var(--color-text-secondary)]">Cliente (opcional)
+            <span className="relative"><UserRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-muted)]" />
+              <input className={`${field} pl-9`} value={customer} maxLength={80} placeholder="Nome ou CPF do cliente" onChange={(e) => setCustomer(e.target.value)} /></span>
+            {custIsCpf && <span className="text-[11px] font-normal text-[var(--color-success)]">CPF válido — fica gravado na venda.</span>}
+          </label>
+          <div className="flex items-center justify-between pt-1"><span className="text-[var(--color-text-secondary)]">Subtotal</span><span className="font-semibold tabular-nums">{brl(subtotal)}</span></div>
+          <label className="flex items-center justify-between gap-3"><span className="text-[var(--color-text-secondary)]">Desconto</span>
+            <input className={`${field} h-9 w-32 text-right`} inputMode="numeric" placeholder="R$ 0,00" value={discount} onChange={(e) => setDiscount(maskMoney(e.target.value))} /></label>
+          <div className="flex items-center justify-between rounded-xl bg-[var(--color-accent-subtle)] px-4 py-3">
+            <span className="font-semibold text-[var(--color-text-primary)]">Total</span>
+            <span className="text-3xl font-bold tabular-nums text-[var(--accent-primary)]">{brl(total)}</span>
           </div>
-          <div className="flex gap-2">
-            <Button variant="ghost" onClick={clear} disabled={!cart.length}><X className="h-4 w-4" />Limpar</Button>
-            <Button className="flex-1" size="lg" disabled={!cart.length} onClick={() => setPay(true)}><Wallet className="h-4 w-4" />Cobrar {brl(total)}</Button>
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
+            <Button variant="outline" size="lg" onClick={clear} disabled={!cart.length}><Trash2 className="h-4 w-4" />Limpar</Button>
+            <button type="button" disabled={!cart.length} onClick={() => setPay(true)}
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-[var(--radius-control)] bg-[#16a34a] px-4 text-base font-bold text-white shadow-sm transition hover:bg-[#15803d] disabled:cursor-not-allowed disabled:opacity-50">
+              <Wallet className="h-5 w-5" />Cobrar {brl(total)}</button>
           </div>
         </div>
       </section>
 
       {weighing && <WeightDialog product={weighing} onClose={() => setWeighing(null)} onAdd={(g) => { setCart((c) => [...c, { key: crypto.randomUUID(), product: weighing, qty: 1, weight_g: g }]); setWeighing(null); }} />}
-      {recarga && <RecargaDialog product={recarga} onClose={() => setRecarga(null)} onAdd={(code, cents) => { setCart((c) => [...c, { key: crypto.randomUUID(), product: recarga, qty: 1, amount_cents: cents, card_code: code }]); setRecarga(null); }} />}
+      {recarga && <RecargaDialog product={recarga.p} initialCode={recarga.code} onClose={() => setRecarga(null)} onAdd={(code, cents) => { setCart((c) => [...c, { key: crypto.randomUUID(), product: recarga.p, qty: 1, amount_cents: cents, card_code: code }]); setRecarga(null); }} />}
       {pay && (
         <PaymentDialog total={total} hasRecarga={cart.some((l) => l.product.kind === 'recarga')} settings={settings} session={session}
           onClose={() => setPay(false)}
           buildPayload={(payments) => ({
             items: cart.map((l) => ({ product_id: l.product.id, qty: l.qty, ...(l.weight_g ? { weight_g: l.weight_g } : {}), ...(l.product.kind === 'recarga' ? { amount_cents: l.amount_cents, card_code: l.card_code } : {}),
               ...(l.product.kind === 'day_use' || l.product.kind === 'estacionamento' ? { visit_date: visitDate } : {}) })),
-            payments, discount_cents: disc, customer_name: customer || null,
+            payments, discount_cents: disc,
+            customer_name: custIsCpf ? null : customer.trim() || null, customer_doc: custIsCpf ? custDigits : null,
           })}
           onDone={(r, m) => { setPay(false); setResult({ r, m }); clear(); onClosed(); }} />
       )}
       {result && <ResultDialog r={result.r} tefMerchant={result.m} settings={settings} onClose={() => setResult(null)} />}
-      {dlg === 'card' && <CardDialog onClose={() => setDlg(null)} />}
+      {dlg === 'card' && <CardDialog pointId={point.id} onClose={() => setDlg(null)} />}
       {dlg === 'ticket' && <TicketCheckDialog onClose={() => setDlg(null)} />}
       {dlg === 'move' && <CashMoveDialog session={session} point={point} onClose={() => setDlg(null)} />}
       {dlg === 'close' && <CloseDialog session={session} point={point} onClose={() => setDlg(null)} onClosed={onClosed} />}
     </div>
+  );
+}
+
+const KIND_SHORT: Record<Product['kind'], string> = { produto: 'Produto', day_use: 'Day Use', estacionamento: 'Estacionamento', recarga: 'Cartão do parque' };
+function ToolBtn({ icon: Icon, label, onClick }: { icon: typeof Nfc; label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="inline-flex h-12 items-center gap-2 rounded-xl border border-[var(--color-border-card)] bg-[var(--color-surface)] px-3.5 text-sm font-medium text-[var(--color-text-primary)] transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]">
+      <Icon className="h-[18px] w-[18px] text-[var(--accent-primary)]" />{label}
+    </button>
   );
 }
 
@@ -262,14 +315,15 @@ function WeightDialog({ product, onClose, onAdd }: { product: Product; onClose: 
   );
 }
 
-function RecargaDialog({ product, onClose, onAdd }: { product: Product; onClose: () => void; onAdd: (code: string, cents: number) => void }) {
-  const [code, setCode] = useState('');
+function RecargaDialog({ product, initialCode, onClose, onAdd }: { product: Product; initialCode?: string; onClose: () => void; onAdd: (code: string, cents: number) => void }) {
+  const [code, setCode] = useState(initialCode ?? '');
   const [info, setInfo] = useState<CardInfo | null>(null);
   const [v, setV] = useState('');
-  const look = async () => {
-    if (code.length !== 10) return;
-    try { setInfo(await rpc<CardInfo>('pdv_card_lookup', { p_code: code })); } catch (e) { toast.error((e as Error).message); }
+  const look = async (c = code) => {
+    if (c.length !== 10) return;
+    try { setInfo(await rpc<CardInfo>('pdv_card_lookup', { p_code: c })); } catch (e) { toast.error((e as Error).message); }
   };
+  useEffect(() => { if (initialCode?.length === 10) void look(initialCode); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const cents = parseBRL(v) ?? 0;
   const ok = code.length === 10 && cents >= 100 && cents <= 500000 && info?.status !== 'bloqueado';
   return (
@@ -474,10 +528,11 @@ function ResultDialog({ r, tefMerchant, settings, onClose }: { r: SaleResult; te
   );
 }
 
-function CardDialog({ onClose }: { onClose: () => void }) {
+function CardDialog({ pointId, onClose }: { pointId: string; onClose: () => void }) {
   const [code, setCode] = useState('');
   const [info, setInfo] = useState<CardInfo | null>(null);
-  const look = async () => { if (code.length === 10) try { setInfo(await rpc<CardInfo>('pdv_card_lookup', { p_code: code })); } catch (e) { toast.error((e as Error).message); } };
+  // pdv_card_read: a consulta fica registrada (Central de Cartões → últimas leituras)
+  const look = async () => { if (code.length === 10) try { setInfo(await rpc<CardInfo>('pdv_card_read', { p_code: code, p_point: pointId })); } catch (e) { toast.error((e as Error).message); } };
   return (
     <Dialog open onClose={onClose} title="Consultar cartão do parque">
       <div className="grid gap-3 text-sm">
@@ -496,7 +551,7 @@ function CardDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function TicketCheckDialog({ onClose }: { onClose: () => void }) {
+export function TicketCheckDialog({ onClose }: { onClose: () => void }) {
   const [code, setCode] = useState('');
   const [res, setRes] = useState<{ ok: boolean; motivo?: string; kind?: string } | null>(null);
   const check = async () => {

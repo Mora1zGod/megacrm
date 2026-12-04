@@ -231,7 +231,7 @@ async function call<T>(path: string, token: string, body?: unknown, timeoutMs = 
     return j as T;
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw new Error('O agente do caixa não respondeu a tempo.');
-    if (e instanceof TypeError) throw new Error('Agente do caixa não encontrado neste computador (ele está instalado e aberto?).');
+    if (e instanceof TypeError) throw new Error(`Agente do caixa não respondeu neste computador. Confira: a janela do agente está aberta? Abra ${agentUrl.get().replace(/\/$/, '')}/v1/info neste navegador (tem que responder). No Chrome: cadeado → Configurações do site → Acesso à rede local → Permitir.`);
     throw e;
   } finally { window.clearTimeout(t); }
 }
