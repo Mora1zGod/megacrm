@@ -36,6 +36,9 @@ export async function mfaCall<T>(action: string, body: Record<string, unknown> =
   if (data && (data as { ok?: boolean }).ok !== false) return data as T;
   let msg = (data as { error?: string } | null)?.error;
   const ctx = (error as { context?: Response } | null)?.context;
-  if (!msg && ctx && typeof ctx.json === 'function') { try { msg = ((await ctx.json()) as { error?: string }).error; } catch { /* ignora */ } }
+  if (!msg && ctx && typeof ctx.json === 'function') {
+    try { const j = (await ctx.json()) as { error?: string; message?: string; code?: string }; msg = j.error ?? (j.code === 'NOT_FOUND' ? 'Function not found' : j.message); } catch { /* ignora */ }
+  }
+  if (!msg && ctx?.status === 404) msg = 'Function not found';
   throw new Error(msg || error?.message || 'Não foi possível falar com o servidor.');
 }
