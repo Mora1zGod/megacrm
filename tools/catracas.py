@@ -14,7 +14,8 @@
 #                                         (cadastro/foto), comandos na fila e as últimas leituras dela em cada catraca (liberou/negou e por quê).
 #
 # O .ps1 leva o endereço Push (secreto) de cada catraca: fica só no /root (permissão 600) e no seu computador.
-# Nada aqui mostra token, senha ou endereço Push na tela. Faciais da portaria: só entram no teste de rede (não são cadastradas).
+# Nada aqui mostra token, senha ou endereço Push na tela.
+# Leitores do estacionamento (.20/.22/.24/.26): --aplicar cadastra como uso "estacionamento" (QR do ticket pago libera a cancela).
 # =============================================================================
 import os, re, subprocess, sys
 
@@ -35,7 +36,8 @@ CATRACAS = [  # (número, ip, serial da etiqueta, firmware, situação, ativa no
     (5, '192.168.20.13', '0X0200/007A80', '7.3.8', 'reserva (ligada; atualizar firmware)', True),
     (6, '192.168.20.11', '0X0200/007A53', '7.3.8', 'reserva (desligada; firmware e senha de fábrica)', False),
 ]
-FACIAIS = [('Facial Portaria 20', '192.168.20.20'), ('Facial Portaria 22', '192.168.20.22'), ('Facial Portaria 24', '192.168.20.24'), ('Facial Portaria 26', '192.168.20.26')]
+# leitores de QR que liberam as cancelas do estacionamento (iDFace) — uso "estacionamento" no CRM (04/12/2026)
+LEITORES = [('Estacionamento 20', '192.168.20.20'), ('Estacionamento 22', '192.168.20.22'), ('Estacionamento 24', '192.168.20.24'), ('Estacionamento 26', '192.168.20.26')]
 
 def psql(q):
     r = subprocess.run(['docker', 'exec', '-i', 'amai-crm-db', 'psql', '-U', 'supabase_admin', '-d', 'postgres', '-q', '-At', '-F', '\t', '-v', 'ON_ERROR_STOP=1'],
@@ -157,6 +159,22 @@ if faltam:
     else:
         print('  (rode com --aplicar para cadastrar)')
 
+# ------------------------------------------------------------------ leitores do estacionamento
+por_nome = {d[1].strip().lower(): d for d in devs if d[2] == 'estacionamento'}
+faltam_l = [l for l in LEITORES if l[0].lower() not in por_nome]
+if faltam_l:
+    print(f'\nLeitores do estacionamento que NÃO estão no CRM: {", ".join(l[0] for l in faltam_l)}')
+    if APLICAR:
+        comp = psql(f"select id from whatsapp_hub.fin_companies where org_id = {lit(ORG)} order by is_default desc, coalesce(is_active,true) desc, created_at limit 1;")
+        if not comp: sys.exit('A organização não tem empresa (estabelecimento) cadastrada no Financeiro. Nada foi alterado.')
+        vals = ',\n'.join(f"({lit(ORG)}, {lit(comp[0][0])}, {lit(l[0])}, 'estacionamento', true, true)" for l in faltam_l)
+        psql(f"begin;\ninsert into whatsapp_hub.ponto_devices (org_id, company_id, name, purpose, is_active, gate_sync) values\n{vals};\ncommit;")
+        print('  CADASTRADOS como "Estacionamento (QR do ticket)", envio ligado: recebem os QRs dos tickets pagos de hoje assim que o Push responder.')
+        devs = aparelhos(); por_num = {num(d[1]): d for d in devs if d[2] == 'catraca' and num(d[1]) is not None}
+        por_nome = {d[1].strip().lower(): d for d in devs if d[2] == 'estacionamento'}
+    else:
+        print('  (rode com --aplicar para cadastrar)')
+
 # ------------------------------------------------------------------ reenviar sócios
 if REENVIAR:
     alvo_r = [d for d in devs if d[2] == 'catraca' and d[3] == 't' and d[4] == 't']
@@ -202,22 +220,32 @@ for c in CATRACAS:
     d = por_num.get(c[0])
     url = f'{API}/functions/v1/controlid-push/{d[13]}' if d else ''
     linhas.append(f"  @{{ Nome = {ps_str('Catraca ' + str(c[0]))}; Ip = {ps_str(c[1])}; Serial = {ps_str(c[2])}; Firmware = {ps_str(c[3])}; Url = {ps_str(url)}; Periodo = '3' }}")
-for n, ip in FACIAIS:
-    linhas.append(f"  @{{ Nome = {ps_str(n)}; Ip = {ps_str(ip)}; Serial = ''; Firmware = ''; Url = ''; Periodo = '' }}")
+for n, ip in LEITORES:
+    d = por_nome.get(n.lower())
+    url = f'{API}/functions/v1/controlid-push/{d[13]}' if d else ''
+    linhas.append(f"  @{{ Nome = {ps_str(n)}; Ip = {ps_str(ip)}; Serial = ''; Firmware = ''; Url = {ps_str(url)}; Periodo = '3' }}")
 ps = r'''# =============================================================================
 # Teste de rede das catracas Control iD (gerado pelo CRM em __DATA__) — AMAI PARK
 # Rode num computador que enxerga a VLAN 20 (192.168.20.x):
 #     powershell -ExecutionPolicy Bypass -File catracas_rede.ps1            -> só confere (nada muda nos aparelhos)
 #     powershell -ExecutionPolicy Bypass -File catracas_rede.ps1 -Aplicar   -> grava o endereço Push do CRM nas catracas que estão diferentes
 #                                                                           e acerta a hora das catracas pela hora deste computador
-#     ... -Aplicar -HoraPortaria                                             -> também acerta a hora das faciais da portaria
+#     ... -Somente 20                                                        -> só o aparelho 192.168.20.20 (pode ser "20,22")
+#     ... -Aplicar -Standalone -Somente 20                                   -> leitor do estacionamento: grava o Push E tira do modo online
+#                                                                           (o leitor passa a decidir sozinho pelos QRs que o CRM manda)
+# A saída também fica em catracas_saida.txt (mesma pasta), sem senha nem endereço Push.
 # ESTE ARQUIVO É SECRETO: tem o endereço Push de cada catraca. Não mande para ninguém. A senha é pedida na hora e não fica salva.
 # =============================================================================
-param([switch]$Aplicar, [switch]$HoraPortaria)
+param([switch]$Aplicar, [switch]$HoraPortaria, [switch]$Standalone, [string]$Somente)
 $ErrorActionPreference = 'Stop'
 $aparelhos = @(
 __LISTA__
 )
+if ($Somente) {
+  $quais = $Somente.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+  $aparelhos = @($aparelhos | Where-Object { $ip = $_.Ip; @($quais | Where-Object { $ip -eq $_ -or $ip.EndsWith('.' + $_) }).Count -gt 0 })
+  if (-not $aparelhos) { Write-Host "Nenhum aparelho com $Somente na lista." -ForegroundColor Red; exit 1 }
+}
 # outros cadastros do CRM (para dizer para qual o aparelho está apontando hoje)
 $outros = @{
 __OUTROS__
@@ -237,7 +265,7 @@ $senha = Texto (Read-Host 'Senha do usuário admin dos aparelhos (se for diferen
 $out = @()
 foreach ($a in $aparelhos) {
   Write-Host ("Conferindo {0} ({1})..." -f $a.Nome, $a.Ip)
-  $r = [ordered]@{ Aparelho = $a.Nome; IP = $a.Ip; Rede = ''; Login = ''; Serial = ''; Firmware = ''; Hora = ''; Push = ''; Resultado = '' }
+  $r = [ordered]@{ Aparelho = $a.Nome; IP = $a.Ip; Rede = ''; Login = ''; Serial = ''; Firmware = ''; Hora = ''; Modo = ''; Usuarios = ''; Push = ''; Resultado = '' }
   if (-not (Porta80 $a.Ip)) { $r.Rede = 'SEM RESPOSTA'; $r.Resultado = 'desligado, cabo/VLAN ou IP errado'; $out += [pscustomobject]$r; continue }
   $r.Rede = 'ok'
   $s = $null
@@ -257,7 +285,7 @@ foreach ($a in $aparelhos) {
       $h = [DateTimeOffset]::FromUnixTimeSeconds([int64]$i.time).UtcDateTime
       $dif = [math]::Round(([datetime]::Now - $h).TotalMinutes)
       $r.Hora = $h.ToString('dd/MM HH:mm') + $(if ([math]::Abs($dif) -gt 2) { " (ERRADA: $dif min)" } else { ' (ok)' })
-      if ($Aplicar -and [math]::Abs($dif) -gt 2 -and ($a.Nome -like 'Catraca*' -or $HoraPortaria)) {
+      if ($Aplicar -and [math]::Abs($dif) -gt 2) {
         try {
         $n = Get-Date
         Api $a.Ip 'set_system_time.fcgi' @{ day = $n.Day; month = $n.Month; year = $n.Year; hour = $n.Hour; minute = $n.Minute; second = $n.Second } $s | Out-Null
@@ -269,6 +297,21 @@ foreach ($a in $aparelhos) {
     }
   } catch { $r.Serial = '(sem informação)' }
   $obs = @()
+  # modo de operação: online (outro sistema decide cada leitura) x standalone (o aparelho decide pelo que o CRM mandou)
+  $online = ''
+  try {
+    $g = Api $a.Ip 'get_configuration.fcgi' @{ general = @('online', 'local_identification') } $s
+    $online = [string]$g.general.online
+    $r.Modo = $(if ($online -eq '1') { $(if ([string]$g.general.local_identification -eq '1') { 'ONLINE (Pro)' } else { 'ONLINE (Enterprise)' }) } else { 'standalone' })
+  } catch { $r.Modo = '(não li)' }
+  if ($a.Nome -like 'Estacionamento*') {
+    try {
+      $us = Api $a.Ip 'load_objects.fcgi' @{ object = 'users'; fields = @('id', 'name') } $s
+      $lista = @($us.users)
+      $u1 = $lista | Where-Object { [string]$_.id -eq '1' } | Select-Object -First 1
+      $r.Usuarios = [string]$lista.Count + $(if ($u1) { ' (id 1: ' + [string]$u1.name + ')' } else { ' (id 1 livre)' })
+    } catch { $r.Usuarios = '(não li)' }
+  }
   $n1 = ($r.Serial -replace '[^0-9A-Za-z]', '').ToUpper(); $n2 = ($a.Serial -replace '[^0-9A-Za-z]', '').ToUpper()
   if ($n1 -and $n2.Length -ge 6 -and $n1 -notlike ('*' + $n2.Substring($n2.Length - 6) + '*')) { $obs += "serial diferente da lista ($($a.Serial))" }
   if ($a.Firmware -and $r.Firmware -and $r.Firmware -notlike "*$($a.Firmware)*") { $obs += "firmware $($r.Firmware) (lista: $($a.Firmware))" }
@@ -286,17 +329,26 @@ foreach ($a in $aparelhos) {
       $r.Push = $(if ([string]$c.push_server.push_remote_address -eq $a.Url) { 'GRAVADO agora' } else { 'NÃO gravou' })
     }
   } catch { $r.Push = '(não li)' }
+  if ($Aplicar -and $Standalone -and $a.Url -and $a.Nome -like 'Estacionamento*' -and $online -eq '1') {
+    try {
+      Api $a.Ip 'set_configuration.fcgi' @{ general = @{ online = '0' } } $s | Out-Null
+      $g = Api $a.Ip 'get_configuration.fcgi' @{ general = @('online') } $s
+      $r.Modo = $(if ([string]$g.general.online -eq '0') { 'standalone (MUDADO agora; antes online)' } else { 'NÃO mudou' })
+    } catch { $r.Modo += ' (não mudou)' }
+  }
   if (-not $a.Url -and $a.Nome -like 'Catraca*') { $obs += 'não está cadastrada no CRM' }
-  if (-not $a.Url -and $a.Nome -notlike 'Catraca*') { $obs += 'portaria: fora do sistema de ingressos' }
+  if (-not $a.Url -and $a.Nome -notlike 'Catraca*') { $obs += 'não está cadastrado no CRM' }
+  if ($a.Nome -like 'Estacionamento*' -and $online -eq '1') { $obs += 'em modo ONLINE: outro sistema decide; para o QR do CRM abrir use -Aplicar -Standalone' }
   $r.Resultado = $(if ($obs) { $obs -join '; ' } else { 'ok' })
   try { Api $a.Ip 'logout.fcgi' @{} $s | Out-Null } catch { }
   $out += [pscustomobject]$r
 }
 $senha = $null
 $out | Format-Table -AutoSize -Wrap
+try { $out | Format-List | Out-File -FilePath (Join-Path $PSScriptRoot 'catracas_saida.txt') -Encoding utf8 } catch { }
 Write-Host 'Push "CRM (certo)" = a catraca chama o CRM. Depois disso a tela Catracas e acessos mostra ONLINE em poucos segundos.'
 Write-Host 'Se continuar OFFLINE com Push certo: a VLAN 20 precisa sair para a internet (HTTPS para api-crm.amaipark.com, porta 443).'
-'''.replace('__LISTA__', '\n'.join(linhas)).replace('__OUTROS__', '\n'.join(f"  {ps_str(d[13])} = {ps_str(d[1])}" for d in devs if d[2] in ('catraca', 'estacionamento') and d not in por_num.values())).replace('__DATA__', subprocess.run(['date', '+%d/%m/%Y %H:%M'], capture_output=True, text=True).stdout.strip())
+'''.replace('__LISTA__', '\n'.join(linhas)).replace('__OUTROS__', '\n'.join(f"  {ps_str(d[13])} = {ps_str(d[1])}" for d in devs if d[2] in ('catraca', 'estacionamento') and d not in por_num.values() and d not in por_nome.values())).replace('__DATA__', subprocess.run(['date', '+%d/%m/%Y %H:%M'], capture_output=True, text=True).stdout.strip())
 with open(PS1, 'w', encoding='utf-8-sig', newline='\r\n') as f: f.write(ps)
 os.chmod(PS1, 0o600)
 sem = [c[0] for c in CATRACAS if c[0] not in por_num]
