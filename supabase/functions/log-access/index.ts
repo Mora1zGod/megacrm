@@ -44,7 +44,7 @@ Deno.serve(async (req) => {
   if (pre) return pre;
 
   try {
-    const caller = await requireOrgCaller(req);
+    const caller = await requireOrgCaller(req, { allowMfaPending: true });   // o login é registrado antes do código
     let body: { action?: string; user_agent?: string };
     try {
       body = await req.json();

@@ -31,8 +31,9 @@ export default function SignupPage() {
       const supabase = getSupabase();
       const { data, error } = await supabase.rpc('signup_status');
       if (cancelled) return;
+      // 04/12/2026: sem login o banco não responde mais nada (cadastro só por convite) → tela "fechado"
       if (error) {
-        setStatus({ state: 'error', message: error.message });
+        setStatus(/permission denied|schema|not found|PGRST/i.test(error.message) ? { state: 'closed' } : { state: 'error', message: error.message });
         return;
       }
       const row = Array.isArray(data) ? data[0] : data;

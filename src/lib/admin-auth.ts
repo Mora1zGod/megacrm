@@ -24,6 +24,20 @@ export function isAuthFailure(
   return auth.ok === false;
 }
 
+// Login com código (04/12/2026): sessão ainda não confirmada não usa as rotas de servidor (o banco já recusa pelo RLS).
+export function tokenSessionId(token: string): string | null {
+  try {
+    const sid = (JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as { session_id?: unknown }).session_id;
+    return typeof sid === 'string' && /^[0-9a-f-]{36}$/i.test(sid) ? sid : null;
+  } catch { return null; }
+}
+export async function mfaSessionOk(token: string, userId: string, orgId: string | null, isSuper: boolean): Promise<boolean> {
+  const { data, error } = await getSupabaseAdmin().schema('whatsapp_hub')
+    .rpc('_mfa_session_ok', { p_user: userId, p_session: tokenSessionId(token), p_org: orgId, p_super: isSuper });
+  if (error) return /_mfa_session_ok|function|schema cache/i.test(error.message);   // banco sem a migração = como antes
+  return data === true;
+}
+
 function getSupabaseAdmin() {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -53,6 +67,9 @@ export async function requireAdmin(
   if (!meta.org_id) {
     return { ok: false, status: 403, message: 'Sessao sem organizacao. Faca login novamente.' };
   }
+  if (!(await mfaSessionOk(token, data.user.id, meta.org_id, meta.is_super_admin === true))) {
+    return { ok: false, status: 401, message: 'Confirme o código de acesso para continuar.' };
+  }
   return {
     ok: true,
     userId: data.user.id,
@@ -80,6 +97,9 @@ export async function requireSuperAdmin(
   };
   if (meta.is_super_admin !== true) {
     return { ok: false, status: 403, message: 'Acesso restrito ao super admin.' };
+  }
+  if (!(await mfaSessionOk(token, data.user.id, meta.org_id ?? null, true))) {
+    return { ok: false, status: 401, message: 'Confirme o código de acesso para continuar.' };
   }
   return {
     ok: true,

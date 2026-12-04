@@ -79,7 +79,7 @@ except ValueError:
 if env.get('GOTRUE_MAILER_AUTOCONFIRM', 'false').lower() == 'true':
     alerta('ALTO', 'E-mail é confirmado sozinho (MAILER_AUTOCONFIRM=true).')
 uri = env.get('GOTRUE_URI_ALLOW_LIST', '')
-if '*' in uri.replace('*.amaipark.com', ''): alerta('MÉDIO', f'Lista de redirecionamento com curinga amplo: {uri}')
+if '*' in re.sub(r'https://[a-z0-9.-]+\.amaipark\.com/\*\*', '', uri.replace('*.amaipark.com', '')): alerta('MÉDIO', f'Lista de redirecionamento com curinga amplo: {uri}')
 
 # ------------------------------------------------------------------ 2. usuários
 p(); p('=' * 78); p('2. USUÁRIOS E ACESSOS'); p('=' * 78)

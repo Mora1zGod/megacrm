@@ -15,6 +15,17 @@ export interface Caller {
   role: 'admin' | 'operator' | null;
   orgId: string | null;
   isSuperAdmin: boolean;
+  sessionId: string | null;
+}
+
+// claim session_id do token (já validado pelo getUser) — 04/12/2026, login com código
+export function tokenSessionId(token: string): string | null {
+  try {
+    const part = token.split('.')[1] ?? '';
+    const json = atob(part.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((part.length + 3) % 4));
+    const sid = (JSON.parse(json) as { session_id?: unknown }).session_id;
+    return typeof sid === 'string' && /^[0-9a-f-]{36}$/i.test(sid) ? sid : null;
+  } catch { return null; }
 }
 
 export class AuthError extends Error {
@@ -25,7 +36,20 @@ export class AuthError extends Error {
   }
 }
 
-export async function requireCaller(req: Request): Promise<Caller> {
+export const MFA_PENDING = 'Confirme o código de acesso para continuar.';
+
+// Login com código (04/12/2026): sessão ainda não confirmada não usa nenhuma função (o banco já recusa tudo pelo RLS; aqui é o mesmo
+// para as funções que usam o service role). A própria staff-mfa e o log-access passam com { allowMfaPending: true }.
+export async function mfaSessionOk(c: Caller): Promise<boolean> {
+  const { data, error } = await getAdminClient().rpc('_mfa_session_ok', { p_user: c.userId, p_session: c.sessionId, p_org: c.orgId, p_super: c.isSuperAdmin });
+  if (error) {
+    if (/_mfa_session_ok|function|schema cache/i.test(error.message)) return true;   // banco ainda sem a migração 20261204120000
+    throw new AuthError('Não foi possível conferir a sessão.', 500);
+  }
+  return data === true;
+}
+
+export async function requireCaller(req: Request, opts: { allowMfaPending?: boolean } = {}): Promise<Caller> {
   const authHeader = req.headers.get('Authorization') ?? '';
   const token = authHeader.replace(/^Bearer\s+/i, '');
   if (!token) {
@@ -44,13 +68,16 @@ export async function requireCaller(req: Request): Promise<Caller> {
     ? appMeta.org_id
     : null;
 
-  return {
+  const caller: Caller = {
     userId: data.user.id,
     email: data.user.email ?? null,
     role: (role as Caller['role']) ?? null,
     orgId,
     isSuperAdmin: appMeta.is_super_admin === true,
+    sessionId: tokenSessionId(token),
   };
+  if (!opts.allowMfaPending && !(await mfaSessionOk(caller))) throw new AuthError(MFA_PENDING, 401);
+  return caller;
 }
 
 // Igual a requireCaller, mas exige org no token — o caso normal de qualquer
@@ -58,8 +85,9 @@ export async function requireCaller(req: Request): Promise<Caller> {
 // re-login) ou token adulterado.
 export async function requireOrgCaller(
   req: Request,
+  opts: { allowMfaPending?: boolean } = {},
 ): Promise<Caller & { orgId: string }> {
-  const caller = await requireCaller(req);
+  const caller = await requireCaller(req, opts);
   if (!caller.orgId) {
     throw new AuthError('Sessão sem organização. Faça login novamente.', 403);
   }

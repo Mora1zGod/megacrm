@@ -9,6 +9,8 @@ import { ArrowRight, Eye, EyeOff, Loader2, Lock, ShieldCheck, User } from 'lucid
 import { useAuth } from '@/app/providers/AuthProvider';
 import { getSupabase } from '@/lib/supabase';
 import { takeLogoutReason } from '@/lib/idleLogout';
+import { useCaptcha } from '@/components/Captcha';
+import { mfaCall } from '@/lib/staffMfa';
 
 interface InstallPromptEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
 let deferredPrompt: InstallPromptEvent | null = null;
@@ -39,11 +41,17 @@ export default function LoginPage() {
   const standalone = typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true);
 
   useEffect(() => { if (takeLogoutReason() === 'idle') setIdleMsg(true); }, []);
+  // captcha (Cloudflare Turnstile) do login — 04/12/2026. Chave pública vem do servidor; sem chave cadastrada = sem captcha.
+  const [capKey, setCapKey] = useState<string | null>(null);
+  useEffect(() => { void mfaCall<{ captcha_site_key: string | null }>('config').then((r) => setCapKey(r.captcha_site_key)).catch(() => setCapKey(null)); }, []);
+  const captcha = useCaptcha(capKey);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setSubmitting(true);
-    const { error } = await signIn(email.trim(), password);
+    const token = await captcha.get();
+    const { error } = await signIn(email.trim(), password, token || undefined);
+    captcha.reset();
     setSubmitting(false);
     if (error) {
       toast.error('Não foi possível entrar', { description: /invalid login/i.test(error) ? 'E-mail ou senha incorretos.' : error });
@@ -57,7 +65,9 @@ export default function LoginPage() {
     const target = email.trim();
     if (!target) { toast.error('Digite seu e-mail no campo acima para redefinir a senha.'); return; }
     setResetting(true);
-    const { error } = await getSupabase().auth.resetPasswordForEmail(target, { redirectTo: `${window.location.origin}/invite` });
+    const token = await captcha.get();
+    const { error } = await getSupabase().auth.resetPasswordForEmail(target, { redirectTo: `${window.location.origin}/invite`, ...(token ? { captchaToken: token } : {}) });
+    captcha.reset();
     setResetting(false);
     if (error) { toast.error('Não foi possível enviar o e-mail de redefinição', { description: error.message }); return; }
     toast.success('E-mail de redefinição enviado', { description: `Enviamos um link para ${target}. Abra-o para criar uma nova senha.` });
@@ -123,6 +133,7 @@ export default function LoginPage() {
               className="text-sm font-semibold text-[#00C6E6] hover:underline disabled:opacity-60">
               {resetting ? 'Enviando…' : 'Esqueceu sua senha?'}
             </button>
+            {captcha.node}
             <button type="submit" disabled={submitting}
               className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#00C6E6] to-[#0057D6] py-3.5 text-lg font-bold text-white shadow-[0_8px_24px_rgba(0,87,214,0.45)] transition hover:brightness-110 disabled:opacity-70">
               {submitting ? <><Loader2 className="h-5 w-5 animate-spin" /> Entrando…</> : <><ArrowRight className="h-5 w-5" /> Entrar</>}

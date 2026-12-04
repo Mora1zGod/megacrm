@@ -26,6 +26,7 @@ import { gunzipSync } from 'node:zlib';
 import forge from 'node-forge';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { getCredential, setCredential } from '../src/lib/credentials.js';
+import { mfaSessionOk } from '../src/lib/admin-auth.js';
 import { mailAction, MailError } from '../src/server/mail.js';
 import { parseDistResponse, parseEvent, parseEventBatchResponse, parseEventResponse, parseFullNfe, parseSummary, type InvoicePayload } from '../src/lib/nfe.js';
 
@@ -79,6 +80,10 @@ async function auth(req: ApiRequest): Promise<Ctx> {
   if (error || !data?.user) throw new HttpError(401, 'Sessão expirada. Entre de novo.');
   const orgId = (data.user.app_metadata as { org_id?: string } | undefined)?.org_id;
   if (!orgId) throw new HttpError(403, 'Sessão sem organização. Entre de novo.');
+  // login com código (04/12/2026): sessão ainda não confirmada não usa notas/e-mail
+  if (!(await mfaSessionOk(token, data.user.id, orgId, (data.user.app_metadata as { is_super_admin?: boolean } | undefined)?.is_super_admin === true))) {
+    throw new HttpError(401, 'Confirme o código de acesso para continuar.');
+  }
   return { token, userId: data.user.id, orgId, db: asUser(token), sys };
 }
 

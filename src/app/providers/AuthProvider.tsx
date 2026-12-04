@@ -35,7 +35,7 @@ interface AuthContextValue {
     password: string,
     metadata?: Record<string, unknown>,
   ) => Promise<{ error: string | null }>;
-  signIn: (email: string, password: string) => Promise<{ error: string | null }>;
+  signIn: (email: string, password: string, captchaToken?: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
 }
 
@@ -108,11 +108,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const signIn = useCallback<AuthContextValue['signIn']>(async (email, password) => {
+  const signIn = useCallback<AuthContextValue['signIn']>(async (email, password, captchaToken) => {
     const supabase = getSupabase();
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { error } = await supabase.auth.signInWithPassword({ email, password, ...(captchaToken ? { options: { captchaToken } } : {}) });
     if (error) {
       // Usuário desativado na tela "Usuários e acessos" fica banido no Auth.
+      if (/captcha/i.test(error.message)) {
+        return { error: 'A verificação de segurança não confirmou. Espere o quadrinho da verificação e tente de novo.' };
+      }
       if (/banned/i.test(error.message)) {
         return { error: 'Seu acesso ainda não foi liberado (aguardando aprovação) ou foi desativado. Fale com o administrador.' };
       }

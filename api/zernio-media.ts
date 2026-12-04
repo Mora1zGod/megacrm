@@ -15,6 +15,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { getCredential } from '../src/lib/credentials.js';
+import { mfaSessionOk } from '../src/lib/admin-auth.js';
 
 type ApiRequest = {
   method?: string;
@@ -70,6 +71,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const orgId = (userData.user.app_metadata as { org_id?: string } | null)?.org_id;
     if (!orgId) {
       res.status(403).json({ error: 'Sessão sem organização. Faça login novamente.' });
+      return;
+    }
+    if (!(await mfaSessionOk(token, userData.user.id, orgId, (userData.user.app_metadata as { is_super_admin?: boolean } | null)?.is_super_admin === true))) {
+      res.status(401).json({ error: 'Confirme o código de acesso para continuar.' });
       return;
     }
 

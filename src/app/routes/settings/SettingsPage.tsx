@@ -21,6 +21,7 @@ import { QuickRepliesSettings } from './sections/QuickRepliesSettings';
 import { BirthdaySettings } from './sections/BirthdaySettings';
 import { AttendanceSettings } from './sections/AttendanceSettings';
 import { AccessSettings } from './sections/access/AccessSettings';
+import { StaffMfaSettings } from './sections/StaffMfaSettings';
 import { CompaniesSection } from './companies/CompaniesSection';
 import { CompanyEditor } from './companies/CompanyEditor';
 import { ChannelsStatus, ExternalServices, IntegrationsHub, WebhooksPanel } from './integrations/IntegrationsHub';
@@ -61,6 +62,7 @@ const SECTIONS: SectionDef[] = [
       { id: 'perfis', title: 'Perfis de acesso', desc: 'O que cada função pode ver e fazer', icon: ShieldCheck, perm: 'users.view', render: () => <AccessSettings initialTab="roles" /> },
       { id: 'equipes', title: 'Equipes / setores', desc: 'Agrupe as pessoas e defina gestores', icon: UsersRound, perm: 'users.view', render: () => <AccessSettings initialTab="teams" /> },
       { id: 'filas', title: 'Filas de atendimento', desc: 'Rodízio e distribuição das conversas', icon: ListOrdered, perm: 'users.view', render: () => <TeamSettings /> },
+      { id: 'login', title: 'Login com código', desc: 'Código no WhatsApp/e-mail em computador novo', icon: KeyRound, perm: 'users.edit', render: () => <StaffMfaSettings /> },
     ],
   },
   {

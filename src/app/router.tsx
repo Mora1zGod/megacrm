@@ -6,6 +6,7 @@ import { AppLayout } from './layout/AppLayout';
 import { useSupabaseConfig } from '@/hooks/useSupabase';
 import { useAuth } from './providers/AuthProvider';
 import { useAppUser } from './providers/AppUserProvider';
+import { MfaGate } from './MfaGate';
 import { usePermission } from './providers/PermissionsProvider';
 import { firstAllowedPath } from './layout/nav-config';
 import { AccessGate } from './AccessGate';
@@ -79,7 +80,8 @@ function RequireSession({ children }: { children: ReactElement }) {
       <Navigate to="/auth/login" state={{ from: location.pathname }} replace />
     );
   }
-  return children;
+  // login com código (04/12/2026): sessão nova passa pelo código antes de qualquer tela
+  return <MfaGate>{children}</MfaGate>;
 }
 
 // Rota liberada por permissão (perfil + exceções). Sem permissão: tela

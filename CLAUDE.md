@@ -1526,3 +1526,28 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
     (sessão→ponto) e operador. `pdv_card_events` (só leitura) + `pdv_cards_day` (consultas, recargas, bloqueios, entradas Day Use, última leitura).
   * Configurações: Status da estação (TEF, impressora, navegador, sincronização), abas que rolam até os cartões, Testar impressão/Salvar no topo,
     atalhos .bat do caixa e do totem. Teste: `pw_telas.js` (1440/390; mede overflow).
+
+## Pente fino de segurança (04/12/2026)
+- Login: `fecharcadastro.py` fechou o cadastro público do Auth (DISABLE_SIGNUP=true, telefone desligado). Conta nova só com convite
+  registrado PELO SERVIDOR: `auth_invites` + `auth_invite_register(email, org, papel, origem)` (só service role), chamado antes de
+  `inviteUserByEmail`/`createUser` em invite-team-member, manage-team-member, public-signup, api/admin/orgs e tools/totem_usuarios.py.
+  `handle_new_user` consome o convite (mesmo e-mail/org/papel, 1 h, uso único) — metadata do cadastro sozinho não vale mais
+  (`20261204100000_convite_no_servidor.sql`). Código novo que cria usuário TEM de registrar o convite antes.
+- Sem login nada do CRM (`20261204110000_anon_sem_acesso.sql`): anon sem USAGE no whatsapp_hub e sem EXECUTE nas funções; EXECUTE
+  explícito para authenticated/service_role onde já existia. NUNCA devolver o USAGE do whatsapp_hub ao anon (função nova nasce com
+  EXECUTE para PUBLIC). Bucket público whatsapp-hub-agent-media só imagem/vídeo/áudio/PDF. `SignupPage` trata a recusa como "fechado".
+- Login com código (`20261204120000_login_codigo.sql`, edge `staff-mfa`, `src/app/MfaGate.tsx`, Configurações → Equipe e acessos →
+  Login com código): `organizations.staff_mfa_required` (nasce desligado; para ligar, a própria sessão tem de estar confirmada).
+  Sessão = claim `session_id` do token; confirmada em `staff_mfa_sessions` (código 6 números por WhatsApp oficial — modelo
+  `site_settings.portal_otp_template` — ou e-mail; 10 min, 5 tentativas; "lembrar este computador" = `staff_mfa_devices`, 30 dias,
+  só SHA-256 no banco). TRAVA NO BANCO: `current_org_id()` = NULL e `is_super_admin()` = false enquanto `_mfa_ok()` for falso
+  (`_mfa_session_ok(user, sessão, org, super)`): RLS, has_perm e RPCs recusam tudo. Isentos: perfil com `pdv.kiosk`, service role, cron.
+  Edge Functions: `requireCaller` confere (`{allowMfaPending:true}` só em staff-mfa e log-access); improve-message/test-agent-profile
+  conferem à mão; Vercel: `mfaSessionOk` em `src/lib/admin-auth.ts` (requireAdmin/SuperAdmin, sefaz, zernio-media). Função NOVA que
+  valida usuário por conta própria tem de chamar `mfaSessionOk`. Front: `MfaGate` dentro do `RequireSession` (recarrega a página ao
+  confirmar; sessionStorage `megacrm_mfa_ok:<sid>`; aparelho em localStorage `megacrm_mfa_device`). Login com captcha Turnstile
+  (chave pública pela ação `config`); o Auth só passa a EXIGIR o captcha depois do script `loginseguro.py`. Teste: `pw_mfa.js`.
+- Perfil de sistema "Administrativo" (`20261204130000`): atendimento (todas as conversas), contatos sem excluir/exportar, contas a
+  pagar/receber ver/lançar/editar (sem baixa/estorno/transferência/cadastros), tarefas/agenda/lembretes, chat, e-mail, arquivos;
+  sócios e recadastramento só leitura. Escolhido à mão em Usuários.
+- Script `tools/seguranca_check.py` (VPS, só lê): login, usuários/admins, RLS, anon, buckets, portas, firewall, SSH, backups.

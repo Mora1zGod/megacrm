@@ -21,6 +21,7 @@ import { getAdminClient } from '../_shared/supabase-admin.ts';
 import { jsonResponse, preflight } from '../_shared/cors.ts';
 import { loadAppCredentials } from '../_shared/tenant-credentials.ts';
 import { callLLM, type LLMProvider } from '../_shared/llm.ts';
+import { MFA_PENDING, mfaSessionOk, tokenSessionId } from '../_shared/auth.ts';
 
 const HISTORY_LIMIT = 6;
 const MAX_DRAFT_CHARS = 2000;
@@ -48,6 +49,10 @@ Deno.serve(async (req) => {
   const meta = (userData.user.app_metadata ?? {}) as Record<string, unknown>;
   const orgId = typeof meta.org_id === 'string' ? meta.org_id : null;
   if (!orgId) return jsonResponse({ ok: false, error: 'Usuário sem organização.' }, { status: 403 });
+  // login com código (04/12/2026): sessão não confirmada não usa a função
+  if (!(await mfaSessionOk({ userId: userData.user.id, email: null, role: null, orgId, isSuperAdmin: meta.is_super_admin === true, sessionId: tokenSessionId(token) }))) {
+    return jsonResponse({ ok: false, error: MFA_PENDING }, { status: 401 });
+  }
 
   let body: Body;
   try {
