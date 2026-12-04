@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 // PDV — tipos, leitura (RLS só leitura) e chamadas às funções do banco (toda escrita é RPC: preço, saldo e caixa conferidos lá).
 // TEF: o navegador fala com o AGENTE LOCAL do caixa (http://127.0.0.1:7171) que conversa com o pinpad — contrato em docs/TEF-agente.md.
 import { getSupabase } from '@/lib/supabase';
@@ -58,10 +59,27 @@ export async function rpc<T>(fn: string, args: Record<string, unknown>): Promise
 // ------------------------------------------------------------------ agente TEF (pinpad)
 // O token de pareamento fica SÓ neste computador (o agente gera na instalação); nada de dado de cartão passa pelo CRM.
 const TOKEN_KEY = 'megacrm_tef_token';
+// Token do agente do caixa: UM só para TEF e impressora, gravado NA HORA em que é digitado (04/12/2026). Antes cada quadro tinha a sua
+// cópia e o "Salvar configurações" regravava o token velho (vazio) por cima do que tinha acabado de ser colado na impressora.
+const TOKEN_EVT = 'megacrm-tef-token';
 export const tefToken = {
   get: () => { try { return localStorage.getItem(TOKEN_KEY) ?? ''; } catch { return ''; } },
-  set: (v: string) => { try { if (v) localStorage.setItem(TOKEN_KEY, v); else localStorage.removeItem(TOKEN_KEY); } catch { /* sem armazenamento */ } },
+  set: (v: string) => {
+    const t = v.trim();
+    try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch { /* sem armazenamento */ }
+    try { window.dispatchEvent(new CustomEvent(TOKEN_EVT, { detail: t })); } catch { /* ok */ }
+  },
 };
+/** Campo do token ligado ao armazenamento: o que se digita já fica gravado e os dois quadros (TEF e impressora) mostram o mesmo. */
+export function useTefToken(): [string, (v: string) => void] {
+  const [v, setV] = useState(tefToken.get);
+  useEffect(() => {
+    const on = () => setV(tefToken.get());
+    window.addEventListener(TOKEN_EVT, on); window.addEventListener('storage', on);
+    return () => { window.removeEventListener(TOKEN_EVT, on); window.removeEventListener('storage', on); };
+  }, []);
+  return [v, (n: string) => { setV(n); tefToken.set(n); }];
+}
 export interface TefResult { approved: boolean; nsu?: string; auth?: string; brand?: string; installments?: number; receipt_customer?: string; receipt_merchant?: string; message?: string }
 async function tefCall<T>(base: string, path: string, body?: unknown, timeoutMs = 180_000): Promise<T> {
   const ctl = new AbortController();

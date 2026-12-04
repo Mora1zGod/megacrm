@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Download, Loader2, Plug, Printer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { tefToken } from './pdvApi';
+import { tefToken, useTefToken } from './pdvApi';
 import { agentUrl, printAgent } from './escpos';
 import { downloadCashierShortcut, printPrefs, printTest } from './receipts';
 
@@ -16,7 +16,7 @@ export function PrinterSection() {
   const [mode, setMode] = useState(printPrefs.mode());
   const [paper, setPaper] = useState(printPrefs.paper());
   const [auto, setAuto] = useState(printPrefs.auto());
-  const [token, setToken] = useState(tefToken.get());
+  const [token, setToken] = useTefToken();
   const [url, setUrl] = useState(agentUrl.get());
   const [busy, setBusy] = useState(false);
   const [list, setList] = useState<string[] | null>(null);
@@ -26,7 +26,7 @@ export function PrinterSection() {
 
   const setM = (m: 'agente' | 'navegador') => { setMode(m); printPrefs.setMode(m); };
   const connect = async () => {
-    tefToken.set(token.trim()); agentUrl.set(url); setBusy(true); setMsg(null);
+    agentUrl.set(url); setBusy(true); setMsg(null);
     try {
       const i = await printAgent.info(token.trim());
       if (!i.windows) { setMsg('O agente respondeu, mas este computador não é Windows: a impressão direta só funciona no Windows.'); return; }

@@ -19,7 +19,7 @@ import { PdvCaixa, POINT_ICON, RECARGA_KEY, TicketCheckDialog } from './PdvCaixa
 import { Chip, KpiTile, Menu, Panel } from './pdvUi';
 import { agentUrl, printAgent } from './escpos';
 import {
-  brl, cardCode, db, errText, fmtD, fmtT, METHOD_LABEL, rpc, tef, tefToken, todayAcre,
+  brl, cardCode, db, errText, fmtD, fmtT, METHOD_LABEL, rpc, tef, tefToken, todayAcre, useTefToken,
   type CardInfo, type PayMethod, type Point, type Product, type Sale, type Session, type Settings,
 } from './pdvApi';
 import { DEFAULT_TERMS, downloadCashierShortcut, printCancel, printClosing, printPrefs, printSale, printTest } from './receipts';
@@ -667,7 +667,7 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
   const [tefOn, setTefOn] = useState(settings?.tef_enabled ?? false);
   const [url, setUrl] = useState(settings?.tef_agent_url ?? 'http://127.0.0.1:7171');
   const [footer, setFooter] = useState(settings?.receipt_footer ?? '');
-  const [token, setToken] = useState(tefToken.get());
+  const [token, setToken] = useTefToken();
   const [tSale, setTSale] = useState(settings?.terms_sale ?? DEFAULT_TERMS.sale);
   const [tDay, setTDay] = useState(settings?.terms_dayuse ?? DEFAULT_TERMS.dayuse);
   const [tPark, setTPark] = useState(settings?.terms_parking ?? DEFAULT_TERMS.parking);
@@ -680,7 +680,7 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
     setBusy(true);
     try {
       await rpc('pdv_settings_save', { p: { dayuse_daily_capacity: cap, dayuse_days_ahead: Number(ahead) || 60, tef_enabled: tefOn, tef_agent_url: url, receipt_footer: footer, terms_sale: tSale, terms_dayuse: tDay, terms_parking: tPark, terms_card: tCard } });
-      tefToken.set(token.trim()); agentUrl.set(url);
+      agentUrl.set(url);
       if (await checkSaved(tefOn)) toast.success('Configurações salvas.');
       reload();
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
@@ -702,7 +702,7 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
     } catch (e) { setTefOn(!v); toast.error((e as Error).message); }
   };
   const ping = async () => {
-    tefToken.set(token.trim()); agentUrl.set(url); setTest('Testando…');
+    agentUrl.set(url); setTest('Testando…');
     try { const r = await tef.status(url); setTest(r.ok ? `Agente OK${r.version ? ` v${r.version}` : ''} · pinpad ${r.pinpad ?? '?'}${r.acquirer ? ` · ${r.acquirer}` : ''}` : 'Agente respondeu com erro'); }
     catch (e) { setTest((e as Error).message); }
     void st.check();
