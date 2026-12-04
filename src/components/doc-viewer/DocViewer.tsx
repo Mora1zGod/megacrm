@@ -138,7 +138,14 @@ function loadPdfjs() {
   return pdfjsPromise;
 }
 
-function PdfView({ url, zoom, setZoom }: { url: string; zoom: number; setZoom: (f: (z: number) => number) => void }) {
+// PDF só para LER (aceite do aditivo no portal, 04/12/2026): só o desenho, sem camada de texto — não dá para selecionar nem copiar.
+export function ProtectedPdf({ url, zoom: z, setZoom: sz }: { url: string; zoom?: number; setZoom?: (f: (z: number) => number) => void }) {
+  const [own, setOwn] = useState(1);
+  return <PdfView url={url} zoom={z ?? own} setZoom={sz ?? setOwn} noText light />;
+}
+export const clampZoom = clamp;
+
+function PdfView({ url, zoom, setZoom, noText = false, light = false }: { url: string; zoom: number; setZoom: (f: (z: number) => number) => void; noText?: boolean; light?: boolean }) {
   const [doc, setDoc] = useState<PdfDoc | null>(null);
   const [err, setErr] = useState(false);
   const [width, setWidth] = useState(0);
@@ -179,14 +186,14 @@ function PdfView({ url, zoom, setZoom }: { url: string; zoom: number; setZoom: (
   }, []);
   return (
     <div ref={scroller} onWheel={onWheel} className="h-full w-full overflow-auto overscroll-contain px-2 pb-6">
-      {err ? <Msg>Não foi possível abrir o PDF.</Msg>
-        : !doc || !width ? <div className="flex h-full items-center justify-center text-white"><Loader2 className="h-6 w-6 animate-spin" /></div>
-          : Array.from({ length: doc.numPages }, (_, i) => <PdfPage key={i} doc={doc} n={i + 1} fitWidth={Math.min(width - 16, 1000)} zoom={zoom} />)}
+      {err ? (light ? <p className="p-6 text-center text-sm text-[#b53a1d]">Não foi possível abrir o documento.</p> : <Msg>Não foi possível abrir o PDF.</Msg>)
+        : !doc || !width ? <div className={`flex h-full min-h-40 items-center justify-center ${light ? 'text-[#1b5fc8]' : 'text-white'}`}><Loader2 className="h-6 w-6 animate-spin" /></div>
+          : Array.from({ length: doc.numPages }, (_, i) => <PdfPage key={i} doc={doc} n={i + 1} fitWidth={Math.min(width - 16, 1000)} zoom={zoom} noText={noText} />)}
     </div>
   );
 }
 
-function PdfPage({ doc, n, fitWidth, zoom }: { doc: PdfDoc; n: number; fitWidth: number; zoom: number }) {
+function PdfPage({ doc, n, fitWidth, zoom, noText = false }: { doc: PdfDoc; n: number; fitWidth: number; zoom: number; noText?: boolean }) {
   const holder = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const textBox = useRef<HTMLDivElement>(null);
@@ -211,7 +218,7 @@ function PdfPage({ doc, n, fitWidth, zoom }: { doc: PdfDoc; n: number; fitWidth:
       const vp = page.getViewport({ scale });
       if (!alive) return;
       setSize({ w: vp.width, h: vp.height });
-      if (!visible || !canvas.current || !textBox.current) return;
+      if (!visible || !canvas.current || (!noText && !textBox.current)) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const c = canvas.current;
       c.width = Math.floor(vp.width * dpr);
@@ -223,7 +230,7 @@ function PdfPage({ doc, n, fitWidth, zoom }: { doc: PdfDoc; n: number; fitWidth:
       const rt = page.render({ canvasContext: ctx, viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined });
       task = rt;
       try { await rt.promise; } catch { return; }
-      if (!alive || !textBox.current) return;
+      if (noText || !alive || !textBox.current) return;
       const box = textBox.current;
       box.replaceChildren();
       box.style.setProperty('--scale-factor', String(scale));
@@ -232,11 +239,11 @@ function PdfPage({ doc, n, fitWidth, zoom }: { doc: PdfDoc; n: number; fitWidth:
       try { await layer.render(); } catch { /* cancelado */ }
     })();
     return () => { alive = false; task?.cancel(); tl?.cancel(); };
-  }, [doc, n, fitWidth, zoom, visible]);
+  }, [doc, n, fitWidth, zoom, visible, noText]);
   return (
     <div ref={holder} className="relative mx-auto my-3 bg-white shadow-lg" style={{ width: size?.w ?? fitWidth * zoom, height: size?.h ?? fitWidth * zoom * 1.414 }}>
       <canvas ref={canvas} className="absolute inset-0 select-none" />
-      <div ref={textBox} className="textLayer" />
+      {!noText && <div ref={textBox} className="textLayer" />}
     </div>
   );
 }

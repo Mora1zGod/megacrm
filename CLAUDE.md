@@ -1591,6 +1591,11 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   família do plano (Infinity/AMAI 10: só Regimento + Política; Infinity: pop-up do aditivo até aceitar) — no "modo equipe" o pop-up NÃO aparece
   (`addendum_pending: !m.staff && …`) e o `me` só é lido ao abrir o portal (recarregar depois de trocar o plano). Diagnóstico de um sócio:
   `tools/portal_socio.py <nº>` (VPS, só lê).
+- Pop-up do aditivo no portal (04/12/2026, modelos do Gabriel; `AddendumGate` em PortalApp.tsx): cartão com logo, desenho do documento,
+  "Aditivo Contratual" (computador, com Plano/Válido até/Pessoas) ou "Termo de Aditamento Contratual" (celular), "Visualizar termo completo",
+  caixa "Li e concordo…" e "Aceitar e continuar" (verde; azul-claro desabilitado). SEM Sair e sem fechar (Esc não fecha). O termo abre por
+  cima, na mesma página (`.addendum-view`): só o desenho das páginas (`ProtectedPdf` do DocViewer, SEM camada de texto = não seleciona/copia),
+  −/+ de zoom, "Voltar para o aceite"; sem clique direito/copiar/arrastar, Ctrl+S/P/C/A bloqueados, `@media print` esconde. Teste: `pw/pw_aditivo.js`.
 - Acesso por rede + usuários só pelo dono (04/12/2026, `20261204170000_acesso_rede_usuarios.sql`, tela Configurações → Equipe e acessos →
   Acesso por rede = `StaffNetworkSettings.tsx`, ações `net_*` da `staff-mfa`, só super admin): `organizations.staff_net_lock` (nasce desligado;
   ligar exige login com código ligado + ≥1 rede, e quem liga não pode ficar trancado) + `staff_net_allow` (IPs/faixas ≥ /24 do parque). Passa:

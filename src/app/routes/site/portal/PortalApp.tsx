@@ -6,8 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import qrcode from 'qrcode-generator';
 import {
-  ArrowLeftRight, ArrowRight, Bell, CalendarCheck, CalendarDays, CircleCheck, CreditCard, Headset, Menu, Camera, Car, ChevronRight, CircleAlert, Copy, Eye, EyeOff, FileCheck2, FileText, FolderOpen, Home, Loader2, Lock, LogOut,
-  IdCard, Mail, Printer, RefreshCw, ShieldCheck, Star, UserPlus, UserRound, Users, X,
+  ArrowLeft, ArrowLeftRight, ArrowRight, Bell, CalendarCheck, CalendarDays, CircleCheck, CreditCard, Headset, Menu, Camera, Car, ChevronRight, CircleAlert, Copy, Eye, EyeOff, FileCheck2, FileText, FolderOpen, Home, Loader2, Lock, LogOut,
+  IdCard, Mail, Printer, RefreshCw, ShieldCheck, Star, Undo2, UserPlus, UserRound, Users, X,
 } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
 import { brl, maskCpf, type SiteData } from '../siteApi';
@@ -16,7 +16,7 @@ import { useCaptcha } from '@/components/Captcha';
 import { publicHost, SITE_HOME } from '@/lib/publicHosts';
 import { printHtml, renderDocHtml, renderPolicyHtml, type DocTemplate } from '../../socios/docTemplates';
 import type { Dependent } from '../../socios/sociosShared';
-import { DocViewer } from '@/components/doc-viewer/DocViewer';
+import { DocViewer, ProtectedPdf, clampZoom } from '@/components/doc-viewer/DocViewer';
 
 const TOKEN_KEY = 'amai_portal_token';
 const DEVICE_KEY = 'amai_portal_device';
@@ -350,7 +350,7 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
           <Route path="*" element={<Navigate to="inicio" replace />} />
         </Routes>
       </div>
-      {me?.addendum_pending && <AddendumGate api={api} onDone={() => setMe((x) => (x ? { ...x, addendum_pending: false } : x))} onLogout={() => void logout()} />}
+      {me?.addendum_pending && <AddendumGate api={api} me={me} onDone={() => setMe((x) => (x ? { ...x, addendum_pending: false } : x))} />}
       <BottomNav portalBase={portalBase} active={active} me={me} passports={passports} current={current} switching={switching} onSwitch={switchTo} onLogout={logout} />
       </main>
       </div>
@@ -365,21 +365,55 @@ function pdfBlobUrl(b64: string) {
   return URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
 }
 
-// Termo de Aditamento do AMAI INFINITY: aparece UMA vez, por cima de tudo, até o associado aceitar (depois some do portal;
-// a data do aceite fica só no CRM — soc_addendum_acceptances). Sem baixar, sem fechar: aceitar ou sair.
-function AddendumGate({ api, onDone, onLogout }: { api: Api; onDone: () => void; onLogout: () => void }) {
+// Termo de Aditamento do AMAI INFINITY (tela nova 04/12/2026, modelos do Gabriel): pop-up por cima de tudo, SEM sair e sem fechar —
+// só aceitando. O PDF não aparece no pop-up: "Visualizar termo completo" abre o termo por cima, na mesma página (sem outra janela),
+// só o desenho das páginas (não dá para selecionar/copiar), sem baixar/imprimir. Depois do aceite some do portal; a data fica no CRM.
+function AddendumArt({ className = '' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 120 110" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id="adb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#5aa9ff" /><stop offset="1" stopColor="#1b5fc8" /></linearGradient>
+        <linearGradient id="adg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#3fd06a" /><stop offset="1" stopColor="#17a548" /></linearGradient>
+      </defs>
+      <rect x="10" y="14" width="62" height="80" rx="10" fill="#8cc4ff" transform="rotate(-10 41 54)" />
+      <rect x="24" y="8" width="64" height="84" rx="10" fill="url(#adb)" />
+      <path d="M32 12h44l10 10v62a6 6 0 0 1-6 6H32a6 6 0 0 1-6-6V18a6 6 0 0 1 6-6z" fill="#f4f8ff" />
+      <rect x="36" y="26" width="38" height="5" rx="2.5" fill="#2f7ae5" /><rect x="36" y="38" width="44" height="5" rx="2.5" fill="#2f7ae5" /><rect x="36" y="50" width="40" height="5" rx="2.5" fill="#2f7ae5" />
+      <path d="M38 76c4-8 7-8 8-2s4 4 7-2 5 0 6 2" fill="none" stroke="#1b5fc8" strokeWidth="2.6" strokeLinecap="round" />
+      <circle cx="88" cy="76" r="17" fill="url(#adg)" stroke="#fff" strokeWidth="3" />
+      <path d="M80 76l5.5 5.5L96 70" fill="none" stroke="#fff" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+const NO_COPY = { onContextMenu: (e: React.SyntheticEvent) => e.preventDefault(), onCopy: (e: React.SyntheticEvent) => e.preventDefault(), onCut: (e: React.SyntheticEvent) => e.preventDefault(), onDragStart: (e: React.SyntheticEvent) => e.preventDefault() };
+
+function AddendumGate({ api, me, onDone }: { api: Api; me: Me | null; onDone: () => void }) {
   const [doc, setDoc] = useState<{ title: string; url: string } | null>(null);
+  const [docErr, setDocErr] = useState<string | null>(null);
+  const [view, setView] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [tries, setTries] = useState(0);
+  const [zoom, setZoom] = useState(1);
   useEffect(() => {
     let url = '';
+    setDocErr(null);
     void api<{ title: string; pdf: string }>({ action: 'addendum_doc' }).then((r) => {
-      if (!r.ok) { setErr(r.error); return; }
+      if (!r.ok) { setDocErr(r.error); return; }
       url = pdfBlobUrl(r.pdf); setDoc({ title: r.title, url });
     });
     return () => { if (url) URL.revokeObjectURL(url); };
-  }, [api]);
+  }, [api, tries]);
+  // nada de salvar/imprimir/copiar pelo teclado enquanto o termo está na tela; Esc no termo volta para o aceite
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && ['s', 'p', 'c', 'a'].includes(e.key.toLowerCase())) e.preventDefault();
+      if (e.key === 'Escape' && view) setView(false);
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [view]);
   const accept = async () => {
     setBusy(true); setErr(null);
     const r = await api({ action: 'addendum_accept', agree: true });
@@ -387,24 +421,97 @@ function AddendumGate({ api, onDone, onLogout }: { api: Api; onDone: () => void;
     if (!r.ok) return setErr(r.error);
     onDone();
   };
-  if (!doc) return err ? null : <div className="fixed inset-0 z-[1000] grid place-items-center bg-[#0a2350]/80"><Loader2 className="h-8 w-8 animate-spin text-white" /></div>;
+  const m = me?.member;
+  const waves = (
+    <>
+      <span aria-hidden="true" className="pointer-events-none absolute -left-10 -top-12 h-32 w-48 rounded-[50%] bg-gradient-to-br from-[#2f8cff] to-[#1b5fc8] sm:h-36 sm:w-56" />
+      <span aria-hidden="true" className="pointer-events-none absolute -bottom-12 -left-8 h-24 w-56 rounded-[50%] bg-[#ffc700]" />
+      <span aria-hidden="true" className="pointer-events-none absolute -bottom-12 -right-10 h-28 w-60 rounded-[50%] bg-gradient-to-l from-[#1b8bff] to-[#5ab4ff]" />
+    </>
+  );
   return (
-    <DocViewer locked files={[{ url: doc.url, mime: 'application/pdf', name: doc.title }]} index={0} onClose={() => undefined}
-      footer={
-        <div className="border-t border-white/10 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-[#0a2350]">
-          <p className="font-display text-base font-bold">Termo de Aditamento — AMAI INFINITY</p>
-          <p className="text-sm text-[#12243d]/70">Leia o termo até o final. Para continuar no portal, confirme o aceite.</p>
-          <label className="mt-2 flex cursor-pointer items-start gap-2.5 text-sm font-semibold">
-            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[#1b5fc8]" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-            Li e aceito o Termo de Aditamento ao Instrumento Particular de Cessão de Direito de Uso — AMAI PASS INFINITY.
+    <div className="addendum-gate fixed inset-0 z-[1000] flex items-center justify-center overflow-y-auto bg-[#0a2350]/70 p-3 backdrop-blur-sm sm:p-6" role="dialog" aria-modal="true" aria-labelledby="ad-title" {...NO_COPY}>
+      <style>{'@media print{.addendum-gate,.addendum-view{display:none!important}} .addendum-gate,.addendum-view{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}'}</style>
+      <div className="relative my-auto w-full max-w-[460px] overflow-hidden rounded-[28px] border-2 border-white bg-gradient-to-b from-white to-[#eef5ff] px-5 pb-16 pt-6 text-[#0a2350] shadow-2xl sm:max-w-[780px] sm:px-10 sm:pb-20 sm:pt-7 [@media(max-height:760px)]:pb-12 [@media(max-height:760px)]:pt-4">
+        {waves}
+        <div className="relative">
+          <img src="/site/logo.png" alt="AMAI Park" className="mx-auto h-16 w-auto sm:h-20 [@media(max-height:760px)]:h-12" />
+          <div className="mt-4 flex flex-col items-center gap-4 text-center sm:flex-row sm:gap-7 sm:text-left">
+            <AddendumArt className="h-28 w-28 shrink-0 sm:h-36 sm:w-36 [@media(max-height:760px)]:h-24 [@media(max-height:760px)]:w-24" />
+            <div>
+              <h2 id="ad-title" className="font-display text-[28px] font-bold leading-tight sm:text-[34px]">
+                <span className="sm:hidden">Termo de Aditamento Contratual</span><span className="hidden sm:inline">Aditivo Contratual</span>
+              </h2>
+              <p className="mt-2 text-[15px] leading-snug text-[#12243d]/75 sm:text-[17px]">Confirme a leitura e o aceite do aditivo contratual para dar continuidade ao seu plano no AMAI PARK.</p>
+            </div>
+          </div>
+          {m && (
+            <dl className="mt-5 hidden grid-cols-3 divide-x divide-[#d3e2f0] rounded-2xl bg-[#e8f1fd] px-2 py-4 text-sm sm:grid">
+              {[
+                { icon: Star, t: 'Plano', v: m.plan ?? 'AMAI PASS INFINITY' },
+                { icon: CalendarDays, t: 'Válido até', v: m.valid_until ? fmtD(m.valid_until) : 'Vitalício' },
+                { icon: Users, t: 'Pessoas no plano', v: `${m.people ?? 1} pessoa(s)` },
+              ].map(({ icon: Icon, t: label, v }) => (
+                <div key={label} className="flex min-w-0 items-start gap-3 px-4">
+                  <Icon className="mt-0.5 h-6 w-6 shrink-0 text-[#1b5fc8]" strokeWidth={1.7} />
+                  <div className="min-w-0"><dt className="text-[#12243d]/70">{label}</dt><dd className="font-bold uppercase leading-tight">{v}</dd></div>
+                </div>
+              ))}
+            </dl>
+          )}
+          <button type="button" onClick={() => setView(true)} disabled={!doc}
+            className="mx-auto mt-5 flex w-full max-w-[520px] cursor-pointer items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[#7fb0ec] bg-white/70 px-4 py-3.5 text-lg font-bold text-[#1b5fc8] hover:bg-white disabled:cursor-wait disabled:opacity-60">
+            {doc ? <Eye className="h-6 w-6" /> : <Loader2 className="h-5 w-5 animate-spin" />}<span className="underline decoration-2 underline-offset-4">Visualizar termo completo</span>
+          </button>
+          {docErr && (
+            <p role="alert" className="mt-2 text-center text-sm font-semibold text-[#b53a1d]">
+              {docErr} <button type="button" className="underline" onClick={() => setTries((n) => n + 1)}>Tentar de novo</button>
+            </p>
+          )}
+          <label className="mx-auto mt-5 flex max-w-[520px] cursor-pointer items-start gap-3 text-[16px] sm:text-[17px]">
+            <input type="checkbox" className="mt-0.5 h-6 w-6 shrink-0 cursor-pointer accent-[#1b5fc8]" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+            <span>Li e concordo com os termos do aditivo.<span className="mt-0.5 block text-xs text-[#12243d]/60">Termo de Aditamento ao Instrumento Particular de Cessão de Direito de Uso — AMAI PASS INFINITY.</span></span>
           </label>
-          {err && <p role="alert" className="mt-2 text-sm font-semibold text-[#b53a1d]">{err}</p>}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" disabled={!agree || busy} onClick={() => void accept()} className={`${btnBlue} h-11 flex-1 px-6 disabled:opacity-50`}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Aceitar e continuar</button>
-            <button type="button" onClick={onLogout} className="h-11 rounded-full border border-[#d3e2f0] px-5 text-sm font-bold text-[#0a2350]">Sair</button>
+          {err && <p role="alert" className="mt-3 text-center text-sm font-semibold text-[#b53a1d]">{err}</p>}
+          <button type="button" disabled={!agree || busy} onClick={() => void accept()}
+            className="mx-auto mt-5 flex h-16 w-full max-w-[520px] cursor-pointer items-center justify-center gap-3 rounded-full bg-gradient-to-b from-[#2fbf4f] to-[#169a3c] text-xl font-bold text-white shadow-lg transition disabled:cursor-not-allowed disabled:from-[#a9bfe6] disabled:to-[#a9bfe6] disabled:shadow-none sm:text-2xl">
+            {busy ? <Loader2 className="h-6 w-6 animate-spin" /> : <CircleCheck className="h-8 w-8" strokeWidth={1.8} />}Aceitar e continuar
+          </button>
+        </div>
+      </div>
+
+      {view && doc && (
+        <div className="addendum-view fixed inset-0 z-[1010] flex items-center justify-center bg-[#0a2350]/60 sm:p-6" role="dialog" aria-modal="true" aria-label="Termo de Aditamento Contratual" {...NO_COPY}>
+          <div className="relative flex h-full w-full max-w-[920px] flex-col overflow-hidden bg-gradient-to-b from-[#f4f8ff] to-[#eaf2fd] sm:h-[94dvh] sm:rounded-[28px] sm:border-2 sm:border-white sm:shadow-2xl">
+            <span aria-hidden="true" className="pointer-events-none absolute -left-12 -top-14 h-28 w-48 rounded-[50%] bg-gradient-to-br from-[#2f8cff] to-[#1b5fc8]" />
+            <span aria-hidden="true" className="pointer-events-none absolute -right-12 -top-14 h-28 w-48 rounded-[50%] bg-[#ffc700]" />
+            <div className="relative shrink-0 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
+              <img src="/site/logo.png" alt="AMAI Park" className="mx-auto h-12 w-auto sm:h-14" />
+              <div className="mt-2 flex items-center gap-3">
+                <button type="button" onClick={() => setView(false)} aria-label="Voltar para o aceite" className="grid h-12 w-12 shrink-0 cursor-pointer place-items-center rounded-2xl border border-[#d3e2f0] bg-white text-[#0a2350] shadow-sm hover:bg-[#eef4fc]"><ArrowLeft className="h-6 w-6" /></button>
+                <h2 className="min-w-0 flex-1 border-l-2 border-[#d3e2f0] pl-3 font-display text-xl font-bold leading-tight text-[#0a2350] sm:text-2xl">Termo de Aditamento Contratual</h2>
+                <div className="flex shrink-0 items-center gap-1 rounded-2xl border border-[#d3e2f0] bg-white p-1 shadow-sm">
+                  <button type="button" aria-label="Diminuir" onClick={() => setZoom((z) => clampZoom(z / 1.25))} className="grid h-9 w-9 cursor-pointer place-items-center rounded-xl text-xl font-bold text-[#1b5fc8] hover:bg-[#eef4fc]">−</button>
+                  <button type="button" aria-label="Ampliar" onClick={() => setZoom((z) => clampZoom(z * 1.25))} className="grid h-9 w-9 cursor-pointer place-items-center rounded-xl text-xl font-bold text-[#1b5fc8] hover:bg-[#eef4fc]">+</button>
+                </div>
+              </div>
+              <p className="mt-3 flex items-center gap-3 rounded-2xl bg-[#dfeafb] px-4 py-2.5 text-sm text-[#12243d]/85 sm:text-[15px]">
+                <ShieldCheck className="h-7 w-7 shrink-0 text-[#1b5fc8]" />Visualização protegida. Este documento não pode ser copiado, impresso ou baixado.
+              </p>
+            </div>
+            <div className="relative mx-2 min-h-0 flex-1 overflow-hidden rounded-2xl bg-white/80 shadow-inner sm:mx-6">
+              <ProtectedPdf url={doc.url} zoom={zoom} setZoom={setZoom} />
+            </div>
+            <div className="relative shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 sm:px-6">
+              <button type="button" onClick={() => setView(false)}
+                className="mx-auto flex h-14 w-full max-w-[420px] cursor-pointer items-center justify-center gap-3 rounded-full bg-gradient-to-b from-[#2fbf4f] to-[#169a3c] text-lg font-bold text-white shadow-lg sm:text-xl">
+                <Undo2 className="h-6 w-6" />Voltar para o aceite
+              </button>
+            </div>
           </div>
         </div>
-      } />
+      )}
+    </div>
   );
 }
 
