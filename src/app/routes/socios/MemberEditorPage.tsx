@@ -121,14 +121,15 @@ export default function MemberEditorPage() {
 }
 
 // ------------------------------------------------------------------------------------------------ formulário do titular
-function HolderForm({ h, setH, isNew, canEdit, canCpf, onRevealCpf }: { h: Holder; setH: (h: Holder) => void; isNew: boolean; canEdit: boolean; canCpf: boolean; onRevealCpf?: () => void }) {
+function HolderForm({ h, setH, isNew, canEdit, canCpf, onRevealCpf }: { h: Holder; setH: React.Dispatch<React.SetStateAction<Holder>>; isNew: boolean; canEdit: boolean; canCpf: boolean; onRevealCpf?: () => void }) {
   const set = (k: keyof Holder) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setH({ ...h, [k]: e.target.value });
   async function cep() {
     const c = onlyDigits(h.address_cep);
     if (c.length !== 8) return;
     const r = await lookupCep(c).catch(() => null);
     if (!r) { toast.error('CEP não encontrado.'); return; }
-    setH({ ...h, address_street: h.address_street || r.street || '', address_district: h.address_district || r.district || '', address_city: r.city || h.address_city, address_uf: r.state || h.address_uf });
+    // 05/12/2026: usa o valor ATUAL do formulário — antes, o que a pessoa digitou enquanto o CEP era consultado (ex.: o número) sumia
+    setH((x) => ({ ...x, address_street: x.address_street || r.street || '', address_district: x.address_district || r.district || '', address_city: r.city || x.address_city, address_uf: r.state || x.address_uf }));
   }
   return (
     <div className="grid gap-4 @min-[1000px]/mem:grid-cols-2">
