@@ -395,7 +395,7 @@ type MissKey = 'birth' | 'rg' | 'address' | 'phone' | 'email';
 function profileMissing(f: ProfileRow | null, m: Member) {
   const miss: MissKey[] = [];
   if (!f || blank(f.holder_birth)) miss.push('birth');
-  if (!f || blank(f.holder_rg) || blank(f.holder_rg_issuer)) miss.push('rg');
+  // RG NÃO é obrigatório (05/12/2026, Gabriel): em vários estados a identidade nova usa só o CPF
   if (!f || digits(f.address_cep).length !== 8 || blank(f.address_street) || blank(f.address_number) || blank(f.address_district) || blank(f.address_city) || blank(f.address_uf)) miss.push('address');
   if (digits(m.holder_phone).replace(/^55(?=\d{10,11}$)/, '').length < 10) miss.push('phone');
   if (!EMAIL_RE.test(m.holder_email ?? '')) miss.push('email');
@@ -411,8 +411,9 @@ function validateHolder(h: Record<string, unknown>): HolderForm | string {
     phone: digits(h.phone).replace(/^55(?=\d{10,11}$)/, ''), email: clean(h.email, 254).toLowerCase(),
   };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(f.birth) || f.birth > dayInAcre(-365 * 16) || f.birth < '1900-01-01') return 'Confira sua data de nascimento.';
-  if (f.rg.replace(/[^0-9A-Z]/g, '').length < 4) return 'Informe o número do RG.';
-  if (f.rg_issuer.length < 2) return 'Informe o órgão emissor do RG (ex.: SSP/AC).';
+  // RG e órgão emissor são opcionais (identidade nova = só CPF); se escrever o RG, tem de ser um número de verdade
+  if (f.rg && f.rg.replace(/[^0-9A-Z]/g, '').length < 4) return 'Confira o número do RG (ou deixe em branco se a sua identidade usa só o CPF).';
+  if (!f.rg) f.rg_issuer = '';
   if (f.cep.length !== 8) return 'Informe o CEP (8 números).';
   if (f.street.length < 3) return 'Informe a rua.';
   if (!f.number) return 'Informe o número (ou S/N).';
@@ -425,7 +426,7 @@ function validateHolder(h: Record<string, unknown>): HolderForm | string {
 }
 function holderRow(f: HolderForm) {
   return {
-    holder_birth: f.birth, holder_rg: f.rg, holder_rg_issuer: f.rg_issuer, address_cep: f.cep, address_street: f.street, address_number: f.number,
+    holder_birth: f.birth, holder_rg: f.rg || null, holder_rg_issuer: f.rg_issuer || null, address_cep: f.cep, address_street: f.street, address_number: f.number,
     address_complement: f.complement || null, address_district: f.district, address_city: f.city, address_uf: f.uf, holder_phone: f.phone, holder_email: f.email,
     address: `${f.street}, ${f.number}${f.complement ? ` (${f.complement})` : ''} — ${f.district}, ${f.city}/${f.uf}`.slice(0, 300),
   };

@@ -1729,3 +1729,6 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - Portal: SEM "Não quero aderir agora". `me.addendum_pending` não olha mais 'recusado'; `addendum_decline` → 410; trava no servidor antes de 'payments': Infinity com aditivo sem assinatura recebe 423 em tudo (menos passports/switch_passport; modo equipe livre). Front: 423 reabre a tela. Atualização do plano ganhou 2 colunas no computador. Teste: scratchpad/pw/pw_confira.js e pw_plan4.js.
 - Botão da Atualização do plano (05/12/2026): não fica mais `disabled` quando falta dado — fica cinza, mostra "Falta: …" junto do botão
   (amarelo após marcar a declaração, vermelho após clicar) e o clique leva ao 1º campo vazio. Teste: `pw/pw_plan5.js`.
+- RG OPCIONAL no portal (05/12/2026, Gabriel: "tem locais que agora é só CPF"): `profileMissing` não conta mais o RG (não gera
+  `profile_pending`), `validateHolder` só confere o RG se ele vier preenchido (≥ 4 letras/números) e grava NULL quando vazio; sem RG o órgão
+  emissor é descartado. Tela: "RG (se tiver)" / "Órgão emissor (se tiver)", travado mostra "Não informado". No PDF a linha do RG fica em branco.

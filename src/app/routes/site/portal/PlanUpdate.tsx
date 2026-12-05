@@ -43,8 +43,8 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 // mesma validação do servidor (validateHolder)
 function formError(f: Form): string | null {
   if (!dateOk(f.birth)) return 'Confira sua data de nascimento (dd/mm/aaaa).';
-  if (f.rg.replace(/[^0-9A-Za-z]/g, '').length < 4) return 'Informe o número do RG.';
-  if (f.rg_issuer.trim().length < 2) return 'Informe o órgão emissor do RG (ex.: SSP/AC).';
+  // RG opcional (05/12/2026): identidade nova usa só o CPF
+  if (f.rg.trim() && f.rg.replace(/[^0-9A-Za-z]/g, '').length < 4) return 'Confira o número do RG (ou deixe em branco se a sua identidade usa só o CPF).';
   if (f.cep.replace(/\D/g, '').length !== 8) return 'Informe o CEP.';
   if (f.street.trim().length < 3) return 'Informe a rua.';
   if (!f.number.trim()) return 'Informe o número (ou S/N).';
@@ -270,9 +270,9 @@ export function PlanUpdateScreen({ api, onDone, onLogout }: { api: PortalApi; on
                 {open('birth') ? <Field label="Nascimento"><input className={inpSm} inputMode="numeric" placeholder="dd/mm/aaaa" value={f.birth} onChange={(e) => set('birth', maskDate(e.target.value))} /></Field>
                   : <Locked label="Nascimento" value={f.birth} />}
                 {open('rg') ? (<>
-                  <Field label="RG"><input className={inpSm} maxLength={20} value={f.rg} onChange={(e) => set('rg', e.target.value.toUpperCase())} /></Field>
-                  <Field label="Órgão emissor"><input className={inpSm} maxLength={20} placeholder="SSP/AC" value={f.rg_issuer} onChange={(e) => set('rg_issuer', e.target.value.toUpperCase())} /></Field>
-                </>) : (<><Locked label="RG" value={f.rg} /><Locked label="Órgão emissor" value={f.rg_issuer} /></>)}
+                  <Field label="RG (se tiver)"><input className={inpSm} maxLength={20} value={f.rg} onChange={(e) => set('rg', e.target.value.toUpperCase())} /></Field>
+                  <Field label="Órgão emissor (se tiver)"><input className={inpSm} maxLength={20} placeholder="SSP/AC" value={f.rg_issuer} onChange={(e) => set('rg_issuer', e.target.value.toUpperCase())} /></Field>
+                </>) : (<><Locked label="RG" value={f.rg || 'Não informado'} /><Locked label="Órgão emissor" value={f.rg_issuer || '—'} /></>)}
               </div>
               {open('address') ? (
                 <div className="grid gap-1.5 rounded-xl border border-dashed border-[#9cc0ef] bg-[#f7fbff] p-2 sm:gap-2.5 sm:p-3">
@@ -332,7 +332,7 @@ export function PlanUpdateScreen({ api, onDone, onLogout }: { api: PortalApi; on
                 </button>
               </div>
               {/* o que falta fica JUNTO do botão (fixo embaixo no celular): amarelo depois de marcar a declaração, vermelho depois de clicar */}
-              {missingHint && !d.staff && (agree || !needAd || err === missingHint) && <p role={err === missingHint ? 'alert' : 'status'} className={`mt-1 text-center text-[12px] font-semibold leading-tight sm:text-[13px] ${err === missingHint ? 'text-[#b53a1d]' : 'text-[#b45309]'}`}>Falta: {missingHint.replace(/^Informe /, '').replace(/^o /, '').replace(/^./, (c) => c.toUpperCase())}</p>}
+              {missingHint && !d.staff && (agree || !needAd || err === missingHint) && <p role={err === missingHint ? 'alert' : 'status'} className={`mt-1 text-center text-[12px] font-semibold leading-tight sm:text-[13px] ${err === missingHint ? 'text-[#b53a1d]' : 'text-[#b45309]'}`}>{/^Informe /.test(missingHint) ? `Falta: ${missingHint.replace(/^Informe (o |a |um )?/, '').replace(/^./, (c) => c.toUpperCase())}` : missingHint}</p>}
               {/* sem "não aderir agora" (05/12/2026, Gabriel): quem não assina não usa o portal e procura a Central de Atendimento */}
               {needAd && !d.staff && <p className="mt-0.5 text-center text-[11.5px] leading-tight text-[#5b6478] sm:text-[12.5px]">Sem assinar, o portal fica bloqueado. Dúvidas? Fale com a gente.</p>}
             </div>
