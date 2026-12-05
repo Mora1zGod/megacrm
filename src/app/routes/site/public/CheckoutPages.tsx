@@ -25,7 +25,7 @@ async function lookupCepFast(cep: string) {
 }
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, CircleCheck, Clock, Copy, CreditCard, FileText, Loader2, Lock, Pencil, QrCode, RefreshCw, ScanFace, Share2, ShieldCheck, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarDays, Check, CircleCheck, Clock, Copy, CreditCard, FileText, IdCard, Loader2, Lock, Mail, Pencil, Phone, QrCode, RefreshCw, ScanFace, Share2, ShieldCheck, UserRound, Users, X } from 'lucide-react';
 import { lookupCep } from '@/lib/cnpj-lookup';
 import {
   brl, callSite, cpfOk, dateOk, lastOrder, loadDraft, maskCep, maskCpf, maskDate, maskPhone, ORDER_STATUS, carneSplit, pixPrice, rememberedCpf, rememberOrder, orderTok, rememberOrderTok,
@@ -45,6 +45,16 @@ function Card({ children, className = '' }: { children: ReactNode; className?: s
 function Back({ to, onClick }: { to?: string; onClick?: () => void }) {
   const cls = 'mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[#1b5fc8] hover:underline';
   return to ? <Link className={cls} to={to}><ArrowLeft className="h-4 w-4" />Voltar</Link> : <button type="button" className={cls} onClick={onClick}><ArrowLeft className="h-4 w-4" />Voltar</button>;
+}
+
+// campo com o ícone numa caixa à esquerda (modelo novo do "Seus dados", 04/12/2026)
+function IconField({ icon: Icon, children, ...f }: { icon: typeof Users; id: string; label: string; required?: boolean; hint?: string | null; children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-3">
+      <span aria-hidden="true" className="mt-[26px] grid h-[46px] w-[46px] shrink-0 place-items-center rounded-2xl border border-[#d3e2f0] bg-gradient-to-b from-white to-[#eaf2fc] text-[#0a2350] shadow-[0_2px_6px_-3px_rgba(10,35,80,0.25)] sm:h-[48px] sm:w-[48px]"><Icon className="h-[22px] w-[22px]" strokeWidth={1.8} /></span>
+      <div className="min-w-0 flex-1"><Field {...f}>{children}</Field></div>
+    </div>
+  );
 }
 
 function useDraftPlan(data: SiteData) {
@@ -101,27 +111,30 @@ export function DadosPage({ base, data, content }: { base: string; data: SiteDat
   const deps = draft.people - 1;
   return (
     <CheckoutShell step={2} wide>
-      <Card>
+      <Card className="rounded-[2rem] shadow-[0_20px_50px_-28px_rgba(10,35,80,0.55)]">
         <Back onClick={() => { saveDraft({ ...draft, holder: h }); nav(fromConfira ? `${base}/comprar/confira` : `${base}#simular`); }} />
-        <h1 className="font-display text-2xl font-bold text-[#0a2350]">{content.checkout.titular_title}</h1>
-        <p className="mt-1.5 text-sm text-[#12243d]/65">{content.checkout.titular_text}</p>
+        <div className="flex flex-col items-center text-center">
+          <div className="flex items-center gap-3.5">
+            <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#2f7ae5] to-[#1b5fc8] text-white shadow-[0_8px_18px_-8px_rgba(27,95,200,0.8)] sm:h-16 sm:w-16"><IdCard className="h-8 w-8" strokeWidth={1.8} /></span>
+            <h1 className="font-display text-[34px] font-bold leading-none text-[#0a2350] sm:text-[40px]">{content.checkout.titular_title}</h1>
+          </div>
+          <p className="mt-3 max-w-md text-[15px] leading-snug text-[#12243d]/70 sm:text-base">{content.checkout.titular_text}</p>
+        </div>
         <div className="mt-6">
-          <div className="mb-6 flex items-start gap-3 rounded-[1.5rem] bg-[#e7f1fa] px-4 py-3.5">
-            <Users className="mt-0.5 h-5 w-5 shrink-0 text-[#1b5fc8]" />
+          <div className="mb-6 flex items-center gap-4 rounded-[1.5rem] bg-gradient-to-br from-[#eaf3fd] to-[#dceafb] px-4 py-4 sm:px-5">
+            <Users className="h-11 w-11 shrink-0 text-[#1b5fc8]" strokeWidth={1.7} />
             <div className="min-w-0">
-              <p className="text-sm font-bold text-[#0a2350]">Você (titular){deps > 0 ? ` + ${deps} ${deps === 1 ? 'dependente' : 'dependentes'}` : ''}</p>
-              {content.checkout.dependents_note && <p className="mt-0.5 text-xs leading-snug text-[#12243d]/60">{content.checkout.dependents_note}</p>}
+              <p className="font-display text-lg font-bold leading-tight text-[#0a2350]">Você (titular){deps > 0 ? ` + ${deps} ${deps === 1 ? 'dependente' : 'dependentes'}` : ''}</p>
+              {content.checkout.dependents_note && <p className="mt-1 text-[13px] leading-snug text-[#12243d]/65">{content.checkout.dependents_note}</p>}
             </div>
           </div>
           <form className="flex flex-col gap-5" noValidate onSubmit={submit}>
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              <Field id="nome" label="Nome completo" required hint={err('name')}><input id="nome" className={`${inputCls} uppercase`} autoComplete="name" autoCapitalize="characters" value={h.name} onChange={(e) => set('name', e.target.value.toUpperCase())} /></Field>
-              <Field id="email" label="Endereço eletrônico (e-mail)" required hint={err('email')}><input id="email" type="email" className={inputCls} autoComplete="email" value={h.email} onChange={(e) => set('email', e.target.value)} /></Field>
-            </div>
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
-              <Field id="cpf" label="CPF" required hint={err('cpf')}><input id="cpf" className={inputCls} inputMode="numeric" placeholder="000.000.000-00" value={h.cpf} onChange={(e) => set('cpf', maskCpf(e.target.value))} /></Field>
-              <Field id="telefone" label="Celular" required hint={err('phone')}><input id="telefone" className={inputCls} inputMode="numeric" autoComplete="tel" placeholder="(68) 99999-9999" value={h.phone} onChange={(e) => set('phone', maskPhone(e.target.value))} /></Field>
-              <Field id="dataNascimento" label="Nascimento" required hint={err('birth')}><input id="dataNascimento" className={inputCls} inputMode="numeric" autoComplete="bday" placeholder="dd/mm/aaaa" value={h.birth} onChange={(e) => set('birth', maskDate(e.target.value))} /></Field>
+              <IconField icon={UserRound} id="nome" label="Nome completo" required hint={err('name')}><input id="nome" className={`${inputCls} uppercase`} autoComplete="name" autoCapitalize="characters" placeholder="Ex.: JOÃO DA SILVA" value={h.name} onChange={(e) => set('name', e.target.value.toUpperCase())} /></IconField>
+              <IconField icon={Mail} id="email" label="E-mail" required hint={err('email')}><input id="email" type="email" className={inputCls} autoComplete="email" placeholder="Ex.: seuemail@exemplo.com" value={h.email} onChange={(e) => set('email', e.target.value)} /></IconField>
+              <IconField icon={IdCard} id="cpf" label="CPF" required hint={err('cpf')}><input id="cpf" className={inputCls} inputMode="numeric" placeholder="000.000.000-00" value={h.cpf} onChange={(e) => set('cpf', maskCpf(e.target.value))} /></IconField>
+              <IconField icon={Phone} id="telefone" label="Celular" required hint={err('phone')}><input id="telefone" className={inputCls} inputMode="numeric" autoComplete="tel" placeholder="(68) 99999-9999" value={h.phone} onChange={(e) => set('phone', maskPhone(e.target.value))} /></IconField>
+              <IconField icon={CalendarDays} id="dataNascimento" label="Nascimento" required hint={err('birth')}><input id="dataNascimento" className={inputCls} inputMode="numeric" autoComplete="bday" placeholder="dd/mm/aaaa" value={h.birth} onChange={(e) => set('birth', maskDate(e.target.value))} /></IconField>
             </div>
             {card && (
               <fieldset className="flex flex-col gap-5 rounded-[1.5rem] border border-[#d3e2f0] p-4 sm:p-5">
@@ -146,7 +159,7 @@ export function DadosPage({ base, data, content }: { base: string; data: SiteDat
               </fieldset>
             )}
             {touched && Object.keys(errs).length > 0 && <p role="alert" className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm font-semibold text-[#b53a1d]">Confira os campos destacados.</p>}
-            <button type="submit" className={`mt-2 ${btnYellow}`}>Continuar<ArrowRight className="h-4 w-4" /></button>
+            <button type="submit" className={`mt-2 ${btnYellow} h-16 text-xl shadow-[0_10px_24px_-12px_rgba(246,198,14,0.9)]`}>Continuar<ArrowRight className="h-6 w-6" /></button>
           </form>
         </div>
       </Card>

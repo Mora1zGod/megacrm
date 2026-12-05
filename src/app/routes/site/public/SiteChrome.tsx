@@ -191,15 +191,55 @@ export function Stepper({ step }: { step: 1 | 2 | 3 }) {
   );
 }
 
-// Fundo das etapas 2/3 e do pedido
+// Fundo das etapas 2/3 e do pedido. Com `step` (Seus dados / Confira), modelo novo do Gabriel (04/12/2026): foto do parque no topo
+// com o logo grande (celular), etapas numa pílula branca e o cartão subindo por cima da foto.
 export function CheckoutShell({ step, children, wide }: { step?: 1 | 2 | 3; children: ReactNode; wide?: boolean }) {
+  if (!step) {
+    return (
+      <div className="min-h-[60vh] bg-[#e7f1fa] py-8 sm:py-12">
+        <div className="mx-auto w-full max-w-5xl px-5 sm:px-8">
+          <div className={`mx-auto flex flex-col gap-6 ${wide ? 'max-w-2xl' : 'max-w-xl'}`}>{children}</div>
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className="min-h-[60vh] bg-[#e7f1fa] py-8 sm:py-12">
-      <div className="mx-auto w-full max-w-5xl px-5 sm:px-8">
-        {step && <div className="mb-6 flex justify-center"><Stepper step={step} /></div>}
-        <div className={`mx-auto flex flex-col gap-6 ${wide ? 'max-w-2xl' : 'max-w-xl'}`}>{children}</div>
+    <div className="relative min-h-[60vh] bg-[#e7f1fa] pb-10 sm:pb-14">
+      <div aria-hidden="true" className="absolute inset-x-0 top-0 h-[300px] overflow-hidden sm:h-[340px]">
+        <div className="absolute inset-0 bg-[#1676e8] bg-[url(/site/img/complexo-toboaguas.jpg)] bg-cover bg-[position:center_28%] sm:bg-[position:center_58%]" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#0a4fc4]/25 via-transparent to-[#e7f1fa]" />
+      </div>
+      <div className="relative mx-auto w-full max-w-5xl px-4 pt-5 sm:px-8 sm:pt-10">
+        <img src="/site/logo.png" alt="AMAI Park" className="mx-auto h-[92px] w-auto [filter:brightness(0)_invert(1)_drop-shadow(0_4px_10px_rgba(0,40,110,0.45))] sm:hidden" />
+        <div className={`mx-auto mt-3 flex flex-col gap-6 sm:mt-0 ${wide ? 'max-w-2xl' : 'max-w-xl'}`}>
+          <div className="flex justify-center"><div className="rounded-full bg-white/95 px-2 py-1.5 shadow-[0_6px_20px_-10px_rgba(10,35,80,0.5)]"><Stepper step={step} /></div></div>
+          {children}
+        </div>
       </div>
     </div>
+  );
+}
+
+// Rodapé curto das etapas da compra (no lugar do rodapé completo): logo · frase · endereço · telefone
+export function CheckoutFooter({ base, tagline, address, phone }: { base: string; tagline: string; address: string | null; phone: string | null }) {
+  const tel = phone ? telHref(phone) : null;
+  const circle = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/40 text-white';
+  return (
+    <footer className="bg-[radial-gradient(ellipse_90%_100%_at_50%_0%,#0b56c9,#002a6b_80%)] text-white">
+      <div className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-8">
+        <div className="flex items-center gap-5">
+          <Link to={base || '/'} aria-label="Início" className="shrink-0"><img src="/site/logo.png" alt="AMAI Park" className="h-14 w-auto [filter:brightness(0)_invert(1)] sm:h-16" /></Link>
+          {tagline && <p className="border-l border-white/30 pl-5 text-sm leading-snug text-white/90 sm:text-[15px]">{tagline}</p>}
+        </div>
+        {(address || phone) && (
+          <div className="mt-6 grid gap-4 border-t border-white/15 pt-5 text-sm text-white/90 sm:grid-cols-2">
+            {address && <p className="flex items-center gap-3"><span className={circle}><MapPin className="h-5 w-5" /></span><span className="min-w-0 leading-snug">{address}</span></p>}
+            {phone && <p className="flex items-center gap-3 sm:justify-end"><span className={circle}><Phone className="h-5 w-5" /></span>{tel ? <a href={tel} className="text-lg font-bold">{phone}</a> : <span className="text-lg font-bold">{phone}</span>}</p>}
+          </div>
+        )}
+        <p className="mt-5 text-center text-xs text-white/55">© {new Date().getFullYear()} AMAI Park. Todos os direitos reservados.</p>
+      </div>
+    </footer>
   );
 }
 

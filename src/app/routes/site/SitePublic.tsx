@@ -8,7 +8,7 @@ import { Eye } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
 import { callSite, type SiteData, type SitePlan } from './siteApi';
 import { planTokens, safeMedia, withDefaults, type SiteContent } from './siteContent';
-import { Footer, Header } from './public/SiteChrome';
+import { CheckoutFooter, Footer, Header } from './public/SiteChrome';
 import { PrimePage } from './public/PrimePage';
 import { ConfiraPage, DadosPage, MinhasComprasPage, PedidoPage, RetornoPage } from './public/CheckoutPages';
 import { AtracoesPage, ContatoPage, DocPage, FaqPage, OParquePage } from './public/InfoPages';
@@ -84,6 +84,7 @@ export default function SitePublic({ hostSlug }: { hostSlug?: string } = {}) {
   const home = base || '/';
   const logo = safeMedia(content.appearance.logo) ?? '/site/logo.png';
   const s = data.site;
+  const funnel = /\/comprar\/(dados|confira)\/?$/.test(pathname);
   const vis = content.pages;
   // rodapé no modelo de amaipark.com: só os documentos (o menu do topo já leva às páginas)
   const footerLinks = [
@@ -113,7 +114,8 @@ export default function SitePublic({ hostSlug }: { hostSlug?: string } = {}) {
           <Eye className="h-4 w-4" />{previewErr ?? 'Prévia do rascunho — o público ainda vê a versão publicada.'}
         </div>
       )}
-      <Header base={base} logo={logo} whatsapp={s.sales_whatsapp} portal={!!data.portal} />
+      {/* etapas da compra (Seus dados / Confira): no celular sem a barra branca — o logo vai grande na foto do topo (04/12/2026) */}
+      <div className={funnel ? 'hidden sm:block' : ''}><Header base={base} logo={logo} whatsapp={s.sales_whatsapp} portal={!!data.portal} /></div>
       <Routes>
         <Route index element={prime} />
         <Route path="amai-prime" element={page('amai_prime', prime)} />
@@ -134,9 +136,9 @@ export default function SitePublic({ hostSlug }: { hostSlug?: string } = {}) {
         <Route path="termos" element={<Navigate to={`${base}/regimento`} replace />} />
         <Route path="*" element={<Navigate to={home} replace />} />
       </Routes>
-      <Footer base={base} logo={logo} tagline={content.footer.tagline} whatsapp={s.sales_whatsapp} address={s.address} links={footerLinks}
+      {funnel ? <CheckoutFooter base={base} tagline={content.footer.tagline} address={s.address} phone={content.footer.phone || null} /> : <Footer base={base} logo={logo} tagline={content.footer.tagline} whatsapp={s.sales_whatsapp} address={s.address} links={footerLinks}
         phone={content.footer.phone || null} email={s.sales_email} social={s.social ?? null}
-        companyDoc={s.company_doc ? (/^[\d./\s-]+$/.test(s.company_doc) ? `AMAI PARK LTDA — CNPJ ${s.company_doc.trim()}` : s.company_doc) : 'AMAI PARK LTDA — CNPJ 45.216.669/0001-53'} />
+        companyDoc={s.company_doc ? (/^[\d./\s-]+$/.test(s.company_doc) ? `AMAI PARK LTDA — CNPJ ${s.company_doc.trim()}` : s.company_doc) : 'AMAI PARK LTDA — CNPJ 45.216.669/0001-53'} />}
       <Tracking ga4={s.ga4_id ?? null} pixel={s.meta_pixel_id ?? null} privacyTo={vis.privacidade.visible ? `${base}/privacidade` : null} />
     </div>
   );
