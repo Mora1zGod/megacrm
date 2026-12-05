@@ -700,54 +700,78 @@ function CashMoveDialog({ session, point, onClose }: { session: Session; point: 
   );
 }
 
+// Fechamento CEGO (05/12/2026): o operador conta a gaveta sem ver quanto deveria ter; o banco confere. Diferença acima do limite
+// (PDV → Configurações) pede justificativa e, para quem só vende, o supervisor (cartão ou PIN). Parcial com o esperado: só supervisor.
 function CloseDialog({ session, point, onClose, onClosed }: { session: Session; point: Point; onClose: () => void; onClosed: () => void }) {
+  const canManage = usePermission().can('pdv.manage');
   const [sum, setSum] = useState<Summary | null>(null);
   const [counted, setCounted] = useState('');
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Summary | null>(null);
+  const [need, setNeed] = useState<{ mismatch: boolean; needs_supervisor: boolean; difference_cents?: number; limit_cents?: number } | null>(null);
+  const [auth, setAuth] = useState(false);
   useEffect(() => { void rpc<Summary>('pdv_session_summary', { p_session: session.id }).then(setSum).catch((e) => toast.error((e as Error).message)); }, [session.id]);
-  const close = async () => {
+  const close = async (token?: string) => {
     setBusy(true);
     try {
-      setDone(await rpc<Summary>('pdv_session_close', { p_session: session.id, p_counted_cents: parseBRL(counted) ?? 0, p_notes: notes }));
+      const r = await rpc<Summary & { ok?: boolean; mismatch?: boolean; needs_supervisor?: boolean; needs_note?: boolean; limit_cents?: number }>('pdv_session_close',
+        { p_session: session.id, p_counted_cents: parseBRL(counted) ?? 0, p_notes: notes, p_auth: token ?? null });
+      if (r && r.ok === false) {
+        // quem só vende NÃO fica sabendo de quanto é a diferença (o banco nem manda) — só que não bate
+        setNeed((n) => ({ mismatch: !!r.mismatch || !!n?.mismatch, needs_supervisor: !!r.needs_supervisor, difference_cents: r.difference_cents, limit_cents: r.limit_cents }));
+        if (!r.needs_note && r.needs_supervisor) setAuth(true);
+        return;
+      }
+      setDone(r);
       void printClosing(session.id).catch((e) => toast.error((e as Error).message));
     }
     catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   };
   const s = done ?? sum;
+  const diffTxt = (d: number) => `${d > 0 ? 'sobra' : 'falta'} de ${brl(Math.abs(d))}`;
   return (
     <Dialog open onClose={() => { if (done) onClosed(); onClose(); }} title={done ? 'Caixa fechado' : `Fechar caixa — ${point.name}`} widthClass="max-w-lg">
       {!s ? <Loader2 className="mx-auto h-6 w-6 animate-spin" /> : (
         <div className="grid gap-3 text-sm">
-          <div className="grid grid-cols-2 gap-2">
-            <Kpi label="Vendas" value={String(s.sales)} /><Kpi label="Total vendido" value={brl(s.total_cents)} />
-          </div>
-          <ul className="divide-y divide-[var(--color-border-soft,var(--color-border-card))] rounded-xl border border-[var(--color-border-card)] px-3">
-            {Object.entries(s.by_method).map(([m, c]) => <li key={m} className="flex justify-between py-2"><span>{METHOD_LABEL[m as PayMethod] ?? m}</span><b className="tabular-nums">{brl(c ?? 0)}</b></li>)}
-            {!Object.keys(s.by_method).length && <li className="py-2 text-[var(--color-text-muted)]">Nenhuma venda.</li>}
-          </ul>
-          <div className="rounded-xl bg-[var(--color-surface-hover)] p-3">
-            <p className="flex justify-between"><span>Fundo de troco</span><span className="tabular-nums">{brl(s.opening_cents)}</span></p>
-            <p className="flex justify-between"><span>+ Dinheiro das vendas</span><span className="tabular-nums">{brl(s.cash_sales_cents)}</span></p>
-            <p className="flex justify-between"><span>+ Suprimentos</span><span className="tabular-nums">{brl(s.suprimento_cents)}</span></p>
-            <p className="flex justify-between"><span>− Sangrias</span><span className="tabular-nums">{brl(s.sangria_cents)}</span></p>
-            <p className="mt-1 flex justify-between border-t border-[var(--color-border-card)] pt-1 font-semibold"><span>Dinheiro esperado na gaveta</span><span className="tabular-nums">{brl(s.expected_cash_cents)}</span></p>
-          </div>
-          {done ? (
+          {done ? (<>
+            <div className="grid grid-cols-2 gap-2">
+              <Kpi label="Vendas" value={String(s.sales)} /><Kpi label="Total vendido" value={brl(s.total_cents)} />
+            </div>
+            <ul className="divide-y divide-[var(--color-border-soft,var(--color-border-card))] rounded-xl border border-[var(--color-border-card)] px-3">
+              {Object.entries(s.by_method).map(([m, c]) => <li key={m} className="flex justify-between py-2"><span>{METHOD_LABEL[m as PayMethod] ?? m}</span><b className="tabular-nums">{brl(c ?? 0)}</b></li>)}
+              {!Object.keys(s.by_method).length && <li className="py-2 text-[var(--color-text-muted)]">Nenhuma venda.</li>}
+            </ul>
+            <div className="rounded-xl bg-[var(--color-surface-hover)] p-3">
+              <p className="flex justify-between"><span>Fundo de troco</span><span className="tabular-nums">{brl(s.opening_cents)}</span></p>
+              <p className="flex justify-between"><span>+ Dinheiro das vendas</span><span className="tabular-nums">{brl(s.cash_sales_cents)}</span></p>
+              <p className="flex justify-between"><span>+ Suprimentos</span><span className="tabular-nums">{brl(s.suprimento_cents)}</span></p>
+              <p className="flex justify-between"><span>− Sangrias</span><span className="tabular-nums">{brl(s.sangria_cents)}</span></p>
+              <p className="mt-1 flex justify-between border-t border-[var(--color-border-card)] pt-1 font-semibold"><span>Dinheiro esperado na gaveta</span><span className="tabular-nums">{brl(s.expected_cash_cents)}</span></p>
+            </div>
             <p className={`rounded-xl p-3 text-center text-base font-bold ${(done.difference_cents ?? 0) === 0 ? 'text-[var(--color-success)]' : 'text-[var(--color-error)]'}`}>
-              Contado {brl(done.counted_cents ?? 0)} · {(done.difference_cents ?? 0) === 0 ? 'caixa conferido' : `${(done.difference_cents ?? 0) > 0 ? 'sobra' : 'falta'} de ${brl(Math.abs(done.difference_cents ?? 0))}`}
+              Contado {brl(done.counted_cents ?? 0)} · {(done.difference_cents ?? 0) === 0 ? 'caixa conferido' : diffTxt(done.difference_cents ?? 0)}
             </p>
-          ) : (<>
+            <Button variant="outline" onClick={() => void printClosing(session.id).catch((e) => toast.error((e as Error).message))}><Printer className="h-4 w-4" />Imprimir fechamento de novo</Button>
+          </>) : (<>
+            <div className="grid grid-cols-2 gap-2"><Kpi label="Vendas no caixa" value={String(s.sales)} /><Kpi label="Aberto com fundo de" value={brl(s.opening_cents)} /></div>
+            <p className="rounded-xl bg-[var(--color-surface-hover)] p-3 text-xs text-[var(--color-text-secondary)]">Conte <b>todo o dinheiro da gaveta</b> (fundo + vendas em dinheiro + suprimentos − sangrias) e digite abaixo. O sistema confere sozinho e mostra o resultado depois de fechar.</p>
             <label className="text-xs text-[var(--color-text-secondary)]">Dinheiro contado na gaveta
               <input className={`${field} mt-1 h-12 text-center text-xl font-bold`} inputMode="numeric" placeholder="R$ 0,00" value={counted} onChange={(e) => setCounted(maskMoney(e.target.value))} autoFocus /></label>
-            <input className={field} placeholder="Observação (opcional)" maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />
-            <Button size="lg" loading={busy} disabled={!counted} onClick={() => void close()}>Fechar caixa</Button>
-            <Button variant="outline" onClick={() => void printClosing(session.id).catch((e) => toast.error((e as Error).message))}><Printer className="h-4 w-4" />Imprimir parcial do caixa</Button>
+            {need && (
+              <p role="alert" className="rounded-xl bg-[rgba(239,68,68,0.1)] p-3 text-sm font-semibold text-[var(--color-error)]">
+                {need.difference_cents != null ? `Deu ${diffTxt(need.difference_cents)} (limite ${brl(need.limit_cents ?? 0)}). ` : 'O valor contado não bate com o sistema. '}
+                Conte de novo com calma{need.needs_supervisor ? ' e chame o supervisor para fechar' : ''}; se a diferença continuar, escreva o motivo.
+              </p>
+            )}
+            <input className={field} placeholder={need?.mismatch ? 'Motivo da diferença (obrigatório se não bater)' : 'Observação (opcional)'} maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <Button size="lg" loading={busy} disabled={!counted} onClick={() => void close()}>{need?.needs_supervisor ? 'Fechar com o supervisor' : 'Fechar caixa'}</Button>
+            {canManage && <Button variant="outline" onClick={() => void printClosing(session.id).catch((e) => toast.error((e as Error).message))}><Printer className="h-4 w-4" />Imprimir parcial do caixa</Button>}
           </>)}
-          {done && <Button variant="outline" onClick={() => void printClosing(session.id).catch((e) => toast.error((e as Error).message))}><Printer className="h-4 w-4" />Imprimir fechamento de novo</Button>}
         </div>
       )}
+      {auth && need && <SupervisorAuth action="fechamento" title="Fechar o caixa" 
+        onClose={() => setAuth(false)} onAuthorized={(t) => { setAuth(false); void close(t); }} />}
     </Dialog>
   );
 }

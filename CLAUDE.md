@@ -1684,3 +1684,9 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   `discount_authorized_by/discount_auth_method` (trigger `zz_pdv_sale_disc_auth`). Cartão = `pdv_supervisor_cards` (só SHA-256 org+código;
   cartão de cliente não serve; cartão errado 5x = operador 15 min sem tentar por cartão). Supervisor cadastra o PRÓPRIO cartão em PDV →
   Configurações → Supervisor. Teste: `pw/pw_supauth.js`.
+- Fechamento de caixa CEGO (05/12/2026, `20261205020000_pdv_fechamento_cego.sql`, `CloseDialog` em PdvCaixa.tsx): o operador conta a
+  gaveta sem ver o esperado (resumo só depois de fechar; "Imprimir parcial" só para pdv.manage). Diferença acima de
+  `pdv_settings.close_diff_limit_cents` (padrão R$ 10) → `pdv_session_close(…, p_auth)` devolve `{ok:false, mismatch, needs_note,
+  needs_supervisor}` SEM o valor para quem só vende; pede o motivo e o supervisor (vale 'fechamento'). Depois do 1º "não bate"
+  (`pdv_sessions.close_mismatch_at`), qualquer nova tentativa de quem só vende exige o supervisor (não dá para chutar valores).
+  Grava `diff_authorized_by/diff_auth_method`. Teste: `pw/pw_fech.js`.

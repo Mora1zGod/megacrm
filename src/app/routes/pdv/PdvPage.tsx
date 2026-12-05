@@ -598,6 +598,7 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
   const [pinOn, setPinOn] = useState(!!settings?.cancel_pin_enabled);
   const [maxMin, setMaxMin] = useState(String(settings?.cancel_max_minutes ?? 0));
   const [discSup, setDiscSup] = useState(settings?.discount_needs_supervisor !== false);
+  const [diffLim, setDiffLim] = useState(maskMoney(String(settings?.close_diff_limit_cents ?? 1000)));
   const [tSale, setTSale] = useState(settings?.terms_sale ?? DEFAULT_TERMS.sale);
   const [tDay, setTDay] = useState(settings?.terms_dayuse ?? DEFAULT_TERMS.dayuse);
   const [tPark, setTPark] = useState(settings?.terms_parking ?? DEFAULT_TERMS.parking);
@@ -609,7 +610,7 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
     setBusy(true);
     try {
       await rpc('pdv_settings_save', { p: { dayuse_daily_capacity: cap, dayuse_days_ahead: Number(ahead) || 60, receipt_footer: footer,
-        cancel_pin_enabled: pinOn, discount_needs_supervisor: discSup, cancel_max_minutes: Math.min(1440, Math.max(0, Number(maxMin) || 0)),
+        cancel_pin_enabled: pinOn, discount_needs_supervisor: discSup, close_diff_limit_cents: parseBRL(diffLim) ?? 1000, cancel_max_minutes: Math.min(1440, Math.max(0, Number(maxMin) || 0)),
         terms_sale: tSale, terms_dayuse: tDay, terms_parking: tPark, terms_card: tCard, terms_food: tFood } });
       toast.success('Configurações salvas.');
       reload();
@@ -650,6 +651,9 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
               <input type="checkbox" className="h-5 w-5" checked={pinOn} onChange={(e) => setPinOn(e.target.checked)} /></label>
             <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border-card)] p-3"><span><b>Desconto só com autorização do supervisor</b><span className="block text-xs text-[var(--color-text-secondary)]">Ao cobrar com desconto, o supervisor encosta o cartão (ou digita o PIN) para aquele valor. A venda guarda quem autorizou. Desligado: qualquer operador dá desconto.</span></span>
               <input type="checkbox" className="h-5 w-5" checked={discSup} onChange={(e) => setDiscSup(e.target.checked)} /></label>
+            <label className={lbl}>Fechamento de caixa: diferença aceita sem o supervisor (R$)
+              <input className={`${field} max-w-[200px]`} inputMode="numeric" value={diffLim} onChange={(e) => setDiffLim(maskMoney(e.target.value))} />
+              <span className="font-normal text-[var(--color-text-muted)]">O operador conta a gaveta sem ver o valor esperado. Sobra ou falta acima disso pede o motivo e o supervisor (cartão ou PIN).</span></label>
             <label className={lbl}>Prazo para cancelar (minutos depois da venda · 0 = enquanto o caixa estiver aberto)
               <input className={`${field} max-w-[200px]`} inputMode="numeric" value={maxMin} onChange={(e) => setMaxMin(e.target.value.replace(/\D/g, '').slice(0, 4))} /></label>
             <SupervisorCard />

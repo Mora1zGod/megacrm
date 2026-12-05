@@ -11,7 +11,7 @@ const field = 'h-10 w-full rounded-[var(--radius-control)] border border-[var(--
 type Result = { ok: boolean; token?: string; supervisor?: string; error?: string };
 
 export function SupervisorAuth({ action, amountCents, title, onAuthorized, onClose }: {
-  action: 'cancelar' | 'desconto'; amountCents?: number | null; title?: string;
+  action: 'cancelar' | 'desconto' | 'fechamento'; amountCents?: number | null; title?: string;
   onAuthorized: (token: string, supervisor: string) => void; onClose: () => void;
 }) {
   const [mode, setMode] = useState<'cartao' | 'pin'>('cartao');
@@ -50,7 +50,7 @@ export function SupervisorAuth({ action, amountCents, title, onAuthorized, onClo
   }, [mode, sups]);
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
 
-  const what = action === 'cancelar' ? 'cancelar a venda' : `dar ${amountCents ? brl(amountCents) : 'o'} de desconto`;
+  const what = action === 'cancelar' ? 'cancelar a venda' : action === 'fechamento' ? 'fechar o caixa' : `dar ${amountCents ? brl(amountCents) : 'o'} de desconto`;
   return (
     <Dialog open onClose={onClose} title={title ?? 'Autorização do supervisor'} description={`Para ${what}, chame o supervisor.`} widthClass="max-w-md">
       <div className="grid gap-3 text-sm">
