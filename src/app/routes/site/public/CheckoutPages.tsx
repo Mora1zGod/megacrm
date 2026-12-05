@@ -26,14 +26,14 @@ async function lookupCepFast(cep: string) {
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { Signature } from './Signature';
-import { ArrowLeft, ArrowRight, CalendarDays, Check, CircleCheck, Clock, Copy, CreditCard, FileText, IdCard, Loader2, Lock, Mail, Pencil, Phone, QrCode, RefreshCw, ScanFace, Share2, ShieldCheck, UserRound, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronRight, CircleCheck, Clock, Copy, CreditCard, FileText, IdCard, Loader2, Lock, Mail, Pencil, Phone, QrCode, RefreshCw, ScanFace, Share2, ShieldCheck, UserRound, Users, X } from 'lucide-react';
 import { lookupCep } from '@/lib/cnpj-lookup';
 import {
   brl, callSite, cpfOk, dateOk, lastOrder, loadDraft, maskCep, maskCpf, maskDate, maskPhone, ORDER_STATUS, carneSplit, pixPrice, rememberedCpf, rememberOrder, orderTok, rememberOrderTok,
   saveDraft, UFS, type CheckoutDraft, type SiteData, type SiteOrder, type SitePlan,
 } from '../siteApi';
 import { fill, planLabel, termText, type SiteContent, type Tokens } from '../siteContent';
-import { btnYellow, CheckoutShell, Field, inputCls, WhatsIcon, wa } from './SiteChrome';
+import { btnYellow, CheckoutShell, Field, inputCls, LOGO_ON_BLUE, Stepper, WhatsIcon, wa } from './SiteChrome';
 import { payInfo } from './PrimePage';
 
 type Holder = NonNullable<CheckoutDraft['holder']>;
@@ -42,10 +42,6 @@ const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
 
 function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <div className={`rounded-[1.5rem] border border-[#d3e2f0] bg-white p-6 sm:p-8 ${className}`}>{children}</div>;
-}
-function Back({ to, onClick }: { to?: string; onClick?: () => void }) {
-  const cls = 'mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[#1b5fc8] hover:underline';
-  return to ? <Link className={cls} to={to}><ArrowLeft className="h-4 w-4" />Voltar</Link> : <button type="button" className={cls} onClick={onClick}><ArrowLeft className="h-4 w-4" />Voltar</button>;
 }
 
 // campo com ícone (modelo novo do "Seus dados", 04/12/2026). Celular: tudo cabe numa tela sem rolar — ícone dentro do campo, campos
@@ -144,7 +140,7 @@ export function DadosPage({ base, data, content }: { base: string; data: SiteDat
           <form className="flex flex-col gap-3 sm:gap-5" noValidate onSubmit={submit}>
             <div className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-x-2 gap-y-2 max-[374px]:grid-cols-1 sm:grid-cols-2 sm:gap-x-5 sm:gap-y-5">
               <div className="col-span-2 max-[374px]:col-span-1 sm:col-span-1"><IconField icon={UserRound} id="nome" label="Nome completo" required hint={err('name')}><input id="nome" className={`${dadosInput} uppercase`} autoComplete="name" autoCapitalize="characters" placeholder="Ex.: JOÃO DA SILVA" value={h.name} onChange={(e) => set('name', e.target.value.toUpperCase())} /></IconField></div>
-              <div className="col-span-2 max-[374px]:col-span-1 sm:col-span-1"><IconField icon={Mail} id="email" label="E-mail" required hint={err('email')}><input id="email" type="email" className={dadosInput} autoComplete="email" placeholder="Ex.: seuemail@exemplo.com" value={h.email} onChange={(e) => set('email', e.target.value)} /></IconField></div>
+              <div className="col-span-2 max-[374px]:col-span-1 sm:col-span-1"><IconField icon={Mail} id="email" label="E-mail" required hint={err('email')}><input id="email" type="email" className={dadosInput} autoComplete="email" placeholder="seuemail@exemplo.com" value={h.email} onChange={(e) => set('email', e.target.value)} /></IconField></div>
               <div className="col-span-2 max-[374px]:col-span-1 sm:col-span-1"><IconField icon={IdCard} id="cpf" label="CPF" required hint={err('cpf')}><input id="cpf" className={dadosInput} inputMode="numeric" placeholder="000.000.000-00" value={h.cpf} onChange={(e) => set('cpf', maskCpf(e.target.value))} /></IconField></div>
               <IconField icon={Phone} id="telefone" label="Celular" required hint={err('phone')}><input id="telefone" className={`${dadosInput} tracking-[-0.01em]`} inputMode="numeric" autoComplete="tel" placeholder="(68) 99999-9999" value={h.phone} onChange={(e) => set('phone', maskPhone(e.target.value))} /></IconField>
               <IconField icon={CalendarDays} id="dataNascimento" label="Nascimento" required hint={err('birth')}><input id="dataNascimento" className={`${dadosInput} tracking-[-0.01em]`} inputMode="numeric" autoComplete="bday" placeholder="dd/mm/aaaa" value={h.birth} onChange={(e) => set('birth', maskDate(e.target.value))} /></IconField>
@@ -181,6 +177,18 @@ export function DadosPage({ base, data, content }: { base: string; data: SiteDat
 }
 
 // ---------------------------------------------------------------- etapa 3
+// Confira e assine — redesenho de 05/12/2026 (roteiro + mockup do Gabriel). Celular: tela única de 100dvh (barra azul com o logo e
+// "Compra segura", etapas compactas, titular em 2 colunas, plano/preço/desconto/pagamento num cartão só, documentos e declarações em
+// janelas por cima, aceites DESMARCADOS, prévia compacta da assinatura e o botão amarelo fixo no rodapé). Se a tela for pequena demais,
+// só o miolo rola — nada é cortado. Tablet: uma coluna com o botão grudado embaixo; computador (≥ 1024 px): duas colunas (dados à
+// esquerda, documentos/aceite/assinatura/botão à direita). Validações, captcha, payload do checkout e trilha da assinatura iguais.
+// O aceite da biometria vem do texto do aceite (Site → Compra): quando ele traz "incluindo o uso de biometria…", vira uma 2ª caixinha.
+function splitAccept(text: string): { main: string; bio: string | null } {
+  const m = text.match(/^(.*?)[,;]?\s*(?:incluindo|inclusive|e autorizo)\s+o\s+uso\s+de\s+biometria[^.]*\.?\s*$/i);
+  if (!m) return { main: text, bio: null };
+  return { main: `${m[1].trim().replace(/[.,;]+$/, '')}.`, bio: 'Autorizo o uso de biometria no acesso ao parque.' };
+}
+
 export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: string; slug: string; data: SiteData; content: SiteContent; tokensFor: (p: SitePlan) => Tokens }) {
   const nav = useNavigate();
   const { draft, plan, price } = useDraftPlan(data);
@@ -190,7 +198,8 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
     const m = draft?.method === 'carne' ? draft.carne_entry : draft?.method;
     return m === 'card' && pay.card ? 'card' : pay.pix ? 'pix' : 'card';
   });
-  const [accept, setAccept] = useState(false);
+  const [acceptDocs, setAcceptDocs] = useState(false);
+  const [acceptBio, setAcceptBio] = useState(false);
   const [acceptAt, setAcceptAt] = useState<Date | null>(null);
   const captcha = useCaptcha(data.captcha);
   const [busy, setBusy] = useState(false);
@@ -206,14 +215,20 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
   const tok = tokensFor(plan);
   const regimentoOn = content.pages.regimento?.visible && !!content.regimento.body;
   const privOn = content.pages.privacidade?.visible && !!content.privacidade.body;
+  const acc = splitAccept(fill(ck.accept_text, tok) ?? ck.accept_text);
+  const accept = acceptDocs && (!acc.bio || acceptBio);
   const changeMethod = (m: 'pix' | 'card') => {
     setMethod(m); saveDraft(isCarne ? { ...draft, method: 'carne', carne_entry: m } : { ...draft, method: m });
   };
   const needAddr = method === 'card' && (h.cep.replace(/\D/g, '').length !== 8 || !h.number.trim() || (data.payments?.card_provider === 'getnet' && !(h.street && h.city && h.uf)));
+  const setAcc = (docs: boolean, bio: boolean) => {
+    setAcceptDocs(docs); setAcceptBio(bio); setErr(null);
+    setAcceptAt(docs && (!acc.bio || bio) ? new Date() : null);
+  };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (needAddr) { setErr('Complete o endereço de cobrança do cartão ou escolha Pix.'); return; }
-    if (!accept) { setErr('Marque que leu e aceita os documentos para continuar.'); return; }
+    if (!accept) { setErr(acc.bio ? 'Marque as duas caixinhas (documentos e biometria) para continuar.' : 'Marque que leu e aceita os documentos para continuar.'); return; }
     setBusy(true); setErr(null);
     const cap = await captcha.get();
     const toIso = (d: string) => { const m = d.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : d; };
@@ -228,94 +243,157 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
     saveDraft(null);
     nav(`${base}/pedido/${r.code}`);   // cartão: a página do pedido abre o formulário da Getnet dentro do site
   };
-  const Row = ({ k, v }: { k: string; v: string }) => (
-    <p className="flex flex-wrap items-baseline justify-between gap-x-4 py-1 text-sm"><span className="text-[#12243d]/60">{k}</span><span className="font-semibold text-[#0a2350]">{v}</span></p>
+
+  const card = 'rounded-2xl border border-[#d3e2f0] bg-white';
+  const label = 'text-[11px] font-bold uppercase tracking-[0.08em] text-[#1b5fc8] sm:text-xs';
+  const edit = 'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-bold text-[#1b5fc8] hover:bg-[#1b5fc8]/5';
+  const item = ({ k, v, wide }: { k: string; v: string; wide?: boolean }) => (
+    <div className={`min-w-0 ${wide ? 'col-span-2' : ''}`}>
+      <p className="text-[10px] leading-tight text-[#12243d]/55 sm:text-xs">{k}</p>
+      <p className="text-[12.5px] font-semibold leading-tight text-[#0a2350] [overflow-wrap:anywhere] sm:text-sm sm:leading-snug">{v || '—'}</p>
+    </div>
   );
+  const check2 = ({ on, set, text }: { on: boolean; set: (v: boolean) => void; text: string }) => (
+    <label className="flex cursor-pointer items-start gap-2.5 px-3 py-1.5 sm:px-4 sm:py-3">
+      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} className="mt-px h-5 w-5 shrink-0 accent-[#1b5fc8]" />
+      <span className="text-[13px] leading-snug text-[#0a2350] sm:text-sm">{text}</span>
+    </label>
+  );
+  const linkRow = ({ icon, title, text, onClick }: { icon: ReactNode; title: string; text: string; onClick: () => void }) => (
+    <button type="button" onClick={onClick} className="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left transition-colors hover:bg-[#f6faff] sm:gap-3 sm:px-4 sm:py-3">
+      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#1b5fc8]/10 text-[#1b5fc8] sm:h-10 sm:w-10">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13.5px] font-bold leading-tight text-[#0a2350] sm:text-[15px]">{title}</span>
+        <span className="block truncate text-[11px] text-[#12243d]/55 sm:text-xs">{text}</span>
+      </span>
+      <ChevronRight className="h-5 w-5 shrink-0 text-[#1b5fc8]" />
+    </button>
+  );
+  const when = acceptAt ? acceptAt.toLocaleString('pt-BR', { timeZone: 'America/Rio_Branco', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(',', ' às') : null;
+  const steps = (
+    <div className="flex items-center gap-1" aria-hidden="true">
+      {[1, 2].map((n) => <span key={n} className="flex items-center gap-1"><span className="grid h-5 w-5 place-items-center rounded-full bg-[#43a83c] text-white"><Check className="h-3 w-3" strokeWidth={3} /></span><span className="h-px w-3 bg-[#43a83c]/50" /></span>)}
+      <span className="grid h-5 w-5 place-items-center rounded-full bg-[#1b5fc8] text-[11px] font-bold text-white">3</span>
+    </div>
+  );
+
   return (
-    <CheckoutShell step={3} wide>
-      <Card>
-        <Back to={`${base}/comprar/dados`} />
-        <h1 className="font-display text-2xl font-bold text-[#0a2350]">{ck.resumo_title}</h1>
-        <p className="mt-1.5 text-sm text-[#12243d]/65">{ck.resumo_text}</p>
-        <div className="mt-6 flex flex-col gap-5">
-          <section className="rounded-[1.5rem] border border-[#d3e2f0] p-5">
-            <p className="mb-3 flex items-center justify-between gap-3">
-              <span className="rotulo-secao text-[#1b5fc8]">Titular</span>
-              <Link className="inline-flex items-center gap-1 text-xs font-bold text-[#1b5fc8] hover:underline" to={`${base}/comprar/dados?de=confira`}><Pencil className="h-3 w-3" />Corrigir</Link>
-            </p>
-            <Row k="Nome" v={h.name} /><Row k="CPF" v={h.cpf} /><Row k="Endereço eletrônico (e-mail)" v={h.email} /><Row k="Celular" v={h.phone} /><Row k="Nascimento" v={h.birth} />
-            {method === 'card' && <Row k="Endereço de cobrança" v={`${h.street}, ${h.number}${h.district ? ` — ${h.district}` : ''} · ${h.city}/${h.uf}`} />}
-          </section>
-          <section className="rounded-[1.5rem] border border-[#d3e2f0] p-5">
-            <p className="mb-3 flex items-center justify-between gap-3">
-              <span className="rotulo-secao text-[#1b5fc8]">Plano e pagamento</span>
-              <Link className="inline-flex items-center gap-1 text-xs font-bold text-[#1b5fc8] hover:underline" to={`${base}/#simular`}><Pencil className="h-3 w-3" />Corrigir</Link>
-            </p>
-            <ul className="flex flex-col gap-3">
-              <li className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold leading-snug text-[#0a2350]">{planLabel(plan, draft.people)}</p>
-                  <p className="text-xs text-[#12243d]/55">{[term ? `${term} de vigência` : null, price.lote != null ? `Lote ${price.lote}` : null].filter(Boolean).join(' · ')}</p>
+    <div className="relative bg-[#e7f1fa] max-sm:flex max-sm:h-dvh max-sm:flex-col max-sm:overflow-hidden sm:min-h-[60vh] sm:pb-14">
+      {/* celular: barra azul compacta + etapas numa linha */}
+      <header className="flex h-11 shrink-0 items-center justify-between gap-3 bg-[radial-gradient(ellipse_90%_140%_at_30%_0%,#0b56c9,#002a6b_85%)] px-3 sm:hidden">
+        <Link to={base || '/'} aria-label="Início"><img src="/site/logo-cor.webp" alt="AMAI Park" className={`h-8 w-auto ${LOGO_ON_BLUE}`} /></Link>
+        <span className="flex items-center gap-1 text-xs font-semibold text-white/90"><Lock className="h-3.5 w-3.5" />Compra segura</span>
+      </header>
+      <div className="flex shrink-0 items-center gap-2 border-b border-[#d3e2f0] bg-white px-2 py-1 sm:hidden">
+        <Link to={`${base}/comprar/dados?de=confira`} aria-label="Voltar" title="Voltar" className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[#1b5fc8] hover:bg-[#e7f1fa]"><ArrowLeft className="h-4 w-4" /></Link>
+        {steps}
+        <p className="min-w-0 truncate text-xs text-[#12243d]/70"><b className="text-[#0a2350]">3 de 3</b> • Confirme e assine</p>
+      </div>
+      {/* tablet/computador: foto do parque no topo e as etapas na pílula, como em "Seus dados" */}
+      <div aria-hidden="true" className="absolute inset-x-0 top-0 h-[340px] overflow-hidden max-sm:hidden">
+        <div className="absolute inset-0 bg-[#1676e8] bg-[url(/site/img/complexo-toboaguas.jpg)] bg-cover bg-[position:center_58%]" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#0a4fc4]/25 via-transparent to-[#e7f1fa]" />
+      </div>
+      <div className="relative mx-auto w-full max-sm:flex max-sm:min-h-0 max-sm:flex-1 max-sm:flex-col sm:max-w-2xl sm:px-6 sm:pt-10 lg:max-w-5xl lg:px-8">
+        <div className="mb-6 flex justify-center max-sm:hidden"><div className="rounded-full bg-white/95 px-2 py-1.5 shadow-[0_6px_20px_-10px_rgba(10,35,80,0.5)]"><Stepper step={3} /></div></div>
+        <form noValidate onSubmit={submit} aria-label="Confira e assine"
+          className="max-sm:flex max-sm:min-h-0 max-sm:flex-1 max-sm:flex-col sm:rounded-[2rem] sm:bg-white sm:p-6 sm:shadow-[0_24px_60px_-30px_rgba(10,35,80,0.45)] lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] lg:gap-x-6 lg:gap-y-4 lg:p-8">
+          {/* título (tablet/computador) */}
+          <div className="flex items-start gap-3 max-sm:hidden lg:col-span-2">
+            <Link to={`${base}/comprar/dados?de=confira`} aria-label="Voltar" title="Voltar" className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-[#d3e2f0] text-[#1b5fc8] hover:bg-[#e7f1fa]"><ArrowLeft className="h-4 w-4" /></Link>
+            <div className="min-w-0">
+              <h1 className="font-display text-2xl font-bold leading-tight text-[#0a2350]">{ck.resumo_title}</h1>
+              <p className="mt-0.5 text-sm text-[#12243d]/65">{ck.resumo_text}</p>
+            </div>
+          </div>
+          {/* miolo: no celular é a área que rola (só se a tela não comportar); no computador as duas colunas */}
+          <div className="flex flex-col gap-1.5 max-sm:min-h-0 max-sm:flex-1 max-sm:overflow-y-auto max-sm:px-3 max-sm:py-1.5 max-sm:[scrollbar-width:thin] sm:mt-5 sm:gap-3 lg:contents">
+            <h1 className="font-display text-lg font-bold leading-tight text-[#0a2350] sm:hidden">{ck.resumo_title}</h1>
+            <div className="flex flex-col gap-1.5 sm:gap-3 lg:row-span-2">
+              <section className={`${card} px-3 py-2 sm:px-5 sm:py-4`} aria-label="Titular">
+                <p className="mb-1 flex items-center justify-between gap-3 sm:mb-2.5"><span className={label}>Titular</span>
+                  <Link className={edit} to={`${base}/comprar/dados?de=confira`}><Pencil className="h-3 w-3" />Editar</Link></p>
+                <div className="grid grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-x-3 gap-y-1 sm:grid-cols-2 sm:gap-x-5 sm:gap-y-2.5">
+                  {item({ k: 'Nome', v: h.name })}{item({ k: 'CPF', v: h.cpf })}
+                  {item({ k: 'E-mail', v: h.email })}{item({ k: 'Celular', v: h.phone })}
+                  {item({ k: 'Nascimento', v: h.birth })}
+                  {method === 'card' && item({ wide: true, k: 'Endereço de cobrança', v: `${h.street}, ${h.number}${h.district ? ` — ${h.district}` : ''} · ${h.city}/${h.uf}` })}
                 </div>
-                <p className="shrink-0 text-sm font-semibold text-[#0a2350] tabular-nums">{brl(price.price_cents)}</p>
-              </li>
-            </ul>
-            <div className="mt-3 border-t border-[#d3e2f0] pt-3">
-              <p className="text-sm font-semibold text-[#0a2350] tabular-nums">
-                {carne
-                  ? `Carnê: entrada de ${brl(carne.entry)} no ${method === 'pix' ? 'PIX' : 'cartão'} + ${carne.n}x de ${brl(carne.each)}${carne.last !== carne.each ? ` (última ${brl(carne.last)})` : ''} por mês`
-                  : method === 'pix'
-                  ? `PIX à vista: ${brl(total)}${pay.pct > 0 ? ` (${String(pay.pct).replace('.', ',')}% de desconto)` : ''}`
-                  : `Cartão de crédito: ${brl(total)}${pay.maxInst > 1 ? ` — em até ${pay.maxInst}x sem juros` : ''}`}
-              </p>
-              {carne && <p className="mt-1.5 text-xs text-[#12243d]/60">Total do contrato: {brl(carne.total)}, sem juros. As parcelas ficam no Portal do Associado, com vencimento todo mês no mesmo dia do pagamento da entrada, e são pagas por Pix, sem taxa.</p>}
-              {carne && pay.pix && pay.card && (
-                <div className="mt-3">
-                  <p className="mb-2 text-xs text-[#12243d]/60">Pagar a entrada no</p>
-                  <div className="grid grid-cols-2 gap-2">
+              </section>
+              <section className={`${card} px-3 py-2 sm:px-5 sm:py-4`} aria-label="Plano e pagamento">
+                <p className="mb-1 flex items-center justify-between gap-3 sm:mb-2.5"><span className={label}>Plano e pagamento</span>
+                  <Link className={edit} to={`${base}/#simular`}><Pencil className="h-3 w-3" />Editar</Link></p>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-bold leading-snug text-[#0a2350] sm:text-base">{planLabel(plan, draft.people)}</p>
+                    <p className="text-[11px] text-[#12243d]/55 sm:text-xs">{[term, price.lote != null ? `Lote ${price.lote}` : null].filter(Boolean).join(' • ')}</p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    {!carne && method === 'pix' && pay.pct > 0 && (
+                      <p className="flex items-center justify-end gap-1.5 text-[11px] sm:text-xs">
+                        <s className="text-[#12243d]/45 tabular-nums">{brl(price.price_cents)}</s>
+                        <span className="rounded-full bg-[#f6c60e] px-1.5 py-px font-bold text-[#0a2350]">{String(pay.pct).replace('.', ',')}% OFF</span>
+                      </p>
+                    )}
+                    <p className="whitespace-nowrap font-display text-[17px] font-bold leading-tight text-[#0a2350] tabular-nums sm:text-xl">
+                      <span className="mr-1 text-[11px] font-bold text-[#1b5fc8] sm:text-xs">{carne ? 'ENTRADA' : method === 'pix' ? 'PIX' : 'CARTÃO'}</span>{brl(total)}
+                    </p>
+                    {!carne && method === 'card' && pay.maxInst > 1 && <p className="text-[11px] text-[#12243d]/55 sm:text-xs">em até {pay.maxInst}x sem juros</p>}
+                  </div>
+                </div>
+                {carne && (
+                  <p className="mt-1.5 text-[11.5px] leading-snug text-[#12243d]/70 sm:text-xs">
+                    Carnê: entrada no {method === 'pix' ? 'PIX' : 'cartão'} + {carne.n}x de {brl(carne.each)}{carne.last !== carne.each ? ` (última ${brl(carne.last)})` : ''} por mês, sem juros. Total {brl(carne.total)}. Parcelas no Portal do Associado, por Pix, sem taxa.
+                  </p>
+                )}
+                {carne && pay.pix && pay.card && (
+                  <div className="mt-2 grid grid-cols-2 gap-2" role="group" aria-label="Pagar a entrada no">
                     {(['pix', 'card'] as const).map((m) => (
                       <button key={m} type="button" aria-pressed={method === m} onClick={() => changeMethod(m)}
-                        className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-full border-2 px-3 py-2 text-xs font-bold transition-colors ${method === m ? 'border-[#1b5fc8] bg-[#1b5fc8] text-white' : 'border-[#d3e2f0] bg-white text-[#0a2350] hover:border-[#1b5fc8]/40'}`}>
-                        {m === 'pix' ? <><QrCode className="h-3.5 w-3.5" />PIX</> : <><CreditCard className="h-3.5 w-3.5" />Cartão</>}
+                        className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-full border-2 px-3 py-1.5 text-xs font-bold transition-colors ${method === m ? 'border-[#1b5fc8] bg-[#1b5fc8] text-white' : 'border-[#d3e2f0] bg-white text-[#0a2350] hover:border-[#1b5fc8]/40'}`}>
+                        {m === 'pix' ? <><QrCode className="h-3.5 w-3.5" />Entrada no PIX</> : <><CreditCard className="h-3.5 w-3.5" />Entrada no cartão</>}
                       </button>
                     ))}
                   </div>
-                </div>
-              )}
-              {needAddr && (
-                <div role="alert" className="mt-3 rounded-[1rem] bg-[#f6c60e]/15 px-3 py-2.5 text-xs text-[#0a2350]">
-                  Para pagar com cartão falta o endereço de cobrança (rua, número, CEP, cidade e estado).
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button type="button" onClick={() => nav(`${base}/comprar/dados?de=confira`)} className="rounded-full bg-[#1b5fc8] px-3 py-1.5 font-bold text-white">Completar endereço</button>
-                    {pay.pix && <button type="button" onClick={() => changeMethod('pix')} className="rounded-full border border-[#1b5fc8]/40 px-3 py-1.5 font-bold text-[#1b5fc8]">Pagar com Pix</button>}
+                )}
+                {needAddr && (
+                  <div role="alert" className="mt-2 rounded-xl bg-[#f6c60e]/15 px-3 py-2 text-xs text-[#0a2350]">
+                    Para pagar com cartão falta o endereço de cobrança (rua, número, CEP, cidade e estado).
+                    <div className="mt-1.5 flex flex-wrap gap-2">
+                      <button type="button" onClick={() => nav(`${base}/comprar/dados?de=confira`)} className="rounded-full bg-[#1b5fc8] px-3 py-1.5 font-bold text-white">Completar endereço</button>
+                      {pay.pix && <button type="button" onClick={() => changeMethod('pix')} className="rounded-full border border-[#1b5fc8]/40 px-3 py-1.5 font-bold text-[#1b5fc8]">Pagar com Pix</button>}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+              </section>
             </div>
-          </section>
-          <form className="flex flex-col gap-4" noValidate onSubmit={submit} aria-label="Documentos e assinatura">
-            <div className="divide-y divide-[#d3e2f0] rounded-[1.5rem] border border-[#d3e2f0] bg-white">
-              <DocRow icon={<FileText className="h-5 w-5" />} title={ck.docs_title} text={ck.docs_text} label="Ver documentos" onClick={() => setDlg('docs')} />
-              {ck.decl_body && <DocRow icon={<ShieldCheck className="h-5 w-5" />} title={ck.decl_title} text={ck.decl_text} label="Ver declarações" onClick={() => setDlg('decl')} />}
+            <div className="flex flex-col gap-1.5 sm:gap-3 lg:col-start-2">
+              <div className={`${card} divide-y divide-[#d3e2f0] overflow-hidden`}>
+                {linkRow({ icon: <FileText className="h-4 w-4 sm:h-5 sm:w-5" />, title: ck.docs_title, text: ck.docs_text, onClick: () => setDlg('docs') })}
+                {ck.decl_body && linkRow({ icon: <ShieldCheck className="h-4 w-4 sm:h-5 sm:w-5" />, title: ck.decl_title, text: ck.decl_text, onClick: () => setDlg('decl') })}
+              </div>
+              <div className={`${card} divide-y divide-[#e7eef6] ${accept ? 'border-[#1b5fc8]/50 bg-[#f6faff]' : ''}`}>
+                {check2({ on: acceptDocs, set: (v) => setAcc(v, acceptBio), text: acc.bio ? 'Li e aceito os documentos e declarações.' : acc.main })}
+                {acc.bio && check2({ on: acceptBio, set: (v) => setAcc(acceptDocs, v), text: acc.bio })}
+              </div>
+              {/* assinatura eletrônica (igual à da Atualização do plano): "Pronto para assinar" ao marcar; o servidor grava data, IP e versões */}
+              <Signature compact name={h.name} signed={false} ready={accept} when={when} ip={null} code={null} foot="Registrada com IP e código ao pagar" />
             </div>
-            <label className={`flex cursor-pointer items-start gap-3 rounded-[1.5rem] border-2 px-4 py-3.5 transition-colors sm:px-5 ${accept ? 'border-[#1b5fc8]/50 bg-[#1b5fc8]/5' : 'border-[#d3e2f0] bg-white'}`}>
-              <input type="checkbox" checked={accept} onChange={(e) => { setAccept(e.target.checked); setAcceptAt(e.target.checked ? new Date() : null); setErr(null); }} className="mt-0.5 h-5 w-5 shrink-0 accent-[#1b5fc8]" />
-              <span className="text-sm leading-snug text-[#0a2350]">{fill(ck.accept_text, tok) ?? ck.accept_text}</span>
-            </label>
-            {/* assinatura eletrônica (05/12/2026, igual à da Atualização do plano): aparece assinada ao marcar o aceite; o servidor grava data, IP e versões */}
-            <Signature name={h?.name ?? ''} signed={false} ready={accept} when={acceptAt ? acceptAt.toLocaleString('pt-BR', { timeZone: 'America/Rio_Branco', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(',', ' às') : null}
-              ip={null} code={null} foot="Registrada com IP e código ao pagar" />
-            {err && <p role="alert" className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm font-semibold text-[#b53a1d]">{err}</p>}
-            <div>
-              {captcha.node}
-              <button type="submit" disabled={!accept || busy} className={`mt-2 ${btnYellow}`}>
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{ck.pay_button}{!busy && <ArrowRight className="h-4 w-4" />}
-              </button>
-              {method === 'card' && <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-xs text-[#12243d]/60"><Lock className="h-3.5 w-3.5" />{`Na próxima tela você digita o cartão aqui mesmo no site${(data.payments?.card_max_installments ?? 1) > 1 ? `, em até ${data.payments?.card_max_installments}x` : ''}.`}</p>}
-            </div>
-          </form>
-        </div>
-      </Card>
+          </div>
+          {/* rodapé: no celular fica fixo embaixo; no tablet gruda no fim da tela; no computador fica na coluna da direita */}
+          <div className="shrink-0 border-t border-[#d3e2f0] bg-white px-3 pb-[max(0.375rem,env(safe-area-inset-bottom))] pt-1.5 max-sm:shadow-[0_-8px_20px_-14px_rgba(10,35,80,0.35)] sm:sticky sm:bottom-0 sm:-mx-6 sm:mt-4 sm:rounded-b-[2rem] sm:px-6 sm:pb-5 sm:pt-4 lg:static lg:col-start-2 lg:mx-0 lg:mt-0 lg:rounded-none lg:border-0 lg:p-0">
+            {err && <p role="alert" className="mb-2 rounded-xl bg-[#ef5b35]/10 px-3 py-2 text-xs font-semibold text-[#b53a1d] sm:text-sm">{err}</p>}
+            {captcha.node}
+            <button type="submit" disabled={!accept || busy || needAddr} className={`${btnYellow} max-sm:py-3`}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{ck.pay_button}{!busy && <ArrowRight className="h-4 w-4" />}
+            </button>
+            <p className="mt-1 flex items-center justify-center gap-1 text-center text-[11px] text-[#12243d]/55 sm:text-xs">
+              <Lock className="h-3 w-3 shrink-0" />
+              {method === 'card' ? `Ambiente seguro • o cartão você digita na próxima tela${pay.maxInst > 1 ? `, em até ${pay.maxInst}x` : ''}` : 'Ambiente seguro'}
+            </p>
+          </div>
+        </form>
+      </div>
       {dlg && (
         <Dialog title={dlg === 'docs' ? ck.docs_title : ck.decl_title} onClose={() => setDlg(null)} flush={dlg === 'docs'}>
           {dlg === 'docs' ? (
@@ -330,7 +408,7 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
           )}
         </Dialog>
       )}
-    </CheckoutShell>
+    </div>
   );
 }
 
@@ -427,21 +505,6 @@ function DocsViewer({ plan, people, total, holder, regimento, privacidade }: {
         ? <iframe title="Política de privacidade" sandbox="" srcDoc={mobileDoc(renderPolicyHtml(privacidade))} className={DOC_FRAME} />
         : <div className={DOC_TEXT}><p className="mb-3 font-bold text-[#0a2350]">{privacidade.title}</p>{privacidade.body}</div>)}
       <p className="shrink-0 text-xs leading-snug text-[#12243d]/55 max-sm:px-3 max-sm:py-2 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:mt-3">A via do contrato fica no Portal do Associado depois da compra.</p>
-    </div>
-  );
-}
-
-function DocRow({ icon, title, text, label, onClick }: { icon: ReactNode; title: string; text: string; label: string; onClick: () => void }) {
-  return (
-    <div className="flex items-center gap-3 px-4 py-3.5 sm:px-5">
-      <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#1b5fc8]/10 text-[#1b5fc8] sm:flex">{icon}</span>
-      <div className="min-w-0 flex-1">
-        <p className="font-display text-base font-bold leading-tight text-[#0a2350]">{title}</p>
-        <div className="mt-1 flex items-center justify-between gap-3">
-          <p className="min-w-0 text-xs text-[#12243d]/55">{text}</p>
-          <button type="button" onClick={onClick} className="shrink-0 rounded-full border-2 border-[#1b5fc8]/30 px-3.5 py-1.5 text-xs font-bold text-[#1b5fc8] transition-colors hover:border-[#1b5fc8]">{label}</button>
-        </div>
-      </div>
     </div>
   );
 }

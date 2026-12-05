@@ -2,8 +2,8 @@
 // Todos os dados do contrato (nome, CPF, nascimento, RG e órgão, endereço completo, celular, e-mail) vêm do cadastro; o que falta fica
 // aberto para preencher e "Corrigir" abre o resto — menos nome e CPF. No AMAI INFINITY: "Visualizar documento completo" (o PDF oficial já
 // preenchido com os dados da tela), a declaração (desmarcada) e "Confirmar e assinar eletronicamente" → código de uso único no contato já
-// validado → o servidor assina o PDF (quadro no espaço do cessionário + relatório de evidências) e guarda em Documentos. "Não aderir agora"
-// mantém o contrato original. A palavra "aditamento" não aparece na tela (só dentro do PDF).
+// validado → o servidor assina o PDF (quadro no espaço do cessionário + relatório de evidências) e guarda em Documentos. Sem "não aderir
+// agora" (05/12/2026): sem assinar, o portal fica bloqueado (tela e servidor). A palavra "aditamento" não aparece na tela (só dentro do PDF).
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, ArrowRight, ChevronRight, CircleCheck, ExternalLink, FileText, Info, Loader2, Lock, LogOut, Pencil, ShieldCheck, Smartphone, Undo2, UserRound, X,
@@ -118,7 +118,7 @@ const inpSm = 'h-10 w-full min-w-0 rounded-xl border border-[#cfdbea] bg-white p
 type SignStep = { ticket: string; channel: 'whatsapp' | 'email'; to: string | null; resend_at: string; has_email: boolean; presented_sha256: string };
 type Done = { id: string; code: string; accepted_at: string; ip: string | null } | 'ok';
 
-export function PlanUpdateScreen({ api, onDone, onLogout, onDecline }: { api: PortalApi; onDone: () => void; onLogout: () => void; onDecline?: () => void }) {
+export function PlanUpdateScreen({ api, onDone, onLogout }: { api: PortalApi; onDone: () => void; onLogout: () => void }) {
   const [d, setD] = useState<ProfileResp | { err: string } | null>(null);
   const [tries, setTries] = useState(0);
   const [f, setF] = useState<Form>({ birth: '', rg: '', rg_issuer: '', cep: '', street: '', number: '', complement: '', district: '', city: '', uf: '', phone: '', email: '' });
@@ -134,7 +134,6 @@ export function PlanUpdateScreen({ api, onDone, onLogout, onDecline }: { api: Po
   const [codeErr, setCodeErr] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const [done, setDone] = useState<Done | null>(null);
-  const [decline, setDecline] = useState(false);
   useEffect(() => {
     setD(null);
     void api<ProfileResp>({ action: 'profile' }).then((r) => {
@@ -222,20 +221,12 @@ export function PlanUpdateScreen({ api, onDone, onLogout, onDecline }: { api: Po
     if (!r.ok) { setCodeErr(r.error); return; }
     setSign(null); setDone(r.acceptance);
   };
-  const doDecline = async () => {
-    setBusy(true);
-    const r = await api<Record<string, never>>({ action: 'addendum_decline' });
-    setBusy(false);
-    if (!r.ok) { setErr(r.error); return; }
-    setDecline(false);
-    (onDecline ?? onDone)();
-  };
   const resendIn = sign ? Math.max(0, Math.ceil((Date.parse(sign.resend_at) - now) / 1000)) : 0;
 
   return (
     <div className="addendum-gate fixed inset-0 z-[1000] overflow-y-auto bg-[#f2f6fc]" role="dialog" aria-modal="true" aria-labelledby="pu-title">
       <style>{GATE_CSS}</style>
-      <div className="mx-auto flex min-h-dvh w-full max-w-[680px] flex-col px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-6 sm:pt-8">
+      <div className={`mx-auto flex min-h-dvh w-full max-w-[680px] flex-col px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-6 sm:pt-8${needAd && !done ? ' lg:max-w-[1120px]' : ''}`}>
         <header className="flex items-center gap-2.5 sm:gap-3">
           <img src="/site/logo.png" alt="AMAI Park" className="h-9 w-auto sm:h-14" />
           <div className="min-w-0 flex-1 border-l border-[#cfdbea] pl-3">
@@ -259,7 +250,9 @@ export function PlanUpdateScreen({ api, onDone, onLogout, onDecline }: { api: Po
             <p className="mt-2 flex items-start gap-2 rounded-2xl bg-[#dfeafb] px-3 py-1.5 text-[12.5px] leading-snug text-[#12243d]/85 sm:mt-5 sm:gap-3 sm:px-4 sm:py-3 sm:text-[15px]"><Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1b5fc8] sm:h-5 sm:w-5" /><span className="sm:hidden">Confira: estes dados vão no seu contrato.</span><span className="hidden sm:inline">Os dados abaixo são utilizados no contrato e devem permanecer preenchidos para continuar.</span></p>
             {d.staff && <p role="alert" className="mt-2 rounded-xl bg-[#fff4d6] px-3 py-2 text-[13px] font-semibold text-[#7a5300]">Modo equipe: só o próprio associado confirma e assina.</p>}
 
-            <section className="mt-1.5 grid gap-1.5 rounded-[20px] border border-[#e1eaf5] bg-white p-2.5 shadow-sm sm:mt-4 sm:gap-2.5 sm:p-5">
+            {/* computador (≥ 1024 px, 05/12/2026): duas colunas — dados à esquerda; documento, declaração, assinatura e botão à direita */}
+            <div className={needAd ? 'contents lg:mt-5 lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-start lg:gap-5' : 'contents'}>
+            <section className="mt-1.5 grid gap-1.5 rounded-[20px] border border-[#e1eaf5] bg-white p-2.5 shadow-sm sm:mt-4 sm:gap-2.5 sm:p-5 lg:mt-0">
               <div className="flex items-center gap-2">
                 <h2 className="flex min-w-0 flex-1 items-center gap-1.5 font-display text-[15px] font-bold text-[#0a2350] sm:text-lg"><UserRound className="h-5 w-5 shrink-0 text-[#1b5fc8]" />Dados do associado (obrigatórios)</h2>
                 {!edit && <button type="button" onClick={() => setEdit(true)} className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[12.5px] font-semibold text-[#1b5fc8]"><Pencil className="h-3.5 w-3.5" />Corrigir</button>}
@@ -302,8 +295,9 @@ export function PlanUpdateScreen({ api, onDone, onLogout, onDecline }: { api: Po
               </div>
             </section>
 
+            <div className={needAd ? 'contents lg:sticky lg:top-6 lg:flex lg:flex-col' : 'contents'}>
             {needAd && (
-              <section className="mt-1.5 grid gap-1.5 rounded-[20px] border border-[#e1eaf5] bg-white p-2.5 shadow-sm sm:mt-4 sm:gap-2.5 sm:p-5">
+              <section className="mt-1.5 grid gap-1.5 rounded-[20px] border border-[#e1eaf5] bg-white p-2.5 shadow-sm sm:mt-4 sm:gap-2.5 sm:p-5 lg:mt-0">
                 <button type="button" onClick={() => setView('doc')} className="flex w-full cursor-pointer items-center gap-2.5 text-left sm:gap-3">
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f1fd] text-[#1b5fc8] sm:h-14 sm:w-14 sm:rounded-2xl"><FileText className="h-5 w-5 sm:h-7 sm:w-7" strokeWidth={1.7} /></span>
                   <span className="min-w-0 flex-1">
@@ -321,8 +315,8 @@ export function PlanUpdateScreen({ api, onDone, onLogout, onDecline }: { api: Po
             )}
 
             {err && <p role="alert" className="mt-2 rounded-xl bg-[#ef5b35]/10 px-3 py-2 text-sm font-semibold text-[#b53a1d]">{err}</p>}
-            <div className="flex-1" />
-            <div className="sticky bottom-0 -mx-3 mt-1.5 bg-[#f2f6fc]/95 px-3 pb-0.5 pt-1.5 backdrop-blur sm:mx-0 sm:mt-4 sm:px-0">
+            <div className={`flex-1 ${needAd ? 'lg:hidden' : ''}`} />
+            <div className={`sticky bottom-0 -mx-3 mt-1.5 bg-[#f2f6fc]/95 px-3 pb-0.5 pt-1.5 backdrop-blur sm:mx-0 sm:mt-4 sm:px-0 ${needAd ? 'lg:static lg:bg-transparent lg:backdrop-blur-none' : ''}`}>
               <div className="flex items-center gap-2.5 sm:gap-3">
                 <button type="button" onClick={onLogout} aria-label="Sair" title="Sair" className="hidden h-12 w-12 shrink-0 cursor-pointer place-items-center rounded-full border border-[#cfdbea] bg-white text-[#0a2350] hover:bg-[#f1f6fd] sm:grid"><LogOut className="h-5 w-5" /></button>
                 <button type="button" disabled={!canGo} onClick={() => void save()}
@@ -330,7 +324,10 @@ export function PlanUpdateScreen({ api, onDone, onLogout, onDecline }: { api: Po
                   {busy ? <Loader2 className="h-6 w-6 animate-spin" /> : <CircleCheck className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" />}<span className="truncate">{needAd ? 'Confirmar e assinar eletronicamente' : 'Confirmar dados'}</span>
                 </button>
               </div>
-              {needAd && !d.addendum?.declined && !d.staff && <button type="button" onClick={() => setDecline(true)} className="mx-auto mt-0.5 block cursor-pointer text-[12px] font-semibold leading-tight text-[#5b6478] underline underline-offset-2">Não quero aderir agora</button>}
+              {/* sem "não aderir agora" (05/12/2026, Gabriel): quem não assina não usa o portal e procura a Central de Atendimento */}
+              {needAd && !d.staff && <p className="mt-0.5 text-center text-[11.5px] leading-tight text-[#5b6478] sm:text-[12.5px]">Sem assinar, o portal fica bloqueado. Dúvidas? Fale com a gente.</p>}
+            </div>
+            </div>
             </div>
           </>
         )}
@@ -356,18 +353,6 @@ export function PlanUpdateScreen({ api, onDone, onLogout, onDecline }: { api: Po
               {resendIn > 0 ? <span className="text-[#5b6478]">Reenviar em {Math.floor(resendIn / 60)}:{String(resendIn % 60).padStart(2, '0')}</span>
                 : <button type="button" className="cursor-pointer font-semibold text-[#1b5fc8] underline" onClick={() => void resend()}>Reenviar código</button>}
               {sign.channel !== 'email' && sign.has_email && <button type="button" className="cursor-pointer font-semibold text-[#1b5fc8] underline" onClick={() => void resend(true)}>Receber por e-mail</button>}
-            </div>
-          </div>
-        </div>
-      )}
-      {decline && (
-        <div className="fixed inset-0 z-[1005] flex items-end justify-center bg-[#0a2350]/55 sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label="Não aderir agora">
-          <div className="w-full max-w-[440px] rounded-t-[24px] bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-[24px]">
-            <p className="font-display text-lg font-bold text-[#0a2350]">Não aderir agora?</p>
-            <p className="mt-1 text-sm text-[#5b6478]">Seu contrato original continua valendo, com os mesmos direitos. Você pode conferir e assinar a atualização quando quiser, em Documentos.</p>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <button type="button" className="h-11 cursor-pointer rounded-full border border-[#cfdbea] font-semibold text-[#0a2350]" onClick={() => setDecline(false)}>Voltar</button>
-              <button type="button" disabled={busy} className="h-11 cursor-pointer rounded-full bg-[#1b5fc8] font-bold text-white" onClick={() => void doDecline()}>Não aderir agora</button>
             </div>
           </div>
         </div>

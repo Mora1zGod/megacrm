@@ -709,11 +709,12 @@ Deno.serve(async (req) => {
           contract_status: m.contract_status, open_installments: open.length, overdue_installments: open.filter((x) => x.due_date < today).length },
         features: { visits: site.s.visit_enabled, parking: site.s.parking_enabled }, whatsapp: site.s.sales_whatsapp, org: site.org, staff: !!m.staff,
         ...(await (async () => {
-          // quem escolheu "não aderir agora" não recebe a tela de novo (pode aderir em Documentos); dado faltando continua pedindo
+          // 05/12/2026 (Gabriel): não existe mais "não aderir agora" — enquanto não assinar, a tela da atualização do plano fica por cima
+          // de tudo (só dá para assinar ou sair) e o servidor recusa o resto do portal (trava abaixo, antes de 'payments')
           const { data: f } = await db.from('soc_members').select(PROFILE_COLS).eq('id', m.id).maybeSingle();
           const row = f as ProfileRow | null;
           const ad = await infinityAddendum(db, m);
-          return { family: await planFamily(db, m), addendum_pending: !m.staff && !!ad && !ad.accepted && row?.addendum_status !== 'recusado',
+          return { family: await planFamily(db, m), addendum_pending: !m.staff && !!ad && !ad.accepted,
             profile_pending: !m.staff && profileMissing(row, m).length > 0 };
         })()) });
     }
@@ -768,17 +769,8 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: true });
     }
 
-    // não aderir agora: o contrato original continua valendo; a opção de aderir fica em Documentos
-    if (action === 'addendum_decline') {
-      if (m.staff) return fail('No modo equipe não se decide pelo associado.', 403);
-      const ad = await infinityAddendum(db, m);
-      if (!ad || ad.accepted) return jsonResponse({ ok: true });
-      await db.from('soc_members').update({ addendum_status: 'recusado' }).eq('id', m.id);
-      await event(db, org, m.id, 'aditivo_recusado', true, ip);
-      await db.from('soc_events').insert({ org_id: org, member_id: m.id, kind: 'observacao', actor: null,
-        meta: { texto: 'Associado escolheu não aderir agora à atualização do plano (contrato original mantido). Pode aderir depois pelo portal.' } }).then(() => null, () => null);
-      return jsonResponse({ ok: true });
-    }
+    // "Não aderir agora" saiu em 05/12/2026 (Gabriel): quem não assina não usa o portal e procura a Central de Atendimento
+    if (action === 'addendum_decline') return fail('Para usar o Portal do Associado é preciso assinar a atualização do plano. Dúvidas? Fale com a Central de Atendimento.', 410);
 
     // 1º passo da assinatura: confere os dados, monta o documento com eles e manda o código de uso único ao contato JÁ validado
     if (action === 'sign_start') {
@@ -861,6 +853,14 @@ Deno.serve(async (req) => {
         await sendSystemMail(org, { to: v.email, subject: `Atualização do plano assinada — ${site.org.name}`, html: mail.html, text: mail.text }).catch(() => null);
       }
       return jsonResponse({ ok: true, acceptance: { id: accId, code, accepted_at: now.toISOString(), ip } });
+    }
+
+    // Trava do portal (05/12/2026, Gabriel): AMAI INFINITY com a atualização do plano sem assinatura só pode assinar ou sair — o resto
+    // (parcelas, documentos, QR de entrada, pessoas, visitas, estacionamento…) é recusado aqui também, não só escondido na tela.
+    // Trocar de passaporte continua liberado (a família pode ter outro passaporte já em dia). Modo equipe não é travado.
+    if (!m.staff && !['passports', 'switch_passport'].includes(action)) {
+      const adLock = await infinityAddendum(db, m);
+      if (adLock && !adLock.accepted) return fail('Para usar o Portal do Associado, assine a atualização do plano. Dúvidas? Fale com a Central de Atendimento.', 423);
     }
 
     if (action === 'payments') {

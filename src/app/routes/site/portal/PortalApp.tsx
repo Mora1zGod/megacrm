@@ -305,6 +305,8 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
   const api = useCallback(async <T,>(body: Record<string, unknown>) => {
     const r = await callPortal<T>(slug, { ...body, token });
     if (!r.ok && r.status === 401) onSignOut(r.error);
+    // 423 = atualização do plano sem assinatura (trava do servidor, 05/12/2026): reabre a tela de assinatura por cima de tudo
+    if (!r.ok && r.status === 423) setMe((x) => (x ? { ...x, addendum_pending: true } : x));
     return r;
   }, [slug, token, onSignOut]);
   useEffect(() => { void api<Me>({ action: 'me' }).then((r) => { if (r.ok) setMe(r); }); }, [api]);
@@ -1658,7 +1660,7 @@ function Documentos({ api, base }: { api: Api; base: string }) {
   );
 }
 
-// "Atualização do plano" aberta a partir de Documentos (quem escolheu não aderir antes)
+// "Atualização do plano" aberta a partir de Documentos (sobra do "não aderir"; hoje quem não assinou nem chega em Documentos)
 function PlanUpdateListener({ onOpen }: { onOpen: () => void }) {
   useEffect(() => { const f = () => onOpen(); window.addEventListener(PLAN_UPDATE_EVENT, f); return () => window.removeEventListener(PLAN_UPDATE_EVENT, f); }, [onOpen]);
   return null;

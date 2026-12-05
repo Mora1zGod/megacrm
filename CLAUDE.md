@@ -1723,3 +1723,7 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   `pocket_launched_at`, `divergence`) continuam no banco, sem uso na tela. Recadastramento: "Lançado no cadastro" (no CRM).
 - Aditivo do Infinity v21 aprovado/publicado (status `publicado_aceite`, cláusulas liberadas) e o modelo do aditivo `vigente` (05/12/2026) — os
   sócios do Infinity NÃO foram mudados em massa para "disponível" (só o status do aditivo).
+
+### 05/12/2026 — Confira e assine (site) redesenhado + portal travado sem a assinatura
+- Site `ConfiraPage` (CheckoutPages.tsx): celular = tela única 100dvh (barra azul "Compra segura", etapas "3 de 3", titular em 2 colunas, plano+preço+% OFF+forma num cartão, documentos/declarações em janelas, aceites desmarcados, `Signature compact`, botão amarelo fixo embaixo; só o miolo rola em tela pequena). Tablet: uma coluna com botão grudado embaixo. ≥1024: duas colunas. O rodapé do funil some no celular só nessa tela (SitePublic). Payload do checkout igual (accept_terms). O aceite da biometria vira 2ª caixinha quando `checkout.accept_text` traz "incluindo o uso de biometria…" (`splitAccept`); botão só habilita com as duas marcadas.
+- Portal: SEM "Não quero aderir agora". `me.addendum_pending` não olha mais 'recusado'; `addendum_decline` → 410; trava no servidor antes de 'payments': Infinity com aditivo sem assinatura recebe 423 em tudo (menos passports/switch_passport; modo equipe livre). Front: 423 reabre a tela. Atualização do plano ganhou 2 colunas no computador. Teste: scratchpad/pw/pw_confira.js e pw_plan4.js.

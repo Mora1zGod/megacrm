@@ -136,7 +136,7 @@ export default function SitePublic({ hostSlug }: { hostSlug?: string } = {}) {
         <Route path="termos" element={<Navigate to={`${base}/regimento`} replace />} />
         <Route path="*" element={<Navigate to={home} replace />} />
       </Routes>
-      {funnel ? <CheckoutFooter base={base} tagline={content.footer.tagline} address={s.address} phone={content.footer.phone || null} /> : <Footer base={base} logo={logo} tagline={content.footer.tagline} whatsapp={s.sales_whatsapp} address={s.address} links={footerLinks}
+      {funnel ? <div className={/\/comprar\/confira\/?$/.test(pathname) ? 'max-sm:hidden' : ''}><CheckoutFooter base={base} tagline={content.footer.tagline} address={s.address} phone={content.footer.phone || null} /></div> : <Footer base={base} logo={logo} tagline={content.footer.tagline} whatsapp={s.sales_whatsapp} address={s.address} links={footerLinks}
         phone={content.footer.phone || null} email={s.sales_email} social={s.social ?? null}
         companyDoc={s.company_doc ? (/^[\d./\s-]+$/.test(s.company_doc) ? `AMAI PARK LTDA — CNPJ ${s.company_doc.trim()}` : s.company_doc) : 'AMAI PARK LTDA — CNPJ 45.216.669/0001-53'} />}
       <Tracking ga4={s.ga4_id ?? null} pixel={s.meta_pixel_id ?? null} privacyTo={vis.privacidade.visible ? `${base}/privacidade` : null} />

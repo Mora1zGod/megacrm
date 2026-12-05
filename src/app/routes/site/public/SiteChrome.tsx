@@ -194,7 +194,7 @@ export function Stepper({ step }: { step: 1 | 2 | 3 }) {
 
 // Logo colorida oficial (05/12/2026, pedido do Gabriel: a branca estava "errada"). Sobre o azul ganha um contorno branco fino + sombra
 // para as letras azuis não sumirem no fundo azul.
-const LOGO_ON_BLUE = '[filter:drop-shadow(0_0_1px_#fff)_drop-shadow(0_0_1px_#fff)_drop-shadow(0_0_1px_#fff)_drop-shadow(0_4px_10px_rgba(0,30,90,0.45))]';
+export const LOGO_ON_BLUE = '[filter:drop-shadow(0_0_1px_#fff)_drop-shadow(0_0_1px_#fff)_drop-shadow(0_0_1px_#fff)_drop-shadow(0_4px_10px_rgba(0,30,90,0.45))]';
 
 // Fundo das etapas 2/3 e do pedido. Com `step` (Seus dados / Confira), modelo novo do Gabriel (04/12/2026): foto do parque no topo
 // com o logo grande (celular), etapas numa pílula branca e o cartão subindo por cima da foto.
