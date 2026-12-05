@@ -2,7 +2,7 @@
 // Preço, lote, vigência, limite de pessoas e idade de gratuidade vêm do plano em Planos e passaportes (vitrine soc_public_plans).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlarmClock, ArrowRight, Barcode, CalendarDays, Check, CircleCheck, Coins, CreditCard, Flame, Lock, PiggyBank, Star, UserRound, Users, UsersRound } from 'lucide-react';
+import { AlarmClock, ArrowRight, Barcode, CalendarDays, Check, ChevronLeft, CircleCheck, Coins, CreditCard, Flame, Lock, PiggyBank, Star, UserRound, UsersRound } from 'lucide-react';
 import { brl, carneSplit, pixPrice, saveDraft, loadDraft, type SiteData, type SitePlan, type SitePrice } from '../siteApi';
 import { fill, safeMedia, type SiteContent, type Tokens } from '../siteContent';
 import { WhatsIcon, wa, WA_HELLO } from './SiteChrome';
@@ -65,12 +65,13 @@ export function PrimePage({ base, data, content, plan, tokens }: { base: string;
               ))}
             </ul>
           )}
-          <div className="mt-6 lg:mt-8">
-            <Link to={`${base}/#simular`} className="group inline-flex cursor-pointer items-center justify-center gap-2 rounded-full bg-[#f6c60e] px-7 py-4 font-display text-base font-bold text-[#0a2350] transition-colors hover:bg-[#ffdf6b] lg:px-10 lg:py-5 lg:text-xl">
+          <HeroOffer data={data} plan={plan} />
+          <div className="mt-6 max-sm:w-full lg:mt-8">
+            <Link to={`${base}/#simular`} className="group inline-flex cursor-pointer items-center justify-center gap-2 rounded-full bg-[#f6c60e] px-7 py-4 font-display text-base font-bold text-[#0a2350] transition-colors hover:bg-[#ffdf6b] max-sm:w-full max-sm:bg-gradient-to-b max-sm:from-[#ff8a1f] max-sm:to-[#f2600f] max-sm:text-lg max-sm:text-white max-sm:shadow-[0_12px_26px_-12px_rgba(242,96,15,0.95)] lg:px-10 lg:py-5 lg:text-xl">
               {fill(c.cta, tokens) ?? 'Garantir o meu'}<ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </Link>
           </div>
-          {c.secure_note && <p className="mt-4 flex items-center gap-1.5 text-xs text-white/60 lg:text-sm"><Lock className="h-3.5 w-3.5" />{c.secure_note}</p>}
+          {c.secure_note && <p className="mt-4 flex items-center gap-1.5 text-xs text-white/60 max-sm:w-full max-sm:justify-center lg:text-sm"><Lock className="h-3.5 w-3.5" />{c.secure_note}</p>}
         </div>
         {badge && (
           <div className="pointer-events-none absolute bottom-8 right-8 hidden h-32 w-32 flex-col items-center justify-center rounded-full bg-[#0a3d99] text-center ring-4 ring-white/20 lg:right-28 lg:flex">
@@ -112,6 +113,11 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
     window.setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block }), 60);
   };
   const pickPeople = (n: number) => { setPeople(n); glide(payRef.current, 'start'); };
+  // celular em 2 passos (05/12/2026): quantas pessoas → forma de pagamento; volta ao topo do simulador a cada troca
+  const [mStep, setMStep] = useState<'people' | 'pay'>('people');
+  const topOfSim = () => window.setTimeout(() => document.getElementById('simular')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 40);
+  const toPay = () => { setMStep('pay'); topOfSim(); };
+  const toPeople = () => { setMStep('people'); topOfSim(); };
   const pickMethod = (m: Method) => { setMethod(m); glide(goRef.current, 'center'); };
   const go = () => {
     if (!plan || !price || !canPay) return;
@@ -126,6 +132,9 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
   const familyLine = people <= 1 ? 'Individual' : null;
   const cardSub = price ? (pay.maxInst > 1 ? `Em até ${pay.maxInst}x de ${brl(Math.ceil(price.price_cents / pay.maxInst))} sem juros` : `À vista: ${brl(price.price_cents)}`) : '';
   const goLabel = `Continuar com ${people} ${people === 1 ? 'pessoa' : 'pessoas'}`;
+  const inst = pay.card ? pay.maxInst : 1;
+  const months = planMonths(plan);
+  const perMonth = price && months ? Math.round(price.price_cents / people / months) : null;
   const Continue = ({ className = '' }: { className?: string }) => (
     <button type="button" onClick={go} disabled={!canPay}
       className={`flex w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[#f6c60e] px-6 py-3.5 font-display text-lg font-bold text-[#0a2350] shadow-[0_10px_24px_-12px_rgba(246,198,14,0.9)] transition-colors hover:bg-[#ffdf6b] disabled:cursor-not-allowed disabled:opacity-50 lg:text-xl ${className}`}>
@@ -144,12 +153,12 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
           sub="Pagamento à vista" total={`Total: ${brl(pixPrice(price.price_cents, pay.pct))}`} />
       )}
       {pay.card && price && (
-        <PayOption className="max-lg:order-1" icon={<CreditCard className="h-6 w-6 text-[#1b5fc8]" />} on={method === 'card'} onClick={() => pickMethod('card')} title="Cartão de crédito" sub={cardSub} />
+        <PayOption className="max-lg:order-1" icon={<CreditCard className="h-6 w-6 text-[#1b5fc8] max-sm:text-[#7fb2ff]" />} on={method === 'card'} onClick={() => pickMethod('card')} title="Cartão de crédito" sub={cardSub} />
       )}
       {pay.carne && price && (() => {
         const k = carneSplit(price.price_cents, pay.carne.entry_pct, pay.carne.installments);
         return (
-          <PayOption className="max-lg:order-3" icon={<Barcode className="h-6 w-6 text-[#0a2350]" />} on={method === 'carne'} onClick={() => pickMethod('carne')} title="Carnê de boleto"
+          <PayOption className="max-lg:order-3" icon={<Barcode className="h-6 w-6 text-[#0a2350] max-sm:text-white" />} on={method === 'carne'} onClick={() => pickMethod('carne')} title="Carnê de boleto"
             sub={`Entrada de ${String(k.pct).replace('.', ',')}% à vista + saldo em até ${k.n}x no boleto`}
             detail={method === 'carne' ? `Entrada de ${String(k.pct).replace('.', ',')}%: ${brl(k.entry)} + ${k.n}x de ${brl(k.each)}` : undefined} />
         );
@@ -166,20 +175,20 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
       )}
     </div>
   );
-  const bestTag = (cls = '') => (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#f6c60e] font-display font-extrabold uppercase text-[#0a2350] ${cls}`}><Star className="h-[1em] w-[1em]" strokeWidth={2.6} />Melhor custo-benefício</span>
+  const bestTag = (cls = '', label = 'Melhor custo-benefício') => (
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#f6c60e] font-display font-extrabold uppercase text-[#0a2350] ${cls}`}><Star className="h-[1em] w-[1em]" strokeWidth={2.6} />{label}</span>
   );
 
   return (
-    <section id="simular" className="scroll-mt-24 bg-[#f4f8fc] pb-8 pt-4 sm:py-12 lg:flex lg:min-h-[calc(100svh-89px)] lg:items-center lg:py-4">
+    <section id="simular" className="scroll-mt-24 bg-[#f4f8fc] pb-8 pt-4 max-sm:scroll-mt-16 max-sm:bg-gradient-to-b max-sm:from-[#08245a] max-sm:to-[#0a2f6b] sm:py-12 lg:flex lg:min-h-[calc(100svh-89px)] lg:items-center lg:py-4">
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-8">
         <div className="flex flex-col gap-4 sm:gap-6 lg:gap-4">
           <div className="flex justify-center lg:[@media(max-height:960px)]:hidden">
             <ol className="flex items-center gap-1 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {[['1', 'Escolha o plano'], ['2', 'Seus dados'], ['3', 'Confira e assine']].map(([n, l], i) => (
                 <li key={n} className="flex shrink-0 items-center gap-1">
-                  <span className={`flex items-center gap-2 rounded-full text-xs font-bold transition-colors ${i === 0 ? 'bg-[#1b5fc8] px-3 py-1.5 text-white' : 'p-0.5 text-[#12243d]/40 sm:px-3 sm:py-1.5'}`} aria-current={i === 0 ? 'step' : undefined}>
-                    <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] tabular-nums ${i === 0 ? 'bg-white/20' : 'bg-[#e7f1fa]'}`}>{n}</span>
+                  <span className={`flex items-center gap-2 rounded-full text-xs font-bold transition-colors ${i === 0 ? 'bg-[#1b5fc8] px-3 py-1.5 text-white max-sm:bg-[#f6c60e] max-sm:text-[#0a2350]' : 'p-0.5 text-[#12243d]/40 max-sm:text-white/60 sm:px-3 sm:py-1.5'}`} aria-current={i === 0 ? 'step' : undefined}>
+                    <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] tabular-nums ${i === 0 ? 'bg-white/20 max-sm:bg-[#0a2350] max-sm:text-white' : 'bg-[#e7f1fa] max-sm:bg-white/15'}`}>{n}</span>
                     <span className={i === 0 ? '' : 'hidden sm:inline'}>{l}</span>
                   </span>
                   {i < 2 && <span className="h-px w-1.5 shrink-0 bg-[#d3e2f0] sm:w-3" aria-hidden="true" />}
@@ -189,26 +198,26 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
           </div>
 
           {c.alert_visible && alertText && (
-            <div className="flex items-center gap-3 rounded-[1.25rem] border-2 border-[#f07c1e]/35 bg-gradient-to-r from-[#fff1e3] via-[#fde7d6] to-[#fff1e3] px-3 py-2.5 text-left sm:gap-5 sm:rounded-[1.5rem] sm:px-6 sm:py-3.5 lg:py-2.5">
+            <div data-mstep={mStep} className="max-sm:data-[mstep=pay]:hidden flex items-center gap-3 rounded-[1.25rem] border-2 border-[#f07c1e]/35 bg-gradient-to-r from-[#fff1e3] via-[#fde7d6] to-[#fff1e3] px-3 py-2.5 text-left max-sm:border-white/20 max-sm:from-white/[0.06] max-sm:via-white/[0.06] max-sm:to-white/[0.06] sm:gap-5 sm:rounded-[1.5rem] sm:px-6 sm:py-3.5 lg:py-2.5">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#f07c1e] text-white shadow-[0_6px_18px_-6px_rgba(240,124,30,0.7)] ring-[3px] ring-[#f07c1e]/20 sm:h-14 sm:w-14 sm:ring-4 lg:h-12 lg:w-12">
                 <AlarmClock className="h-5 w-5 sm:h-7 sm:w-7 lg:h-6 lg:w-6" strokeWidth={2.2} />
               </span>
               <div className="min-w-0">
                 {(alertTitle || c.alert_highlight) && (
-                  <p className="font-display text-[13.5px] font-extrabold leading-tight text-[#0a2350] sm:text-xl">{alertTitle} {c.alert_highlight && <span className="text-[#f07c1e]">{c.alert_highlight}</span>}</p>
+                  <p className="font-display text-[13.5px] font-extrabold leading-tight text-[#0a2350] max-sm:text-white sm:text-xl">{alertTitle} {c.alert_highlight && <span className="text-[#f07c1e]">{c.alert_highlight}</span>}</p>
                 )}
-                <p className="mt-0.5 text-xs leading-snug text-[#0a2350]/85 sm:mt-1 sm:text-[15px]">
+                <p className="mt-0.5 text-xs leading-snug text-[#0a2350]/85 max-sm:text-white/85 sm:mt-1 sm:text-[15px]">
                   {alertText}
-                  {c.alert_small && <span className="ml-1 inline text-[#12243d]/70">{c.alert_small}</span>}
+                  {c.alert_small && <span className="ml-1 inline text-[#12243d]/70 max-sm:text-white/60">{c.alert_small}</span>}
                 </p>
               </div>
             </div>
           )}
 
           {question && (
-            <div className="flex items-center justify-center gap-3 text-center sm:gap-5">
+            <div className={`flex items-center justify-center gap-3 text-center sm:gap-5 ${mStep === 'pay' ? 'max-sm:hidden' : ''}`}>
               <Spark className="hidden h-8 w-8 shrink-0 text-[#f6c60e] sm:block" />
-              <h2 className="text-[1.5rem] font-extrabold leading-tight text-[#0a2350] sm:text-3xl lg:text-[2.1rem]"><Rich text={question} hl="" /></h2>
+              <h2 className="text-[1.5rem] font-extrabold leading-tight text-[#0a2350] max-sm:text-[1.3rem] max-sm:!text-white sm:text-3xl lg:text-[2.1rem]"><Rich text={question} hl="" /></h2>
               <Spark className="hidden h-8 w-8 shrink-0 -scale-x-100 text-[#f6c60e] sm:block" />
             </div>
           )}
@@ -217,72 +226,118 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
             <div className="rounded-[1.5rem] bg-white p-6 text-center text-sm text-[#12243d]/70">Nenhum passaporte à venda pelo site neste momento.</div>
           ) : (
             <>
-              {/* ================= celular (até 640 px): cartões 3×2, resumo e formas de pagamento — modelo do Gabriel 05/12/2026 */}
-              <div className="flex flex-col gap-4 sm:hidden">
-                <ul className="grid grid-cols-3 gap-2.5">
-                  {slots.map((n) => {
-                    const on = n === people; const avail = byPeople.has(n); const rec = n === best;
-                    const Icon = n === 1 ? UserRound : n === 2 ? Users : UsersRound;
-                    return (
-                      <li key={n} className="relative">
-                        <button type="button" aria-pressed={on} disabled={!avail} onClick={() => pickPeople(n)}
-                          className={`relative flex w-full cursor-pointer flex-col items-center justify-center rounded-2xl border-2 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${rec ? 'h-[104px] pb-5' : 'h-[88px]'} ${on
-                            ? 'border-[#f6c60e] bg-[#f05a14] text-white shadow-[0_10px_22px_-10px_rgba(240,90,20,0.9)]'
-                            : 'border-[#d3e2f0] bg-white text-[#0a2350] hover:border-[#1b5fc8]/50'}`}>
-                          <Icon className="h-5 w-5" strokeWidth={1.9} />
-                          <span className="font-display text-[1.6rem] font-extrabold leading-none tabular-nums">{n}</span>
-                          <span className="text-[13px] font-bold leading-tight">{n === 1 ? 'pessoa' : 'pessoas'}</span>
-                          {on && <span className="absolute -right-1.5 -top-1.5 grid h-6 w-6 place-items-center rounded-full bg-white text-[#f05a14] shadow"><Check className="h-4 w-4" strokeWidth={3} /></span>}
-                          {rec && <span className="absolute inset-x-1 bottom-1">{bestTag('w-full justify-center px-1 py-0.5 text-[8.5px] leading-tight')}</span>}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
+              {/* ================= celular (até 640 px), tema escuro — modelo do Gabriel 05/12/2026: 1) quantas pessoas, 2) forma de pagamento */}
+              <div className="flex flex-col gap-3.5 sm:hidden">
+                {mStep === 'people' ? (<>
+                  <ul className="grid grid-cols-3 gap-2.5">
+                    {slots.map((n) => {
+                      const on = n === people; const avail = byPeople.has(n); const rec = n === best;
+                      const Icon = n === 1 ? UserRound : UsersRound;
+                      return (
+                        <li key={n} className="relative">
+                          <button type="button" aria-pressed={on} disabled={!avail} onClick={() => setPeople(n)}
+                            className={`relative flex h-[92px] w-full cursor-pointer flex-col items-center justify-center rounded-2xl border-2 text-center text-white transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${rec ? 'pb-3' : ''} ${on
+                              ? 'border-[#f6c60e] bg-gradient-to-b from-[#ff8a1f] to-[#f26a0f] shadow-[0_0_0_3px_rgba(246,198,14,0.25),0_12px_24px_-10px_rgba(242,106,15,0.9)]'
+                              : 'border-white/15 bg-white/[0.06] hover:border-white/40'}`}>
+                            <Icon className="h-5 w-5" strokeWidth={1.9} />
+                            <span className="font-display text-[1.7rem] font-extrabold leading-none tabular-nums">{n}</span>
+                            <span className="text-[13px] font-semibold leading-tight">{n === 1 ? 'pessoa' : 'pessoas'}</span>
+                            {on && <span className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-white text-[#f26a0f]"><Check className="h-4 w-4" strokeWidth={3} /></span>}
+                          </button>
+                          {rec && <span className="pointer-events-none absolute inset-x-1 -bottom-2 flex justify-center">{bestTag('px-2 py-0.5 text-[10px]', 'Recomendado')}</span>}
+                        </li>
+                      );
+                    })}
+                  </ul>
 
-                <div className="rounded-2xl border-2 border-[#f6c60e] bg-white p-4 shadow-[0_12px_30px_-20px_rgba(10,35,80,0.55)]">
-                  <div className="flex items-start gap-3">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#fdeee4] text-[#f05a14]"><UsersRound className="h-6 w-6" strokeWidth={1.9} /></span>
-                    <div className="min-w-0">
-                      <p className="font-display text-[17px] font-extrabold leading-tight text-[#0a2350]">{title2}</p>
-                      <ul className="mt-2 grid gap-1 text-[13px] font-semibold text-[#0a2350]">
-                        {tokens.vigencia && <li className="flex items-center gap-1.5"><Check className="h-4 w-4 shrink-0 text-[#2b8a26]" strokeWidth={3} />{tokens.vigencia} de acesso</li>}
-                        <li className="flex items-center gap-1.5"><Check className="h-4 w-4 shrink-0 text-[#2b8a26]" strokeWidth={3} />{deps > 0 ? `Titular + ${deps} ${deps === 1 ? 'dependente' : 'dependentes'}` : 'Só o titular'}</li>
-                        {isBest && <li className="flex items-center gap-1.5"><Check className="h-4 w-4 shrink-0 text-[#2b8a26]" strokeWidth={3} />Mais economia para sua família</li>}
-                        {free && <li className="flex items-center gap-1.5"><Check className="h-4 w-4 shrink-0 text-[#2b8a26]" strokeWidth={3} />{free}</li>}
-                      </ul>
+                  <div className="mt-1 rounded-2xl border-2 border-[#f6c60e] bg-[#0b2a63] p-3 text-white shadow-[0_0_24px_-8px_rgba(246,198,14,0.45)]">
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#f6c60e] text-[#0a2350]"><UsersRound className="h-6 w-6" strokeWidth={2} /></span>
+                      <p className="min-w-0 font-display text-[16px] font-extrabold leading-tight">{title2}</p>
                     </div>
-                  </div>
-                  {price && (
-                    <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-xl bg-[#fff6e0] px-3 py-2.5">
-                      <div className="min-w-0">
-                        {pay.card && pay.maxInst > 1 ? (<>
-                          <p className="font-display text-[15px] font-extrabold leading-none text-[#0a2350]">{pay.maxInst}x de</p>
-                          <p className="font-display text-[1.45rem] font-extrabold leading-tight text-[#0a2350] tabular-nums">{brl(Math.ceil(price.price_cents / pay.maxInst))}</p>
-                          <p className="text-xs text-[#12243d]/65">sem juros</p>
-                        </>) : pay.pix && pay.pct > 0 ? (<>
-                          <p className="text-xs font-semibold text-[#12243d]/65">No Pix</p>
-                          <p className="font-display text-[1.35rem] font-extrabold leading-tight text-[#2b8a26] tabular-nums">{brl(pixPrice(price.price_cents, pay.pct))}</p>
-                        </>) : <p className="font-display text-lg font-extrabold text-[#0a2350]">À vista</p>}
-                      </div>
-                      <span className="h-12 w-px bg-[#f05a14]/40" aria-hidden="true" />
-                      <div className="flex min-w-0 items-center gap-2">
-                        <Coins className="h-7 w-7 shrink-0 text-[#e8a400]" strokeWidth={1.8} />
+                    <ul className="mt-2 grid gap-0.5 pl-1 text-[13px] text-white/90">
+                      {tokens.vigencia && <li className="flex items-center gap-1.5"><Check className="h-4 w-4 shrink-0 text-[#5fd35a]" strokeWidth={3} />{tokens.vigencia} de acesso</li>}
+                      <li className="flex items-center gap-1.5"><Check className="h-4 w-4 shrink-0 text-[#5fd35a]" strokeWidth={3} />{deps > 0 ? `Titular + ${deps} ${deps === 1 ? 'dependente' : 'dependentes'}` : 'Só o titular'}</li>
+                      {isBest && <li className="flex items-center gap-1.5"><Check className="h-4 w-4 shrink-0 text-[#5fd35a]" strokeWidth={3} />Mais economia para sua família</li>}
+                      {free && <li className="flex items-center gap-1.5"><Check className="h-4 w-4 shrink-0 text-[#5fd35a]" strokeWidth={3} />{free}</li>}
+                    </ul>
+                    {price && (
+                      <div className="mt-2.5 grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5">
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold text-[#0a2350]">Total:</p>
-                          <p className="font-display text-[1.1rem] font-extrabold leading-tight text-[#f05a14] tabular-nums">{brl(price.price_cents)}</p>
-                          {tokens.vigencia && <p className="text-[11px] text-[#12243d]/65">({tokens.vigencia})</p>}
+                          {inst > 1 ? (<>
+                            <p className="font-display text-[15px] font-extrabold leading-none">{inst}x de</p>
+                            <p className="font-display text-[1.45rem] font-extrabold leading-tight text-[#f6c60e] tabular-nums">{brl(Math.ceil(price.price_cents / inst))}</p>
+                            <p className="text-xs text-white/75">sem juros</p>
+                          </>) : (<>
+                            <p className="text-xs text-white/75">Total</p>
+                            <p className="font-display text-[1.35rem] font-extrabold leading-tight text-[#f6c60e] tabular-nums">{brl(price.price_cents)}</p>
+                          </>)}
+                        </div>
+                        <span className="h-12 w-px bg-white/20" aria-hidden="true" />
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Coins className="h-7 w-7 shrink-0 text-[#f6c60e]" strokeWidth={1.8} />
+                          {perMonth != null ? (
+                            <div className="min-w-0">
+                              <p className="font-display text-[1.2rem] font-extrabold leading-tight text-[#ff8a1f] tabular-nums">{brl(perMonth)}</p>
+                              <p className="text-[12px] leading-tight text-white/85">por pessoa/mês</p>
+                            </div>
+                          ) : (
+                            <div className="min-w-0">
+                              <p className="text-xs text-white/75">Total:</p>
+                              <p className="font-display text-[1.1rem] font-extrabold leading-tight text-[#ff8a1f] tabular-nums">{brl(price.price_cents)}</p>
+                            </div>
+                          )}
                         </div>
                       </div>
+                    )}
+                  </div>
+                  <button type="button" onClick={() => toPay()} disabled={!price}
+                    className="flex w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-gradient-to-b from-[#ff8a1f] to-[#f2600f] px-6 py-4 font-display text-lg font-bold text-white shadow-[0_12px_26px_-12px_rgba(242,96,15,0.95)] disabled:opacity-50">
+                    {goLabel}<ArrowRight className="h-5 w-5" strokeWidth={2.5} />
+                  </button>
+                </>) : (<>
+                  <button type="button" onClick={() => toPeople()} className="-mb-1 inline-flex w-fit cursor-pointer items-center gap-1 text-sm font-semibold text-white/80"><ChevronLeft className="h-5 w-5" />Trocar a quantidade</button>
+                  <div className="rounded-2xl border-2 border-[#f6c60e] bg-[#0b2a63] p-3 text-white">
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[#fde7d3] text-[#f26a0f]"><UsersRound className="h-7 w-7" strokeWidth={2} /></span>
+                      <span className="h-12 w-px bg-white/20" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <p className="text-[13px] text-white/80">Plano selecionado</p>
+                        <p className="font-display text-[1.7rem] font-extrabold leading-none text-[#f6c60e]">{people} {people === 1 ? 'pessoa' : 'pessoas'}</p>
+                        <p className="mt-0.5 text-[14px] text-white/90">{deps > 0 ? `Titular + ${deps} ${deps === 1 ? 'dependente' : 'dependentes'}` : 'Só o titular'}</p>
+                      </div>
                     </div>
-                  )}
-                </div>
-
-                <div ref={payRef} className="scroll-mt-24">
-                  <p className="font-display text-lg font-extrabold text-[#0a2350]">Como você prefere pagar?</p>
-                  {payOptions ? <div role="radiogroup" aria-label="Forma de pagamento" className="mt-2 flex flex-col gap-2">{payOptions}</div> : <div className="mt-2">{closed}</div>}
-                </div>
-                <div ref={goRef}><Continue /></div>
+                    {price && (
+                      <div className="mt-3 grid grid-cols-2 overflow-hidden rounded-xl bg-[#fff6e0]">
+                        <div className="bg-[#f6c60e] px-3 py-2.5 text-[#0a2350] [clip-path:polygon(0_0,100%_0,92%_100%,0_100%)]">
+                          {inst > 1 ? (<>
+                            <p className="font-display text-[15px] font-extrabold leading-none">{inst}x de</p>
+                            <p className="font-display text-[1.4rem] font-extrabold leading-tight tabular-nums">{brl(Math.ceil(price.price_cents / inst))}</p>
+                            <p className="text-xs">sem juros</p>
+                          </>) : <p className="font-display text-lg font-extrabold">À vista</p>}
+                        </div>
+                        <div className="flex items-center gap-2 px-2 py-2.5">
+                          <Coins className="h-7 w-7 shrink-0 text-[#f26a0f]" strokeWidth={1.8} />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[#0a2350]">{tokens.vigencia ? 'Total anual:' : 'Total:'}</p>
+                            <p className="font-display text-[1.1rem] font-extrabold leading-tight text-[#f26a0f] tabular-nums">{brl(price.price_cents)}</p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  <div ref={payRef}>
+                    <p className="font-display text-lg font-extrabold text-white">Como você prefere pagar?</p>
+                    {payOptions ? <div role="radiogroup" aria-label="Forma de pagamento" className="mt-2 flex flex-col gap-2">{payOptions}</div> : <div className="mt-2">{closed}</div>}
+                  </div>
+                  <div ref={goRef}>
+                    <button type="button" onClick={go} disabled={!canPay}
+                      className="flex w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-gradient-to-b from-[#ff8a1f] to-[#f2600f] px-6 py-4 font-display text-lg font-bold text-white shadow-[0_12px_26px_-12px_rgba(242,96,15,0.95)] disabled:cursor-not-allowed disabled:opacity-50">
+                      Continuar para meus dados<ArrowRight className="h-5 w-5" strokeWidth={2.5} />
+                    </button>
+                    {c.secure_note && <p className="mt-2 flex items-center justify-center gap-1.5 text-xs text-white/70"><Lock className="h-3.5 w-3.5" />{c.secure_note}</p>}
+                  </div>
+                </>)}
               </div>
 
               {/* ================= tablet/computador: painel azul com as pílulas e o cartão branco em 3 colunas */}
@@ -370,6 +425,59 @@ function Contratacao({ base, data, content, plan, tokens }: { base: string; data
 // Faixa padrão do simulador: 4 pessoas (05/12/2026, Gabriel — "estratégia pra estimular a venda, de fato é mais barato").
 // Se o plano não tiver preço para 4, cai no menor número de pessoas vendido. O selo "Melhor custo-benefício" vai nessa opção.
 const BEST_PEOPLE = 4;
+// meses de vigência do plano (para o "por pessoa/mês"); vitalício/sem prazo = null (não mostra)
+function planMonths(plan: SitePlan | null): number | null {
+  if (!plan?.term_value) return null;
+  if (plan.term_kind === 'meses') return plan.term_value;
+  if (plan.term_kind === 'anos_inauguracao') return plan.term_value * 12;
+  return null;
+}
+
+// Cartão "Recomendado" na capa do celular (05/12/2026, modelo do Gabriel): 4 pessoas, parcela, total e quanto sai por pessoa/mês.
+// Só aparece se o plano vende para 4 pessoas; valores sempre de Planos e passaportes.
+function HeroOffer({ data, plan }: { data: SiteData; plan: SitePlan | null }) {
+  const pr = plan?.prices.find((x) => x.people === BEST_PEOPLE);
+  if (!plan || !pr) return null;
+  const pay = payInfo(data);
+  const inst = pay.card ? pay.maxInst : 1;
+  const months = planMonths(plan);
+  const perMonth = months ? Math.round(pr.price_cents / BEST_PEOPLE / months) : null;
+  return (
+    <div className="relative mt-8 w-full rounded-2xl border-2 border-[#f6c60e] bg-[#0a2a66]/90 px-3 pb-3 pt-6 shadow-[0_0_26px_-6px_rgba(246,198,14,0.55)] backdrop-blur sm:hidden">
+      <span className="absolute -top-4 left-1/2 inline-flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#f6c60e] px-4 py-1.5 font-display text-[13px] font-extrabold uppercase text-[#0a2350] shadow"><Star className="h-4 w-4" strokeWidth={2.6} />Recomendado</span>
+      <div className="flex items-center justify-center gap-4">
+        <UsersRound className="h-11 w-11 text-white" strokeWidth={1.7} />
+        <span className="h-10 w-px bg-white/30" aria-hidden="true" />
+        <p className="font-display leading-none"><span className="block text-lg font-bold text-white">Para</span><span className="block text-[2rem] font-extrabold text-[#f6c60e]">{BEST_PEOPLE} pessoas</span></p>
+      </div>
+      <div className="mt-3 rounded-xl bg-[#fff6e0] px-3 py-2.5 text-[#0a2350]">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+          <div className="min-w-0">
+            {inst > 1 ? (<>
+              <p className="font-display text-[15px] font-extrabold leading-none">{inst}x de</p>
+              <p className="font-display text-[1.45rem] font-extrabold leading-tight tabular-nums">{brl(Math.ceil(pr.price_cents / inst))}</p>
+              <p className="text-xs font-semibold">sem juros</p>
+            </>) : <p className="font-display text-lg font-extrabold">À vista</p>}
+          </div>
+          <span className="h-12 w-px bg-[#0a2350]/20" aria-hidden="true" />
+          <div className="flex min-w-0 items-center gap-2">
+            <Coins className="h-7 w-7 shrink-0 text-[#f26a0f]" strokeWidth={1.8} />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold">Total:</p>
+              <p className="font-display text-[1.1rem] font-extrabold leading-tight text-[#f26a0f] tabular-nums">{brl(pr.price_cents)}</p>
+              {months && <p className="text-[11px] text-[#12243d]/70">({months} meses)</p>}
+            </div>
+          </div>
+        </div>
+        {perMonth != null && (
+          <p className="mt-2 flex items-center justify-center gap-1.5 rounded-lg bg-[#43a83c]/12 px-2 py-1.5 text-[13px]">
+            <UserRound className="h-4 w-4 text-[#2b8a26]" />Equivale a <b className="font-extrabold text-[#2b8a26] tabular-nums">{brl(perMonth)}</b> por pessoa/mês
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function Spark({ className }: { className?: string }) {
   return <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth={3.2} strokeLinecap="round" aria-hidden="true" className={className}><path d="M20 6 26 3M22 16h8M20 26l6 3" /></svg>;
@@ -384,15 +492,15 @@ function PixIcon({ className }: { className?: string }) {
 function PayOption({ on, onClick, title, sub, total, detail, icon, badge, className = '' }: { on: boolean; onClick: () => void; title: string; sub: string; total?: string; detail?: string; icon?: ReactNode; badge?: string; className?: string }) {
   return (
     <button type="button" role="radio" aria-checked={on} onClick={onClick}
-      className={`flex w-full cursor-pointer items-center gap-3 rounded-[1.25rem] border-2 px-3.5 py-2.5 text-left transition-colors sm:px-4 sm:py-3.5 ${on ? 'border-[#f6c60e] bg-[#fff8dc] shadow-[0_8px_20px_-14px_rgba(246,198,14,0.9)]' : 'border-[#d3e2f0] bg-white hover:border-[#0f6d7c]/40'} ${className}`}>
-      {icon && <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#f4f8fc]">{icon}</span>}
+      className={`flex w-full cursor-pointer items-center gap-3 rounded-[1.25rem] border-2 px-3.5 py-2.5 text-left transition-colors sm:px-4 sm:py-3.5 ${on ? 'border-[#f6c60e] bg-[#fff8dc] shadow-[0_8px_20px_-14px_rgba(246,198,14,0.9)] max-sm:bg-[#0b2a63]' : 'border-[#d3e2f0] bg-white hover:border-[#0f6d7c]/40 max-sm:border-white/15 max-sm:bg-white/[0.06]'} ${className}`}>
+      {icon && <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#f4f8fc] max-sm:bg-white/10">{icon}</span>}
       <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-display text-[15px] font-bold leading-tight text-[#0a2350]">{title}{badge && <span className="rounded-full bg-[#43a83c]/12 px-2 py-0.5 font-sans text-[10px] font-bold text-[#2b8a26]">{badge}</span>}</span>
-        <span className="mt-0.5 block text-xs leading-snug text-[#12243d]/60 tabular-nums">{sub}</span>
-        {total && <span className="mt-0.5 block font-display text-[15px] font-extrabold leading-tight text-[#2b8a26] tabular-nums sm:mt-1 sm:text-xl">{total}</span>}
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-display text-[15px] font-bold leading-tight text-[#0a2350] max-sm:text-white">{title}{badge && <span className="rounded-full bg-[#43a83c]/12 px-2 py-0.5 font-sans text-[10px] font-bold text-[#2b8a26]">{badge}</span>}</span>
+        <span className="mt-0.5 block text-xs leading-snug text-[#12243d]/60 tabular-nums max-sm:text-white/70">{sub}</span>
+        {total && <span className="mt-0.5 block font-display text-[15px] font-extrabold leading-tight text-[#2b8a26] tabular-nums max-sm:text-[#6fe06a] sm:mt-1 sm:text-xl">{total}</span>}
         {detail && <span className="mt-1.5 block rounded-lg bg-white/80 px-2.5 py-1.5 text-xs font-semibold leading-snug text-[#0a2350] tabular-nums">{detail}</span>}
       </span>
-      <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 ${on ? 'border-[#f6c60e] bg-[#f6c60e] text-[#0a2350]' : 'border-[#b3c9de] bg-white'}`}>
+      <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 ${on ? 'border-[#f6c60e] bg-[#f6c60e] text-[#0a2350]' : 'border-[#b3c9de] bg-white max-sm:border-white/60 max-sm:bg-transparent'}`}>
         {on && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
       </span>
     </button>

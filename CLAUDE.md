@@ -1737,3 +1737,7 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   azul com borda amarela, "(N pessoas)" e ✓), cartão branco: Plano selecionado + "Continuar com N pessoas" | Pix · Cartão / Carnê · "Por que é o
   melhor custo-benefício?". Celular: cartões 3×2 (escolhida laranja), resumo com "12x de" | Total, formas (Cartão, Pix, Carnê) e o botão.
   Rascunho com outra quantidade (voltou da etapa 2) continua valendo. Teste: `pw/pw_sim2.js`.
+- Celular escuro (05/12/2026, 2º modelo do Gabriel): capa com cartão "Recomendado" (`HeroOffer`: 4 pessoas, parcela, total, "Equivale a R$ x por
+  pessoa/mês" = preço ÷ pessoas ÷ meses da vigência) e botão laranja; simulador em fundo azul-escuro em 2 passos (`mStep`): quantas pessoas
+  (cartões escuros, escolhido laranja, selo "Recomendado", resumo com parcela | por pessoa/mês, "Continuar com N pessoas") → forma de pagamento
+  (Plano selecionado com parcela | Total anual, opções escuras, "Continuar para meus dados", "Trocar a quantidade"). Computador não mudou. Teste: `pw/pw_sim3.js`.
