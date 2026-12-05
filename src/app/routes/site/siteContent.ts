@@ -30,7 +30,7 @@ export interface SiteContent {
   faq: { title: string; subtitle: string; kicker: string; heading: string; heading_script: string; groups: Array<{ title: string; items: FaqItem[] }> };
   contato: { title: string; subtitle: string; text: string };
   privacidade: { title: string; version: string; published: string; body: string; subtitle?: string; header_right?: string; footer?: string };
-  regimento: { title: string; version: string; published: string; body: string; admin_note?: string };
+  regimento: { title: string; version: string; published: string; body: string; admin_note?: string; subtitle?: string; header_right?: string; footer?: string };
   footer: { tagline: string; phone?: string };
   appearance: { logo: string; favicon: string };
   seo: { title: string; description: string };

@@ -376,7 +376,7 @@ function mobileDoc(html: string): string {
 // Ordem (05/12/2026, pedido do Gabriel): 1 Regimento → 2 Privacidade → 3 Contrato, sempre abrindo no primeiro; troca pelas abas (sem "Próximo").
 function DocsViewer({ plan, people, total, holder, regimento, privacidade }: {
   plan: SitePlan; people: number; total: number; holder: NonNullable<ReturnType<typeof loadDraft>>['holder'];
-  regimento: { title: string; body: string } | null; privacidade: { title: string; version: string; published: string; body: string; subtitle?: string; header_right?: string; footer?: string } | null; base: string;
+  regimento: { title: string; version?: string; body: string; subtitle?: string; header_right?: string; footer?: string } | null; privacidade: { title: string; version: string; published: string; body: string; subtitle?: string; header_right?: string; footer?: string } | null; base: string;
 }) {
   const tabs = [
     regimento && { k: 'regimento', l: 'Regimento Interno', s: 'Regimento' },
@@ -419,7 +419,10 @@ function DocsViewer({ plan, people, total, holder, regimento, privacidade }: {
         : plan.contract
           ? <div className={DOC_TEXT}><a href={plan.contract.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-[1rem] border border-[#d3e2f0] px-4 py-3 text-sm font-semibold text-[#1b5fc8]"><FileText className="h-4 w-4" />{plan.contract.title || 'Contrato'}</a></div>
           : <div className={DOC_TEXT}><p className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm text-[#b53a1d]">O contrato deste plano ainda não foi publicado. Fale com a nossa equipe antes de comprar.</p></div>)}
-      {tab === 'regimento' && regimento && <div className={DOC_TEXT}><p className="mb-3 font-bold text-[#0a2350]">{regimento.title}</p>{regimento.body}</div>}
+      {/* regimento com marcação ("## seção") = mesmo layout oficial do contrato e da política (logo, fundo, títulos, negrito) */}
+      {tab === 'regimento' && regimento && (/^## /m.test(regimento.body)
+        ? <iframe title="Regimento interno" sandbox="" srcDoc={mobileDoc(renderPolicyHtml(regimento))} className={DOC_FRAME} />
+        : <div className={DOC_TEXT}><p className="mb-3 font-bold text-[#0a2350]">{regimento.title}</p>{regimento.body}</div>)}
       {tab === 'privacidade' && privacidade && (/^## /m.test(privacidade.body)
         ? <iframe title="Política de privacidade" sandbox="" srcDoc={mobileDoc(renderPolicyHtml(privacidade))} className={DOC_FRAME} />
         : <div className={DOC_TEXT}><p className="mb-3 font-bold text-[#0a2350]">{privacidade.title}</p>{privacidade.body}</div>)}

@@ -11,7 +11,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Card, Field, Notice } from './formParts';
 import { brl, dbError, fmtDate, fmtDateTime, inputCls, type Addendum, type Dependent, type Member, type Plan } from './sociosShared';
 
-export type BlockKind = 'titulo' | 'clausula' | 'texto' | 'assinaturas' | 'dependentes' | 'capitulo' | 'rotulo' | 'ficha' | 'meta' | 'lista' | 'direita' | 'anexo' | 'quebra';
+export type BlockKind = 'titulo' | 'clausula' | 'texto' | 'assinaturas' | 'dependentes' | 'capitulo' | 'rotulo' | 'ficha' | 'meta' | 'lista' | 'direita' | 'anexo' | 'quebra' | 'sub';
 export interface Block { kind: BlockKind; num?: string | null; text: string }
 export interface DocTemplate {
   id: string; plan_id: string; addendum_id: string | null; kind: 'contrato' | 'aditivo'; version: number; version_label: string | null;
@@ -23,7 +23,7 @@ const STATUS_LABEL = { rascunho: 'Rascunho (editável)', vigente: 'Vigente (publ
 const BLOCK_LABEL: Record<BlockKind, string> = {
   titulo: 'Título de seção', clausula: 'Cláusula', texto: 'Texto livre', assinaturas: 'Assinaturas', dependentes: 'Lista de dependentes',
   capitulo: 'Capítulo (faixa azul)', rotulo: 'Rótulo (CEDENTE…)', ficha: 'Ficha de dados (uma linha por linha)', meta: 'Linha centralizada pequena',
-  lista: 'Lista (uma por linha)', direita: 'Texto à direita (local e data)', anexo: 'Título de anexo (centralizado)', quebra: 'Quebra de página',
+  lista: 'Lista (uma por linha)', direita: 'Texto à direita (local e data)', anexo: 'Título de anexo (centralizado)', quebra: 'Quebra de página', sub: 'Subtítulo (itálico)',
 };
 
 export const VARS: Array<[string, string]> = [
@@ -96,6 +96,7 @@ export const DOC_CSS = `
   .ttl .s2 { font-size: 10.5pt; font-weight: bold; color: #c9971c; text-transform: uppercase; margin-top: 3px; }
   .ttl .s3 { font-size: 8.5pt; font-style: italic; color: #5b6478; margin-top: 3px; }
   .meta { text-align: center; font-size: 8pt; letter-spacing: .2px; margin: 0 0 12px; }
+  .sub { font-size: 10pt; font-weight: bold; font-style: italic; color: #13306b; margin: 11px 0 4px; break-after: avoid; }
   .rot { font-size: 9.5pt; font-weight: bold; color: #13306b; text-transform: uppercase; margin: 12px 0 4px; }
   .ficha { font-size: 9pt; margin: 0 0 10px; } .ficha div { padding: 1.5px 0; } .ficha b { font-weight: bold; }
   .cap { background: #13306b; color: #fff; text-align: center; font-weight: bold; text-transform: uppercase; font-size: 9pt; letter-spacing: .4px; padding: 3px 8px; margin: 16px 0 10px; break-after: avoid; }
@@ -125,6 +126,7 @@ function blockHtml(b: Block, vars: Record<string, string>, deps: Dependent[]): s
     case 'capitulo': return `<div class="cap">${fillLine(b.text, vars)}</div>`;
     case 'titulo': return `<h2>${b.num ? esc(b.num) + ' — ' : ''}${fill(b.text, vars)}</h2>`;
     case 'rotulo': return `<div class="rot">${fill(b.text, vars)}</div>`;
+    case 'sub': return `<h3 class="sub">${fill(b.text, vars)}</h3>`;
     case 'meta': return `<div class="meta">${fill(b.text, vars)}</div>`;
     case 'ficha': return `<div class="ficha">${lines(b.text).map((l) => `<div>${fill(l, vars)}</div>`).join('')}</div>`;
     case 'clausula': return `<p class="cl">${b.num ? `<span class="n">${esc(b.num)} —</span> ` : ''}${fill(b.text, vars)}</p>`;
@@ -167,7 +169,7 @@ function docShell(o: { title: string; header: string; titleBlock: string; body: 
   <table class="pg"><thead><tr><td>${o.header}</td></tr></thead><tbody><tr><td>
   ${o.titleBlock}
   ${o.body}
-  <div class="ft2">${esc(o.footerTop)}${o.footerTop ? '<br>' : ''}${esc(o.footerBottom.replace('{p}', '1').replace('{n}', '…'))}</div>
+  <div class="ft2">${esc(o.footerTop)}${o.footerTop ? '<br>' : ''}${esc(o.footerBottom.replace(/\s*[—·-]?\s*p[áa]g(ina)?\.?\s*\{p\}\s*de\s*\{n\}\s*/i, ''))}</div>
   </td></tr></tbody></table>
   </body></html>`;
 }
@@ -216,6 +218,7 @@ export function policyBlocks(body: string): Block[] {
     const l = raw.trim();
     if (!l) { flush(); continue; }
     if (l.startsWith('## ')) { flush(); out.push({ kind: 'titulo', text: l.slice(3) }); continue; }
+    if (l.startsWith('### ')) { flush(); out.push({ kind: 'sub', text: l.slice(4) }); continue; }
     if (/^[-•]\s/.test(l)) { if (para.length) { out.push({ kind: 'texto', text: para.join(' ') }); para = []; } list.push(l.replace(/^[-•]\s*/, '')); continue; }
     if (l.startsWith('> ')) { flush(); out.push({ kind: 'meta', text: l.slice(2) }); continue; }
     if (l.startsWith('= ')) { flush(); out.push({ kind: 'anexo', text: l.slice(2) }); continue; }

@@ -229,6 +229,7 @@ export function DocPage({ base, doc, label }: { base: string; doc: DocContent; l
               </div>
               {policyBlocks(doc.body).map((b, i) => {
                 if (b.kind === 'titulo') return <h3 key={i} className="mb-2.5 mt-7 border-b-2 border-[#c9971c] pb-1 text-sm font-bold uppercase tracking-wide text-[#13306b]">{b.text}</h3>;
+                if (b.kind === 'sub') return <h4 key={i} className="mb-1.5 mt-4 text-sm font-bold italic text-[#13306b]"><Rich t={b.text} /></h4>;
                 if (b.kind === 'lista') return <ul key={i} className="mb-3 flex list-disc flex-col gap-1.5 pl-5 marker:text-[#c9971c]">{b.text.split('\n').map((l, j) => <li key={j}><Rich t={l} /></li>)}</ul>;
                 if (b.kind === 'meta') return <p key={i} className="mt-6 text-sm italic text-[#5b6478]"><Rich t={b.text} /></p>;
                 if (b.kind === 'anexo') return <p key={i} className="text-center font-bold text-[#13306b]"><Rich t={b.text} /></p>;

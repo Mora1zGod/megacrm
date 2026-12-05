@@ -17,10 +17,11 @@ export function WhatsIcon({ className }: { className?: string }) {
   );
 }
 
+// Só a logo, sem a caixa branca em volta (05/12/2026, pedido do Gabriel)
 export function LogoBox({ src, className = '' }: { src: string; className?: string }) {
   return (
-    <span className={`flex shrink-0 items-center justify-center rounded-[1.5rem] bg-white shadow-[0_1px_3px_rgba(10,35,80,0.14)] ring-1 ring-[#d3e2f0] aspect-square ${className}`}>
-      <img src={src} alt="" className="h-[74%] w-[74%] object-contain" />
+    <span className={`flex shrink-0 items-center justify-center ${className}`}>
+      <img src={src} alt="" className="h-full w-auto object-contain" />
     </span>
   );
 }
@@ -85,8 +86,8 @@ export function Footer({ base, logo, tagline, whatsapp, address, phone, email, c
         <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 hidden aspect-[345/572] h-full bg-[url(/site/rodape/direita.webp)] bg-cover bg-right-bottom bg-no-repeat [mask-image:linear-gradient(to_left,black_55%,transparent)] md:block" />
         <div className="relative mx-auto grid w-full max-w-5xl grid-cols-1 gap-10 px-5 py-12 sm:px-8 md:grid-cols-[1fr_1.1fr] md:gap-16 md:py-14">
           <div className="flex flex-col items-start gap-4">
-            <Link to={base || '/'} aria-label="Início" className="inline-flex rounded-xl bg-white p-2 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5)]">
-              <img src={logo} alt="AMAI Park" className="h-14 w-auto object-contain" />
+            <Link to={base || '/'} aria-label="Início" className="inline-flex">
+              <img src={logo} alt="AMAI Park" className={`h-16 w-auto object-contain ${LOGO_ON_BLUE}`} />
             </Link>
             {tagline && <p className="max-w-xs text-sm leading-relaxed text-white/80">{tagline}</p>}
             {companyDoc && <p className="text-xs font-extrabold uppercase tracking-wide text-white">{companyDoc}</p>}

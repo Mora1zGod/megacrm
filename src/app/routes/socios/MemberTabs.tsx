@@ -664,6 +664,8 @@ export function AddendumTab({ ctx, addendum }: { ctx: Ctx; addendum: Addendum | 
         <div className="text-xs text-[var(--color-text-muted)]">{addendum.version_label}</div>
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm"><span className="text-[var(--color-text-secondary)]">Situação deste sócio:</span><Pill l={ADDENDUM[member.addendum_status]} /><span className="text-[var(--color-text-secondary)]">· {APP_TEXT[app]}</span></div>
         {!published && <div className="mt-3"><Notice tone="warn">{addendum.status === 'minuta_revisao' ? 'MINUTA pendente de revisão jurídica.' : 'Aprovado pelo jurídico, ainda não publicado.'} Não é possível registrar aceite nem cobrar. Quem não aderir continua só com o contrato original.</Notice></div>}
+        {/* revogar vale também com o aditivo em minuta (aceite feito pelo portal), 05/12/2026 */}
+        {canManage && !published && activeAcc && <div className="mt-3"><Button size="sm" variant="outline" onClick={() => setAct('revogar_aceite')}>Revogar aceite</Button></div>}
         {canManage && published && (
           <div className="mt-3 flex flex-wrap gap-2">
             {!activeAcc && <Button size="sm" variant="outline" onClick={() => setAct('enviado')}>Marcar como enviado</Button>}
