@@ -1651,7 +1651,15 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   `-Somente`, `-Aplicar -Standalone`, `-VoltarOnline`). Vinham em modo ONLINE do Pocket; .20 já em standalone/Push do CRM (04/12). Mensagem de
   QR desconhecido = "QR inválido/já usado". QR de estacionamento só vai para os leitores e o de Day Use/sócio só para as catracas.
 
-### Portal: atualização cadastral + agendamento novo (04/12/2026)
-- `soc_members.portal_profile_done_at` (null = assistente aparece). `portal-associado`: `me.profile_pending`, ações `profile` (dados do titular com CPF mascarado, dependentes ativos, aditivo pendente) e `profile_save` (valida, grava titular + corrige dependentes do próprio sócio, pedido de incluir/retirar vira `soc_events` observação, aceita o aditivo do Infinity junto via `acceptAddendum`). Nome/CPF travados; equipe (modo staff) não vê nem grava.
-- Front: `site/portal/ProfileWizard.tsx` (ProfileWizard 4 etapas + PlanUpdateGate pequeno "atualização do plano" — a palavra "aditamento" não aparece mais pro associado).
-- Agendamento: calendário (verde/cinza/vermelho), `visits.rules.full_days` = dias lotados por `visit_daily_capacity`. Integrantes começam SEMPRE desligados.
+### Portal: "Atualização do plano" + agendamento novo (04/12/2026)
+- Tela ÚNICA no 1º acesso (`site/portal/PlanUpdate.tsx` → `PlanUpdateScreen`; o assistente em etapas saiu a pedido): aparece com
+  `me.profile_pending` (falta nascimento ou endereço — `profileMissing`) OU `me.addendum_pending` (Infinity sem aceite). Nome/CPF sempre
+  travados; nascimento/endereço travados quando já existem — `profile_save` só grava o que FALTA (endereço de quem comprou no Pix).
+  Infinity: card "Termo de aditamento do plano" (Ver documento completo = PDF protegido), "Li e concordo com a atualização do meu plano" e a
+  caixa "Assinatura eletrônica" (nome em letra cursiva AmaiScript, data/hora, IP visto pelo servidor, código = id do aceite devolvido por
+  `acceptAddendum`). `soc_members.portal_profile_done_at` = quando concluiu. Equipe (modo staff) não vê nem grava.
+- Agendamento: calendário (verde/cinza/vermelho), `visits.rules.full_days` = dias lotados por `visit_daily_capacity`. Integrantes começam
+  SEMPRE desligados.
+- Site → Seus dados (04/12/2026): `CheckoutShell` com `step` = foto do parque no topo (logo grande só no celular, barra branca escondida no
+  celular nas etapas `comprar/dados|confira`), etapas numa pílula; campos com ícone (`IconField`); `CheckoutFooter` (logo · frase · endereço ·
+  telefone) no lugar do rodapé completo nessas etapas.

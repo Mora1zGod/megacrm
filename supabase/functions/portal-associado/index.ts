@@ -378,24 +378,37 @@ async function infinityAddendum(db: Db, m: Member): Promise<{ id: string; accept
   return { id: ad.id, accepted: !!(acc ?? []).length };
 }
 
-// registra o aceite eletrônico do aditivo (usado pelo pop-up antigo e pela atualização cadastral)
+// registra o aceite eletrônico do aditivo (usado pelo pop-up e pela atualização do plano); devolve o aceite (id, data) ou null se falhou
 async function acceptAddendum(db: Db, m: Member, addendumId: string, doc: { version: unknown; sha256: unknown }, ip: string | null, ua: string) {
-  const { error: ae } = await db.from('soc_addendum_acceptances').insert({
+  const { data: ins, error: ae } = await db.from('soc_addendum_acceptances').insert({
     org_id: m.org_id, member_id: m.id, addendum_id: addendumId, accepted_at: new Date().toISOString(), method: 'aceite_eletronico',
     evidence: `Aceite no Portal do Associado — IP ${ip ?? '?'} — ${ua.slice(0, 300) || 'navegador não informado'}`.slice(0, 500),
     addendum_version: doc.version, addendum_sha256: doc.sha256,
-  });
-  if (ae && !/duplicate|unique/i.test(ae.message)) { console.error(JSON.stringify({ event: 'addendum_accept_failed', message: ae.message.slice(0, 200) })); return false; }
+  }).select('id, accepted_at').maybeSingle();
+  let acc = ins as { id: string; accepted_at: string } | null;
+  if (ae) {
+    if (!/duplicate|unique/i.test(ae.message)) { console.error(JSON.stringify({ event: 'addendum_accept_failed', message: ae.message.slice(0, 200) })); return null; }
+    const { data: ex } = await db.from('soc_addendum_acceptances').select('id, accepted_at').eq('member_id', m.id).eq('addendum_id', addendumId).is('revoked_at', null).limit(1).maybeSingle();
+    acc = ex as typeof acc;
+  }
   await db.from('soc_members').update({ addendum_status: 'aceito' }).eq('id', m.id).then(() => null, () => null);
   await event(db, m.org_id, m.id, 'aditivo_aceito', true, ip, null, { versao: doc.version });
-  return true;
+  return acc ?? { id: '', accepted_at: new Date().toISOString() };
 }
 
-// Atualização cadastral (04/12/2026): o que o assistente do portal mostra/grava. Nome e CPF do titular ficam travados.
-const PROFILE_COLS = 'holder_birth, holder_email, holder_phone, holder_phone2, holder_rg, holder_rg_issuer, address_cep, address_street, address_number, address_district, address_city, address_uf, portal_profile_done_at';
-const DEP_RELS = ['conjuge', 'filho', 'pai', 'mae', 'sogro', 'sogra', 'outro'];
+// Atualização do plano (04/12/2026, modelo do Gabriel): tela única no 1º acesso. Nome e CPF sempre travados; nascimento e endereço
+// travados quando já existem — o associado só PREENCHE o que falta (ex.: endereço de quem comprou no Pix, que não pede endereço).
+const PROFILE_COLS = 'holder_birth, address_cep, address_street, address_number, address_district, address_city, address_uf, portal_profile_done_at';
 const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
 const clean = (v: unknown, max: number) => String(v ?? '').replace(/[<>{}]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+type ProfileRow = { holder_birth: string | null; address_cep: string | null; address_street: string | null; address_number: string | null; address_district: string | null; address_city: string | null; address_uf: string | null; portal_profile_done_at: string | null };
+const blank = (v: unknown) => !String(v ?? '').trim();
+function profileMissing(f: ProfileRow | null) {
+  const miss: Array<'birth' | 'address'> = [];
+  if (!f || blank(f.holder_birth)) miss.push('birth');
+  if (!f || digits(f.address_cep).length !== 8 || blank(f.address_street) || blank(f.address_number) || blank(f.address_city) || blank(f.address_uf)) miss.push('address');
+  return miss;
+}
 
 async function publishedDocs(db: Db, org: string) {
   const { data } = await db.from('site_content').select('published').eq('org_id', org).maybeSingle();
@@ -621,7 +634,8 @@ Deno.serve(async (req) => {
           contract_status: m.contract_status, open_installments: open.length, overdue_installments: open.filter((x) => x.due_date < today).length },
         features: { visits: site.s.visit_enabled, parking: site.s.parking_enabled }, whatsapp: site.s.sales_whatsapp, org: site.org, staff: !!m.staff,
         family: await planFamily(db, m), addendum_pending: !m.staff && !!(await infinityAddendum(db, m).then((a) => a && !a.accepted)),
-        profile_pending: !m.staff && !(await db.from('soc_members').select('portal_profile_done_at').eq('id', m.id).maybeSingle()).data?.portal_profile_done_at });
+        profile_pending: !m.staff && await db.from('soc_members').select(PROFILE_COLS).eq('id', m.id).maybeSingle()
+          .then(({ data: f }) => profileMissing(f as ProfileRow | null).length > 0) });
     }
 
     // Aditivo do Infinity: o PDF oficial (pop-up de aceite) e o registro do aceite (1x; depois some — só a equipe vê a data no CRM)
@@ -637,71 +651,41 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: true });
     }
 
-    // ===== Atualização cadastral (assistente da 1ª entrada, 04/12/2026)
+    // ===== Atualização do plano (tela única do 1º acesso, 04/12/2026)
     if (action === 'profile') {
       const { data: f } = await db.from('soc_members').select(PROFILE_COLS).eq('id', m.id).maybeSingle();
-      const { data: deps } = await db.from('soc_dependents').select('id, name, relationship, birth_date, cpf').eq('member_id', m.id).eq('status', 'ativo').order('created_at');
+      const row = f as ProfileRow | null;
       const ad = await infinityAddendum(db, m);
       const cpf = digits(m.holder_cpf);
-      return jsonResponse({ ok: true,
-        holder: { name: m.holder_name, cpf: cpf.length === 11 ? `${cpf.slice(0, 3)}.***.***-${cpf.slice(9)}` : null, ...((f ?? {}) as Record<string, unknown>) },
-        dependents: deps ?? [], plan_people: m.people_count, addendum: ad && !ad.accepted ? { pending: true } : null });
+      return jsonResponse({ ok: true, missing: profileMissing(row), ip,
+        holder: { name: m.holder_name, cpf: cpf.length === 11 ? `${cpf.slice(0, 3)}.***.***-${cpf.slice(9)}` : null, birth: row?.holder_birth ?? null,
+          cep: row?.address_cep ?? null, street: row?.address_street ?? null, number: row?.address_number ?? null, district: row?.address_district ?? null,
+          city: row?.address_city ?? null, uf: row?.address_uf ?? null },
+        addendum: ad && !ad.accepted ? { pending: true } : null });
     }
 
     if (action === 'profile_save') {
-      if (m.staff) return fail('Só o próprio associado conclui a atualização cadastral.', 403);
+      if (m.staff) return fail('Só o próprio associado conclui a atualização.', 403);
+      const { data: f } = await db.from('soc_members').select(PROFILE_COLS).eq('id', m.id).maybeSingle();
+      const missing = profileMissing(f as ProfileRow | null);
       const h = (body.holder ?? {}) as Record<string, unknown>;
-      const birth = String(h.holder_birth ?? '');
-      const email = clean(h.holder_email, 160).toLowerCase();
-      const phone = digits(h.holder_phone).replace(/^55(?=\d{10,11}$)/, '');
-      const phone2 = digits(h.holder_phone2).replace(/^55(?=\d{10,11}$)/, '');
-      const cep = digits(h.address_cep);
-      const uf = clean(h.address_uf, 2).toUpperCase();
-      const row = {
-        holder_birth: birth, holder_email: email, holder_phone: phone, holder_phone2: phone2 || null,
-        holder_rg: clean(h.holder_rg, 30) || null, holder_rg_issuer: clean(h.holder_rg_issuer, 20).toUpperCase() || null,
-        address_cep: cep, address_street: clean(h.address_street, 160), address_number: clean(h.address_number, 20),
-        address_district: clean(h.address_district, 100), address_city: clean(h.address_city, 100), address_uf: uf,
-      };
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(birth) || birth > dayInAcre(-365 * 16) || birth < '1900-01-01') return fail('Confira sua data de nascimento.');
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return fail('Informe um e-mail válido.');
-      if (phone.length !== 11) return fail('Informe o celular com DDD (11 números).');
-      if (phone2 && (phone2.length < 10 || phone2.length > 11)) return fail('Confira o telefone de recado.');
-      if (cep.length !== 8) return fail('Informe o CEP (8 números).');
-      if (row.address_street.length < 3) return fail('Informe a rua.');
-      if (!row.address_number) return fail('Informe o número (ou S/N).');
-      if (row.address_district.length < 2) return fail('Informe o bairro.');
-      if (row.address_city.length < 2) return fail('Informe a cidade.');
-      if (!UFS.includes(uf)) return fail('Escolha o estado (UF).');
-
-      // dependentes: só corrige os ativos DESTE associado (nome, parentesco, nascimento, CPF); incluir/retirar vai como pedido para a equipe
-      const { data: cur } = await db.from('soc_dependents').select('id, name, relationship, birth_date, cpf').eq('member_id', m.id).eq('status', 'ativo');
-      const curMap = new Map(((cur ?? []) as Array<{ id: string; name: string; relationship: string; birth_date: string | null; cpf: string | null }>).map((d) => [d.id, d]));
-      const deps = Array.isArray(body.dependents) ? (body.dependents as Array<Record<string, unknown>>).slice(0, 30) : [];
-      const changes: Array<{ id: string; patch: Record<string, unknown>; name: string }> = [];
-      const holderCpf = digits(m.holder_cpf);
-      for (const d of deps) {
-        const id = String(d.id ?? '');
-        const old = curMap.get(id);
-        if (!old) continue;
-        const name = clean(d.name, 120).toUpperCase();
-        const rel = String(d.relationship ?? old.relationship);
-        const b = String(d.birth_date ?? '');
-        const dc = digits(d.cpf);
-        if (name.length < 5 || !name.includes(' ') || /[0-9]/.test(name)) return fail(`Informe o nome completo do dependente (${old.name}).`);
-        if (!DEP_RELS.includes(rel)) return fail(`Escolha o parentesco de ${name}.`);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(b) || b > dayInAcre() || b < '1900-01-01') return fail(`Informe a data de nascimento de ${name}.`);
-        if (dc && (!cpfValid(dc) || dc === holderCpf)) return fail(`CPF inválido (${name}).`);
-        const patch: Record<string, unknown> = {};
-        if (name !== old.name) patch.name = name;
-        if (rel !== old.relationship) patch.relationship = rel;
-        if (b !== (old.birth_date ?? '')) patch.birth_date = b;
-        if ((dc || null) !== (digits(old.cpf) || null)) patch.cpf = dc || null;
-        if (Object.keys(patch).length) changes.push({ id, patch, name });
+      const row: Record<string, unknown> = {};
+      // só grava o que FALTA — o que já existe no cadastro não muda por aqui
+      if (missing.includes('birth')) {
+        const birth = String(h.birth ?? '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(birth) || birth > dayInAcre(-365 * 16) || birth < '1900-01-01') return fail('Confira sua data de nascimento.');
+        row.holder_birth = birth;
       }
-      const request = clean(body.request, 600);
-
-      // Infinity com aditivo pendente: o aceite é obrigatório para concluir
+      if (missing.includes('address')) {
+        const cep = digits(h.cep); const uf = clean(h.uf, 2).toUpperCase();
+        const a = { address_cep: cep, address_street: clean(h.street, 160), address_number: clean(h.number, 20), address_district: clean(h.district, 100), address_city: clean(h.city, 100), address_uf: uf };
+        if (cep.length !== 8) return fail('Informe o CEP (8 números).');
+        if (a.address_street.length < 3) return fail('Informe a rua.');
+        if (!a.address_number) return fail('Informe o número (ou S/N).');
+        if (a.address_city.length < 2) return fail('Informe a cidade.');
+        if (!UFS.includes(uf)) return fail('Escolha o estado (UF).');
+        Object.assign(row, a, { address: `${a.address_street}, ${a.address_number}${a.address_district ? ` — ${a.address_district}` : ''}, ${a.address_city}/${uf}` });
+      }
       const ad = await infinityAddendum(db, m);
       const needAddendum = !!ad && !ad.accepted;
       let doc: Awaited<ReturnType<typeof officialPdf>> = null;
@@ -710,24 +694,20 @@ Deno.serve(async (req) => {
         doc = await officialPdf(db, org, 'aditivo_infinity');
         if (!doc) return fail('O documento da atualização ainda não está disponível. Fale com a Central de Atendimento.', 404);
       }
-
-      for (const c of changes) {
-        const { error } = await db.from('soc_dependents').update(c.patch).eq('id', c.id).eq('member_id', m.id).eq('status', 'ativo');
-        if (error) return fail(/Limite do plano/.test(error.message) ? error.message.replace(/^.*?(Limite do plano)/, '$1') : `Não foi possível salvar ${c.name}. Fale com a Central de Atendimento.`);
+      if (Object.keys(row).length) {
+        const { error: ue } = await db.from('soc_members').update(row).eq('id', m.id);
+        if (ue) { console.error(JSON.stringify({ event: 'profile_save_failed', message: ue.message.slice(0, 200) })); return fail('Não foi possível salvar agora. Tente de novo.', 500); }
       }
-      const address = `${row.address_street}, ${row.address_number} — ${row.address_district}, ${row.address_city}/${uf}`;
-      const { error: ue } = await db.from('soc_members').update({ ...row, address }).eq('id', m.id);
-      if (ue) { console.error(JSON.stringify({ event: 'profile_save_failed', message: ue.message.slice(0, 200) })); return fail('Não foi possível salvar agora. Tente de novo.', 500); }
-      if (needAddendum && ad && doc && !(await acceptAddendum(db, m, ad.id, doc, ip, ua))) return fail('Seus dados foram salvos, mas o aceite não foi registrado. Tente de novo.', 500);
+      let acceptance: { id: string; accepted_at: string } | null = null;
+      if (needAddendum && ad && doc) {
+        acceptance = await acceptAddendum(db, m, ad.id, doc, ip, ua);
+        if (!acceptance) return fail('Seus dados foram salvos, mas o aceite não foi registrado. Tente de novo.', 500);
+      }
       await db.from('soc_members').update({ portal_profile_done_at: new Date().toISOString() }).eq('id', m.id);
-      await event(db, org, m.id, 'cadastro_atualizado', true, ip, null, { dependentes_corrigidos: changes.length, pedido: !!request, aditivo: needAddendum });
-      const notes = [
-        changes.length ? `Dependentes corrigidos pelo associado: ${changes.map((c) => `${c.name} (${Object.keys(c.patch).join(', ')})`).join('; ')}.` : null,
-        request ? `Pedido do associado sobre dependentes (incluir/retirar): "${request}"` : null,
-      ].filter(Boolean);
-      await db.from('soc_events').insert({ org_id: org, member_id: m.id, kind: 'observacao', actor: null,
-        meta: { texto: `Atualização cadastral concluída no portal.${notes.length ? ` ${notes.join(' ')}` : ''}` } }).then(() => null, () => null);
-      return jsonResponse({ ok: true });
+      await event(db, org, m.id, 'cadastro_atualizado', true, ip, null, { campos: missing, aditivo: needAddendum });
+      if (Object.keys(row).length) await db.from('soc_events').insert({ org_id: org, member_id: m.id, kind: 'observacao', actor: null,
+        meta: { texto: `Associado completou no portal: ${missing.map((x) => (x === 'birth' ? 'data de nascimento' : 'endereço')).join(' e ')}.` } }).then(() => null, () => null);
+      return jsonResponse({ ok: true, acceptance: acceptance ? { ...acceptance, ip } : null });
     }
 
     if (action === 'payments') {

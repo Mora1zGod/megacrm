@@ -17,7 +17,7 @@ import { publicHost, SITE_HOME } from '@/lib/publicHosts';
 import { printHtml, renderDocHtml, renderPolicyHtml, type DocTemplate } from '../../socios/docTemplates';
 import type { Dependent } from '../../socios/sociosShared';
 import { ProtectedPdf, clampZoom } from '@/components/doc-viewer/DocViewer';
-import { NO_COPY, PlanUpdateGate, ProfileWizard, pdfBlobUrl } from './ProfileWizard';
+import { NO_COPY, PlanUpdateScreen, pdfBlobUrl } from './PlanUpdate';
 
 const TOKEN_KEY = 'amai_portal_token';
 const DEVICE_KEY = 'amai_portal_device';
@@ -353,9 +353,8 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
           <Route path="*" element={<Navigate to="inicio" replace />} />
         </Routes>
       </div>
-      {/* 1ª entrada: atualização cadastral (no Infinity já leva o aceite da atualização do plano); depois, só o aceite se ainda faltar */}
-      {me?.profile_pending ? <ProfileWizard api={api} firstName={me.member.first_name} onLogout={() => void logout()} onDone={() => setMe((x) => (x ? { ...x, profile_pending: false, addendum_pending: false } : x))} />
-        : me?.addendum_pending && <PlanUpdateGate api={api} firstName={me.member.first_name} onDone={() => setMe((x) => (x ? { ...x, addendum_pending: false } : x))} />}
+      {/* 1º acesso: "Atualização do plano" — completa o que falta no cadastro (nascimento/endereço) e, no Infinity, o aceite do termo */}
+      {(me?.profile_pending || me?.addendum_pending) && <PlanUpdateScreen api={api} onLogout={() => void logout()} onDone={() => setMe((x) => (x ? { ...x, profile_pending: false, addendum_pending: false } : x))} />}
       <BottomNav portalBase={portalBase} active={active} me={me} passports={passports} current={current} switching={switching} onSwitch={switchTo} onLogout={logout} />
       </main>
       </div>
