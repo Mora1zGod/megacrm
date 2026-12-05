@@ -49,7 +49,9 @@ async function callTotem<T>(body: Record<string, unknown>): Promise<T> {
 function sourceOf(p: Product, totem: Point, points: Point[]): Point | null {
   const src = (totem.totem_sources ?? []).map((id) => points.find((x) => x.id === id)).filter((x): x is Point => !!x && x.is_active && x.kind !== 'totem')
     .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
-  return src.find((q) => p.point_kinds.includes(q.kind) && (!p.point_ids?.length || p.point_ids.includes(q.id))) ?? null;
+  // cardápio do totem (04/12/2026): com lista escolhida, só o que está nela; point_ids vazio = não vende em ponto nenhum
+  if (totem.totem_products && !totem.totem_products.includes(p.id)) return null;
+  return src.find((q) => p.point_kinds.includes(q.kind) && (p.point_ids == null || p.point_ids.includes(q.id))) ?? null;
 }
 
 export default function TotemPage() {

@@ -1663,3 +1663,10 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - Site → Seus dados (04/12/2026): `CheckoutShell` com `step` = foto do parque no topo (logo grande só no celular, barra branca escondida no
   celular nas etapas `comprar/dados|confira`), etapas numa pílula; campos com ícone (`IconField`); `CheckoutFooter` (logo · frase · endereço ·
   telefone) no lugar do rodapé completo nessas etapas.
+- PDV → Montar cardápio (04/12/2026, `20261204240000_pdv_cardapio_ponto.sql`, `PointMenuDialog` em PdvCatalog.tsx): no ⋯ do ponto ou no botão
+  "Montar cardápio · <ponto>" (com o ponto selecionado). Itens por categoria com caixinha (marcar a categoria inteira), trocar categoria do item,
+  "Criar categoria", "Novo item em <ponto>" / "+ item" na categoria. Grava com `pdv_point_menu_set(ponto, produtos[])`: quiosque/bilheteria/
+  estacionamento mexe em `point_ids/point_kinds` de cada produto (NULL vira lista explícita dos pontos de antes; tirar do último = `'{}'` = não
+  vende em lugar nenhum — o front trata `point_ids == null` como "todos do tipo" e `[]` como nenhum). Totem: `pdv_points.totem_products`
+  (NULL = tudo dos pontos de origem) + `totem_sources` recalculado pelos itens; `_pdv_totem_source` respeita a lista. Item marcado que estava
+  inativo é ativado. Teste: `pw/pw_menu.js`.

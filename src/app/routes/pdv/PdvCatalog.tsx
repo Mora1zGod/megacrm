@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  ArrowDownUp, ChevronDown, ChevronUp, Copy, DoorOpen, Download, Ellipsis, Filter, ImagePlus, Layers, LayoutGrid, MapPin, Package, Pencil, Plus, Power,
+  ArrowDownUp, ChevronDown, ChevronUp, Copy, DoorOpen, Download, Ellipsis, Filter, FolderPlus, ImagePlus, Layers, LayoutGrid, ListChecks, MapPin, Package, Pencil, Plus, Power,
   Search, ShoppingBag, Store, TicketPercent, Upload, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -25,14 +25,25 @@ const OFFLINE_MS = 3 * 60_000;
 const STEP = 50;
 
 // o produto é vendido neste ponto? (lista de pontos escolhidos; sem lista = todos os pontos do tipo; totem = o que os pontos dele vendem)
+// (lista vazia = não vende em lugar nenhum; totem com cardápio montado = só o que está no cardápio dele)
 function sellsAt(p: Product, pt: Point, all: Point[]): boolean {
-  if (pt.kind === 'totem') return (pt.totem_sources ?? []).some((id) => { const s = all.find((x) => x.id === id); return !!s && s.kind !== 'totem' && sellsAt(p, s, all); });
-  return p.point_ids?.length ? p.point_ids.includes(pt.id) : p.point_kinds.includes(pt.kind);
+  if (pt.kind === 'totem') {
+    if (p.sold_by_weight || (pt.totem_products && !pt.totem_products.includes(p.id))) return false;
+    return (pt.totem_sources ?? []).some((id) => { const s = all.find((x) => x.id === id); return !!s && s.kind !== 'totem' && s.is_active && sellsAt(p, s, all); });
+  }
+  return p.point_kinds.includes(pt.kind) && (p.point_ids == null || p.point_ids.includes(pt.id));
+}
+// ponto (não totem) de onde o produto sai no totem — mesma ordem do banco (pdv_point_menu_set / _pdv_totem_source)
+function totemSource(p: Product, totem: Point, all: Point[]): Point | null {
+  if (p.sold_by_weight) return null;
+  const cand = all.filter((q) => q.kind !== 'totem' && q.is_active && sellsAt(p, q, all))
+    .sort((a, b) => Number((totem.totem_sources ?? []).includes(b.id)) - Number((totem.totem_sources ?? []).includes(a.id)) || a.position - b.position || a.name.localeCompare(b.name));
+  return cand[0] ?? null;
 }
 const priceTxt = (p: Product) => (p.kind === 'recarga' ? 'Valor livre' : p.sold_by_weight ? `${brl(p.price_cents)}/kg` : brl(p.price_cents));
 const stockTxt = (p: Product) => (!p.track_stock ? '—' : p.sold_by_weight ? kg(p.stock_qty ?? 0) : (p.stock_qty ?? 0).toLocaleString('pt-BR'));
 const pointNames = (p: Product, points: Point[]) =>
-  p.point_ids?.length ? p.point_ids.map((id) => points.find((x) => x.id === id)?.name ?? '?')
+  p.point_ids ? (p.point_ids.length ? p.point_ids.map((id) => points.find((x) => x.id === id)?.name ?? '?') : ['Nenhum ponto'])
     : p.point_kinds.map((k) => { const of = points.filter((x) => x.kind === k); return of.length === 1 ? of[0].name : `Todos: ${POINT_LABEL[k]}`; });
 
 function CategoryChip({ cat }: { cat: string | null }) {
@@ -67,6 +78,8 @@ export function CatalogTab({ points, products, reload, goGates }: { points: Poin
   const [edit, setEdit] = useState<Product | 'new' | null>(null);
   const [copyOf, setCopyOf] = useState<Product | null>(null);
   const [pointDlg, setPointDlg] = useState<Point | 'new' | null>(null);
+  const [menuOf, setMenuOf] = useState<Point | null>(null);
+  const [newIn, setNewIn] = useState<{ point: Point; category: string } | null>(null);
   const [importing, setImporting] = useState(false);
   const [sel, setSel] = useState<string>('');
   const [q, setQ] = useState('');
@@ -164,6 +177,7 @@ export function CatalogTab({ points, products, reload, goGates }: { points: Poin
                   </button>
                   <Menu label={`Opções de ${p.name}`} triggerClass="grid h-8 w-8 place-items-center rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]" trigger={<Ellipsis className="h-4 w-4" />}
                     items={[
+                      { label: 'Montar cardápio (itens e categorias)', icon: ListChecks, onClick: () => setMenuOf(p) },
                       { label: 'Renomear / editar', icon: Pencil, onClick: () => setPointDlg(p) },
                       { label: p.is_active ? 'Desativar ponto' : 'Ativar ponto', icon: Power, danger: p.is_active, onClick: () => void savePoint(p.id, { is_active: !p.is_active }, p.is_active ? 'Ponto desativado.' : 'Ponto ativado.') },
                     ]} />
@@ -182,7 +196,8 @@ export function CatalogTab({ points, products, reload, goGates }: { points: Poin
               <p className="text-base font-semibold text-[var(--color-text-primary)]">Produtos ({list.length}){selPoint && <span className="font-normal text-[var(--color-text-secondary)]"> · {selPoint.name}</span>}</p>
               <p className="text-xs text-[var(--color-text-secondary)]">Cadastre e gerencie os produtos que podem ser vendidos no PDV.</p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              {selPoint && <Button size="sm" onClick={() => setMenuOf(selPoint)}><ListChecks className="h-4 w-4" />Montar cardápio · {selPoint.name}</Button>}
               <Button variant="outline" size="sm" onClick={() => setImporting(true)}><Upload className="h-4 w-4" />Importar</Button>
               <Button variant="outline" size="sm" disabled={!list.length} onClick={doExport}><Download className="h-4 w-4" />Exportar</Button>
             </div>
@@ -275,8 +290,137 @@ export function CatalogTab({ points, products, reload, goGates }: { points: Poin
       {copyOf && <ProductDialog product={null} copyFrom={copyOf} points={points} onClose={() => setCopyOf(null)} onSaved={() => { setCopyOf(null); reload(); }} />}
       {pointDlg && <PointDialog point={pointDlg === 'new' ? null : pointDlg} points={points} onClose={() => setPointDlg(null)}
         onSave={async (id, p) => { if (await savePoint(id, p, id ? 'Ponto salvo.' : 'Ponto de venda criado.')) setPointDlg(null); }} />}
+      {menuOf && <PointMenuDialog point={points.find((x) => x.id === menuOf.id) ?? menuOf} points={points} products={products} onClose={() => setMenuOf(null)}
+        onSaved={() => { setMenuOf(null); reload(); }} onNew={(category) => setNewIn({ point: menuOf, category })} />}
+      {newIn && <ProductDialog product={null} points={points} defaultPoint={newIn.point} defaultCategory={newIn.category} onClose={() => setNewIn(null)} onSaved={() => { setNewIn(null); reload(); }} />}
       {importing && <ImportDialog products={products} points={points} onClose={() => setImporting(false)} onDone={() => { setImporting(false); reload(); }} />}
     </div>
+  );
+}
+
+// "Montar cardápio" do ponto (04/12/2026, pedido do Gabriel): marca de uma vez o que o quiosque/bilheteria/estacionamento/totem vende,
+// por categoria (marcar a categoria inteira), troca a categoria dos itens, cria categoria nova e cadastra item novo já neste ponto.
+// Grava com pdv_point_menu_set (+ pdv_product_save para categoria/ativar). Totem: só o que algum ponto vende (sem produto por peso).
+function PointMenuDialog({ point, points, products, onClose, onSaved, onNew }: { point: Point; points: Point[]; products: Product[]; onClose: () => void; onSaved: () => void; onNew: (category: string) => void }) {
+  const totem = point.kind === 'totem';
+  const [over, setOver] = useState<Map<string, boolean>>(new Map());
+  const [catOf, setCatOf] = useState<Map<string, string>>(new Map());
+  const [newCats, setNewCats] = useState<string[]>([]);
+  const [newCat, setNewCat] = useState('');
+  const [q, setQ] = useState('');
+  const [onlyOn, setOnlyOn] = useState(false);
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const base = useMemo(() => products.filter((p) => !totem || (!p.sold_by_weight && totemSource(p, point, points))), [products, totem, point, points]);
+  const hiddenWeight = totem ? products.filter((p) => p.sold_by_weight).length : 0;
+  const on = (p: Product) => over.get(p.id) ?? sellsAt(p, point, points);
+  const catName = (p: Product) => (catOf.get(p.id) ?? p.category ?? '').trim() || 'Sem categoria';
+  const allCats = useMemo(() => [...new Set([...products.map((p) => p.category?.trim()).filter(Boolean) as string[], ...newCats, ...catOf.values()].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')), [products, newCats, catOf]);
+  const t = q.trim().toLowerCase();
+  const visible = base.filter((p) => (!t || p.name.toLowerCase().includes(t) || catName(p).toLowerCase().includes(t) || (p.code ?? '').toLowerCase().includes(t)) && (!onlyOn || on(p)));
+  const groups = useMemo(() => {
+    const m = new Map<string, Product[]>();
+    for (const c of newCats) if (!t || c.toLowerCase().includes(t)) m.set(c, []);
+    for (const p of visible) { const c = catName(p); if (!m.has(c)) m.set(c, []); m.get(c)!.push(p); }
+    return [...m.entries()].sort((a, b) => (a[0] === 'Sem categoria' ? 1 : b[0] === 'Sem categoria' ? -1 : a[0].localeCompare(b[0], 'pt-BR')));
+  }, [visible, newCats, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const total = base.filter(on).length;
+  const set = (ids: string[], v: boolean) => setOver((m) => { const n = new Map(m); for (const id of ids) n.set(id, v); return n; });
+  const changed = base.filter((p) => on(p) !== sellsAt(p, point, points)).length + [...catOf.entries()].filter(([id, c]) => (products.find((p) => p.id === id)?.category ?? '') !== c).length;
+  const addCat = () => {
+    const c = newCat.replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (c.length < 2) return;
+    if (!allCats.includes(c)) setNewCats((v) => [...v, c]);
+    setNewCat('');
+  };
+  const save = async () => {
+    setBusy(true);
+    try {
+      for (const [id, c] of catOf) {
+        const p = products.find((x) => x.id === id);
+        if (p && (p.category ?? '') !== c) await rpc('pdv_product_save', { p_id: id, p: { category: c || null } });
+      }
+      const chosen = base.filter(on);
+      // item marcado que estava desativado volta a valer (senão não aparece no caixa/totem)
+      for (const p of chosen.filter((x) => !x.is_active && !sellsAt(x, point, points))) await rpc('pdv_product_save', { p_id: p.id, p: { is_active: true } }).catch((e) => toast.error(`${p.name}: ${(e as Error).message}`));
+      await rpc('pdv_point_menu_set', { p_point: point.id, p_products: chosen.map((p) => p.id) });
+      toast.success(`Cardápio de ${point.name} salvo: ${chosen.length} ${chosen.length === 1 ? 'item' : 'itens'}.`);
+      onSaved();
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog open onClose={onClose} title={`Cardápio · ${point.name}`} description={totem ? 'Marque o que aparece neste totem. A comida sai com "RETIRE NO <quiosque>" do ponto que vende o item.' : `Marque o que ${POINT_LABEL[point.kind].toLowerCase()} vende. Marcar a categoria marca todos os itens dela.`} widthClass="max-w-3xl">
+      <div className="grid gap-3 text-sm">
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <label className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-muted)]" />
+            <input className={`${field} pl-9`} placeholder="Buscar item ou categoria…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar no cardápio" />
+          </label>
+          <label className="flex h-10 items-center gap-2 whitespace-nowrap rounded-[var(--radius-control)] border border-[var(--color-border-card)] px-3"><input type="checkbox" checked={onlyOn} onChange={(e) => setOnlyOn(e.target.checked)} />Só os marcados</label>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="relative min-w-[200px] flex-1">
+            <FolderPlus className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-muted)]" />
+            <input className={`${field} pl-9`} placeholder="Nova categoria (ex.: Bebidas)" maxLength={40} value={newCat} onChange={(e) => setNewCat(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCat(); } }} aria-label="Nova categoria" />
+          </span>
+          <Button variant="outline" size="sm" disabled={newCat.trim().length < 2} onClick={addCat}><Plus className="h-4 w-4" />Criar categoria</Button>
+          <Button size="sm" onClick={() => onNew('')}><Plus className="h-4 w-4" />Novo item{totem ? '' : ` em ${point.name}`}</Button>
+        </div>
+        <p className="text-xs text-[var(--color-text-secondary)]"><b className="text-[var(--color-text-primary)]">{total}</b> de {base.length} itens no cardápio{hiddenWeight ? ` · ${hiddenWeight} vendido(s) por peso não aparecem no totem` : ''}{totem && !base.length ? ' · nenhum ponto ativo vende itens ainda' : ''}</p>
+
+        <div className="max-h-[58vh] overflow-y-auto rounded-xl border border-[var(--color-border-card)]">
+          {groups.map(([c, items]) => {
+            const n = items.filter(on).length; const all = items.length > 0 && n === items.length; const open = !closed.has(c);
+            const [Icon, color] = c === 'Sem categoria' ? [Package, '#64748b'] as const : catTone(c);
+            return (
+              <section key={c} className="border-b border-[var(--color-border-card)] last:border-b-0">
+                <div className="sticky top-0 z-10 flex items-center gap-2 bg-[var(--color-surface-hover)] px-3 py-2">
+                  <input type="checkbox" className="h-4 w-4" aria-label={`Marcar toda a categoria ${c}`} disabled={!items.length} checked={all}
+                    ref={(el) => { if (el) el.indeterminate = n > 0 && !all; }} onChange={(e) => set(items.map((p) => p.id), e.target.checked)} />
+                  <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left font-semibold text-[var(--color-text-primary)]" aria-expanded={open}
+                    onClick={() => setClosed((s) => { const x = new Set(s); if (x.has(c)) x.delete(c); else x.add(c); return x; })}>
+                    <Icon className="h-4 w-4 shrink-0" style={{ color }} /><span className="truncate">{c}</span>
+                    <span className="text-xs font-normal text-[var(--color-text-muted)]">{n}/{items.length}</span>
+                    {open ? <ChevronUp className="ml-auto h-4 w-4" /> : <ChevronDown className="ml-auto h-4 w-4" />}
+                  </button>
+                  {c !== 'Sem categoria' && <button type="button" className="text-xs font-semibold text-[var(--accent-primary)] hover:underline" onClick={() => onNew(c)}>+ item</button>}
+                </div>
+                {open && (items.length ? (
+                  <ul>
+                    {items.map((p) => {
+                      const src = totem ? totemSource(p, point, points) : null;
+                      const others = totem ? [] : points.filter((x) => x.kind !== 'totem' && x.is_active && x.id !== point.id && sellsAt(p, x, points)).map((x) => x.name);
+                      return (
+                        <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[var(--color-border-card)] px-3 py-2 first:border-t-0">
+                          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+                            <input type="checkbox" className="h-5 w-5 shrink-0" checked={on(p)} onChange={(e) => set([p.id], e.target.checked)} />
+                            <ProductThumb p={p} size={36} />
+                            <span className="min-w-0">
+                              <span className="block truncate font-semibold text-[var(--color-text-primary)]">{p.name}{!p.is_active && <span className="ml-1.5 align-middle"><Chip tone="muted">Inativo</Chip></span>}</span>
+                              <span className="block truncate text-xs text-[var(--color-text-muted)]">{priceTxt(p)}{src ? ` · retira em ${src.name}` : ''}{others.length ? ` · também em ${others.join(', ')}` : ''}</span>
+                            </span>
+                          </label>
+                          <select className={`${pick} h-9 w-full text-xs sm:w-44`} aria-label={`Categoria de ${p.name}`} value={catOf.get(p.id) ?? p.category ?? ''}
+                            onChange={(e) => { const v = e.target.value; setCatOf((m) => new Map(m).set(p.id, v)); }}>
+                            <option value="">Sem categoria</option>{allCats.map((x) => <option key={x} value={x}>{x}</option>)}
+                          </select>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : <p className="px-3 py-3 text-xs text-[var(--color-text-muted)]">Categoria nova: escolha ela nos itens (campo à direita) ou clique em "+ item".</p>)}
+              </section>
+            );
+          })}
+          {!groups.length && <p className="p-6 text-center text-[var(--color-text-secondary)]">{base.length ? 'Nada com essa busca.' : 'Nenhum produto cadastrado ainda.'}</p>}
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {changed > 0 && <span className="mr-auto text-xs text-[var(--color-text-secondary)]">{changed} {changed === 1 ? 'alteração' : 'alterações'} para salvar</span>}
+          <Button variant="outline" onClick={onClose}>Cancelar</Button>
+          <Button loading={busy} onClick={() => void save()}><ListChecks className="h-4 w-4" />Salvar cardápio</Button>
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -447,14 +591,14 @@ async function shrinkImage(f: File): Promise<Blob> {
   return j;
 }
 
-function ProductDialog({ product, points, onClose, onSaved, defaultPoint, copyFrom }: { product: Product | null; points: Point[]; onClose: () => void; onSaved: () => void;
-  defaultPoint?: Point | null; copyFrom?: Product | null }) {
+function ProductDialog({ product, points, onClose, onSaved, defaultPoint, copyFrom, defaultCategory }: { product: Product | null; points: Point[]; onClose: () => void; onSaved: () => void;
+  defaultPoint?: Point | null; copyFrom?: Product | null; defaultCategory?: string }) {
   // novo produto com um ponto selecionado na lista já nasce nele; "Duplicar" copia tudo menos código, foto e estoque
   const src = product ?? copyFrom ?? null;
   const dp = !src && defaultPoint && defaultPoint.kind !== 'totem' ? defaultPoint : null;
   const [name, setName] = useState(product?.name ?? (copyFrom ? `${copyFrom.name} (cópia)`.slice(0, 80) : ''));
   const [kind, setKind] = useState<ProductKind>(src?.kind ?? 'produto');
-  const [category, setCategory] = useState(src?.category ?? '');
+  const [category, setCategory] = useState(src?.category ?? defaultCategory ?? '');
   const [price, setPrice] = useState(src ? maskMoney(String(src.price_cents)) : '');
   const [pk, setPk] = useState<PointKind[]>(src?.point_kinds ?? (dp ? [dp.kind] : ['quiosque']));
   const [pids, setPids] = useState<string[]>(src?.point_ids ?? (dp ? [dp.id] : []));

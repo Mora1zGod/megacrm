@@ -7,7 +7,7 @@ export type PointKind = 'bilheteria' | 'quiosque' | 'estacionamento' | 'totem';
 export type ProductKind = 'produto' | 'day_use' | 'estacionamento' | 'recarga';
 export type PayMethod = 'dinheiro' | 'pix' | 'maquininha_debito' | 'maquininha_credito' | 'cartao_parque' | 'tef_debito' | 'tef_credito';
 
-export interface Point { id: string; name: string; kind: PointKind; is_active: boolean; position: number; totem_sources?: string[] | null }
+export interface Point { id: string; name: string; kind: PointKind; is_active: boolean; position: number; totem_sources?: string[] | null; totem_products?: string[] | null }
 export interface Product { id: string; name: string; kind: ProductKind; category: string | null; price_cents: number; point_kinds: PointKind[]; is_active: boolean; position: number;
   point_ids?: string[] | null; sold_by_weight?: boolean; track_stock?: boolean; stock_qty?: number; code?: string | null; image_url?: string | null }
 export interface Settings { org_id: string; dayuse_daily_capacity: number | null; dayuse_days_ahead: number; tef_enabled: boolean; tef_agent_url: string; receipt_footer: string | null; updated_at?: string;
