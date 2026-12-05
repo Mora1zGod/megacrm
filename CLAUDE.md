@@ -1670,3 +1670,9 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   vende em lugar nenhum — o front trata `point_ids == null` como "todos do tipo" e `[]` como nenhum). Totem: `pdv_points.totem_products`
   (NULL = tudo dos pontos de origem) + `totem_sources` recalculado pelos itens; `_pdv_totem_source` respeita a lista. Item marcado que estava
   inativo é ativado. Teste: `pw/pw_menu.js`.
+- Cabe numa tela do celular (04/12/2026): Seus dados (site) e Atualização do plano (portal) foram compactados para caber sem rolar
+  (~600–720 px de altura útil): no celular ícone dentro do campo, campos de 40–44 px, letra 16 px nos campos (iPhone não dá zoom), Celular +
+  Nascimento / CPF + Nascimento lado a lado (abaixo de 375 px empilha). Teste: `pw/pw_dados2.js`, `pw/pw_plan2.js` (392×720).
+- Aditivo preenchido (04/12/2026, `portal-associado/fill-addendum.ts`): `addendum_doc` devolve o PDF v21 com os dados do associado na 1ª
+  página (contrato/firmado/passaporte, nome, CPF completo, nascimento, RG, endereço, telefone, e-mail) — `pdf-lib` (import dinâmico; se
+  falhar, sai o PDF em branco). Posições valem só para o sha256 do v21; outro arquivo sai em branco. Representante do CEDENTE fica em branco.

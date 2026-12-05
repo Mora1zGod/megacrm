@@ -77,11 +77,11 @@ function DocOverlay({ api, onClose }: { api: PortalApi; onClose: () => void }) {
 }
 
 // valor travado (já está no cadastro)
-function Locked({ label, value }: { label: string; value: string }) {
+function Locked({ label, value, small }: { label: string; value: string; small?: boolean }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-[#d3dce8] bg-[#eef2f7] px-4 py-2.5">
-      <div className="min-w-0 flex-1"><p className="text-[13px] text-[#5b6478]">{label}</p><p className="break-words text-[17px] font-semibold leading-snug text-[#0a2350]">{value}</p></div>
-      <Lock className="h-5 w-5 shrink-0 text-[#5b6478]" aria-label="Não editável" />
+    <div className="flex min-w-0 items-center gap-2 rounded-xl border border-[#d3dce8] bg-[#eef2f7] px-3 py-1 sm:px-4 sm:py-2.5">
+      <div className="min-w-0 flex-1"><p className="text-[11px] text-[#5b6478] sm:text-[13px]">{label}</p><p className={`break-words font-semibold leading-snug text-[#0a2350] sm:text-[17px] ${small ? 'text-[13.5px]' : 'text-[15px]'}`}>{value}</p></div>
+      <Lock className="h-4 w-4 shrink-0 text-[#5b6478] sm:h-5 sm:w-5" aria-label="Não editável" />
     </div>
   );
 }
@@ -91,17 +91,17 @@ function Editable({ label, children, className = '' }: { label: string; children
 
 function Signature({ name, signed, when, ip, code }: { name: string; signed: boolean; when: string | null; ip: string | null; code: string | null }) {
   return (
-    <div className={`grid items-center gap-3 rounded-2xl border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] ${signed ? 'border-[#9fdcb1] bg-[#f5fcf7]' : 'border-[#d3e2f0] bg-white'}`}>
-      <div className={`grid min-h-[86px] place-items-center rounded-xl bg-[#f1f5fa] px-3 ${signed ? '' : 'opacity-40'}`}>
-        <span className="text-center text-[26px] leading-none text-[#0a2350] sm:text-[30px]" style={{ fontFamily: 'AmaiScript, cursive' }}>{name.toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase())}</span>
+    <div className={`grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] items-center gap-2.5 rounded-2xl border p-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] sm:gap-3 sm:p-3 ${signed ? 'border-[#9fdcb1] bg-[#f5fcf7]' : 'border-[#d3e2f0] bg-white'}`}>
+      <div className={`grid min-h-[56px] place-items-center rounded-xl bg-[#f1f5fa] px-2 sm:min-h-[86px] sm:px-3 ${signed ? '' : 'opacity-40'}`}>
+        <span className="text-center text-[21px] leading-none text-[#0a2350] sm:text-[30px]" style={{ fontFamily: 'AmaiScript, cursive' }}>{name.toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase())}</span>
       </div>
-      <div className="grid min-w-0 gap-1 text-[13px] text-[#12243d] sm:border-l sm:border-[#e1eaf5] sm:pl-4">
-        <p className="text-[15px] font-bold text-[#0a2350]">Assinatura eletrônica</p>
-        {signed ? <span className="inline-flex w-fit items-center gap-1 rounded-full bg-[#e3f7e9] px-2.5 py-0.5 text-[13px] font-bold text-[#1e7a35]"><CircleCheck className="h-4 w-4" />Assinado</span>
-          : <span className="inline-flex w-fit items-center gap-1 rounded-full bg-[#eef2f7] px-2.5 py-0.5 text-[13px] font-semibold text-[#5b6478]">Aguardando o aceite</span>}
+      <div className="grid min-w-0 gap-0.5 border-l border-[#e1eaf5] pl-2.5 text-[12px] text-[#12243d] sm:gap-1 sm:pl-4 sm:text-[13px]">
+        <p className="text-[13px] font-bold text-[#0a2350] sm:text-[15px]">Assinatura eletrônica</p>
+        {signed ? <span className="inline-flex w-fit items-center gap-1 rounded-full bg-[#e3f7e9] px-2 py-0.5 text-[12px] font-bold text-[#1e7a35]"><CircleCheck className="h-4 w-4" />Assinado</span>
+          : <span className="inline-flex w-fit items-center gap-1 rounded-full bg-[#eef2f7] px-2 py-0.5 text-[12px] font-semibold text-[#5b6478]">Aguardando o aceite</span>}
         <p className="font-bold uppercase">{name}</p>
-        {when && <p className="flex items-center gap-1.5"><CalendarDays className="h-4 w-4 shrink-0" />{when}</p>}
-        <p className="flex items-start gap-1.5 break-all text-[12px] text-[#5b6478]"><Monitor className="mt-0.5 h-4 w-4 shrink-0" />IP: {ip ?? '—'} · Código: {code ?? 'gerado ao confirmar'}</p>
+        {when && <p className="flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5 shrink-0" />{when}</p>}
+        <p className="flex items-start gap-1 break-all text-[10.5px] leading-tight text-[#5b6478] sm:text-[12px]"><Monitor className="h-3.5 w-3.5 shrink-0" />IP: {ip ?? '—'} · Código: {code ?? 'gerado ao confirmar'}</p>
       </div>
     </div>
   );
@@ -187,14 +187,14 @@ export function PlanUpdateScreen({ api, onDone, onLogout }: { api: PortalApi; on
   return (
     <div className="addendum-gate fixed inset-0 z-[1000] overflow-y-auto bg-[#f2f6fc]" role="dialog" aria-modal="true" aria-labelledby="pu-title">
       <style>{GATE_CSS}</style>
-      <div className="mx-auto flex min-h-dvh w-full max-w-[680px] flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 sm:pt-8">
-        <header className="flex items-center gap-3">
-          <img src="/site/logo.png" alt="AMAI Park" className="h-12 w-auto sm:h-14" />
+      <div className="mx-auto flex min-h-dvh w-full max-w-[680px] flex-col px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-[max(0.6rem,env(safe-area-inset-top))] sm:px-6 sm:pt-8">
+        <header className="flex items-center gap-2.5 sm:gap-3">
+          <img src="/site/logo.png" alt="AMAI Park" className="h-10 w-auto sm:h-14" />
           <div className="min-w-0 flex-1 border-l border-[#cfdbea] pl-3">
-            <p className="text-[13px] text-[#5b6478]">Portal do Associado</p>
-            <h1 id="pu-title" className="font-display text-xl font-bold leading-tight text-[#0a2350] sm:text-2xl">{title}</h1>
+            <p className="text-[12px] text-[#5b6478] sm:text-[13px]">Portal do Associado</p>
+            <h1 id="pu-title" className="font-display text-[18px] font-bold leading-tight text-[#0a2350] sm:text-2xl">{title}</h1>
           </div>
-          <button type="button" onClick={onLogout} aria-label="Sair" title="Sair" className="grid h-12 w-12 shrink-0 cursor-pointer place-items-center rounded-2xl border border-[#d3e2f0] bg-white text-[#0a2350] shadow-sm hover:bg-[#eef4fc]"><UserRound className="h-6 w-6" /></button>
+          <button type="button" onClick={onLogout} aria-label="Sair" title="Sair" className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-xl border border-[#d3e2f0] bg-white text-[#0a2350] shadow-sm hover:bg-[#eef4fc] sm:h-12 sm:w-12 sm:rounded-2xl"><UserRound className="h-5 w-5 sm:h-6 sm:w-6" /></button>
         </header>
 
         {done ? (
@@ -207,15 +207,17 @@ export function PlanUpdateScreen({ api, onDone, onLogout }: { api: PortalApi; on
           </section>
         ) : (
           <>
-            <p className="mt-5 flex items-start gap-3 rounded-2xl bg-[#dfeafb] px-4 py-3 text-[15px] leading-snug text-[#12243d]/85"><Info className="mt-0.5 h-5 w-5 shrink-0 text-[#1b5fc8]" />Os dados abaixo são utilizados no contrato e devem permanecer preenchidos para continuar.</p>
+            <p className="mt-2.5 flex items-start gap-2.5 rounded-2xl bg-[#dfeafb] px-3 py-2 text-[13px] leading-snug text-[#12243d]/85 sm:mt-5 sm:gap-3 sm:px-4 sm:py-3 sm:text-[15px]"><Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1b5fc8] sm:h-5 sm:w-5" />Os dados abaixo são utilizados no contrato e devem permanecer preenchidos para continuar.</p>
 
-            <section className="mt-4 grid gap-3 rounded-[22px] border border-[#e1eaf5] bg-white p-4 shadow-sm sm:p-5">
-              <h2 className="flex items-center gap-2 font-display text-lg font-bold text-[#0a2350]"><UserRound className="h-6 w-6 text-[#1b5fc8]" />Dados do associado (obrigatórios)</h2>
+            <section className="mt-2 grid gap-2 rounded-[20px] border border-[#e1eaf5] bg-white p-3 shadow-sm sm:mt-4 sm:gap-3 sm:p-5">
+              <h2 className="flex items-center gap-2 font-display text-[15px] font-bold text-[#0a2350] sm:text-lg"><UserRound className="h-5 w-5 shrink-0 text-[#1b5fc8] sm:h-6 sm:w-6" />Dados do associado (obrigatórios)</h2>
               <Locked label="Nome" value={h.name} />
-              {h.cpf && <Locked label="CPF" value={h.cpf} />}
-              {needBirth ? (
-                <Editable label="Data de nascimento"><input className={inp} inputMode="numeric" placeholder="dd/mm/aaaa" value={birth} onChange={(e) => setBirth(maskDate(e.target.value))} /></Editable>
-              ) : <Locked label="Data de nascimento" value={toBr(h.birth)} />}
+              <div className="grid grid-cols-2 gap-2 sm:gap-3">
+                <Locked label="CPF" value={h.cpf ?? '—'} />
+                {needBirth ? (
+                  <Editable label="Data de nascimento"><input className={inp} inputMode="numeric" placeholder="dd/mm/aaaa" value={birth} onChange={(e) => setBirth(maskDate(e.target.value))} /></Editable>
+                ) : <Locked label="Nascimento" value={toBr(h.birth)} />}
+              </div>
               {needAddr ? (
                 <div className="grid gap-3 rounded-xl border border-dashed border-[#9cc0ef] bg-[#f7fbff] p-3">
                   <p className="text-[13px] font-semibold text-[#1b5fc8]">Endereço — preencha para continuar</p>
@@ -234,22 +236,22 @@ export function PlanUpdateScreen({ api, onDone, onLogout }: { api: PortalApi; on
                     <Editable label="UF"><select className={inp} value={a.uf} onChange={(e) => setAddr('uf', e.target.value)}><option value="">—</option>{UFS.map((u) => <option key={u} value={u}>{u}</option>)}</select></Editable>
                   </div>
                 </div>
-              ) : <Locked label="Endereço" value={addrText} />}
+              ) : <Locked label="Endereço" value={addrText} small />}
             </section>
 
             {needAd && (
-              <section className="mt-4 grid gap-3 rounded-[22px] border border-[#e1eaf5] bg-white p-4 shadow-sm sm:p-5">
-                <button type="button" onClick={() => setView(true)} className="flex w-full cursor-pointer items-start gap-3 text-left">
-                  <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[#e8f1fd] text-[#1b5fc8]"><FileText className="h-7 w-7" strokeWidth={1.7} /></span>
+              <section className="mt-2 grid gap-2 rounded-[20px] border border-[#e1eaf5] bg-white p-3 shadow-sm sm:mt-4 sm:gap-3 sm:p-5">
+                <button type="button" onClick={() => setView(true)} className="flex w-full cursor-pointer items-start gap-2.5 text-left sm:gap-3">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#e8f1fd] text-[#1b5fc8] sm:h-14 sm:w-14 sm:rounded-2xl"><FileText className="h-6 w-6 sm:h-7 sm:w-7" strokeWidth={1.7} /></span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-display text-[17px] font-bold leading-tight text-[#0a2350]">Termo de aditamento do plano</span>
-                    <span className="mt-0.5 block text-[13px] leading-snug text-[#5b6478]">Contrato de cessão de direito de uso e atualização de dados.</span>
-                    <span className="mt-1.5 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#1b5fc8] underline underline-offset-2"><ExternalLink className="h-4 w-4" />Ver documento completo</span>
+                    <span className="block font-display text-[15px] font-bold leading-tight text-[#0a2350] sm:text-[17px]">Termo de aditamento do plano</span>
+                    <span className="mt-0.5 block text-[12px] leading-snug text-[#5b6478] sm:text-[13px]">Contrato de cessão de direito de uso e atualização de dados.</span>
+                    <span className="mt-1 inline-flex items-center gap-1.5 text-[13px] font-semibold sm:mt-1.5 sm:text-[14px] text-[#1b5fc8] underline underline-offset-2"><ExternalLink className="h-4 w-4" />Ver documento completo</span>
                   </span>
                   <ChevronRight className="mt-4 h-5 w-5 shrink-0 text-[#5b6478]" />
                 </button>
-                <label className="flex cursor-pointer items-center gap-3 rounded-xl bg-[#eef4fd] px-4 py-3 text-[15px] text-[#12243d]">
-                  <input type="checkbox" className="h-6 w-6 shrink-0 cursor-pointer accent-[#1b5fc8]" checked={agree} onChange={(e) => { setAgree(e.target.checked); setAgreedAt(e.target.checked ? new Date() : null); }} />
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-[#eef4fd] px-2.5 py-1.5 text-[13px] tracking-[-0.01em] text-[#12243d] sm:gap-3 sm:px-4 sm:py-3 sm:text-[15px]">
+                  <input type="checkbox" className="h-5 w-5 shrink-0 sm:h-6 sm:w-6 cursor-pointer accent-[#1b5fc8]" checked={agree} onChange={(e) => { setAgree(e.target.checked); setAgreedAt(e.target.checked ? new Date() : null); }} />
                   Li e concordo com a atualização do meu plano.
                 </label>
                 <Signature name={h.name} signed={agree} when={sigWhen} ip={d.ip} code={null} />
@@ -258,10 +260,10 @@ export function PlanUpdateScreen({ api, onDone, onLogout }: { api: PortalApi; on
 
             {err && <p role="alert" className="mt-4 rounded-xl bg-[#ef5b35]/10 px-3 py-2.5 text-sm font-semibold text-[#b53a1d]">{err}</p>}
             <div className="flex-1" />
-            <div className="sticky bottom-0 -mx-4 mt-4 flex items-center gap-3 bg-[#f2f6fc]/95 px-4 pb-1 pt-2 backdrop-blur sm:mx-0 sm:px-0">
-              <button type="button" onClick={onLogout} aria-label="Sair" title="Sair" className="grid h-14 w-14 shrink-0 cursor-pointer place-items-center rounded-full border border-[#cfdbea] bg-white text-[#0a2350] hover:bg-[#f1f6fd]"><LogOut className="h-5 w-5" /></button>
+            <div className="sticky bottom-0 -mx-3 mt-2 flex items-center gap-2.5 bg-[#f2f6fc]/95 px-3 pb-1 pt-2 backdrop-blur sm:mx-0 sm:mt-4 sm:gap-3 sm:px-0">
+              <button type="button" onClick={onLogout} aria-label="Sair" title="Sair" className="grid h-12 w-12 shrink-0 cursor-pointer place-items-center rounded-full border border-[#cfdbea] bg-white text-[#0a2350] hover:bg-[#f1f6fd]"><LogOut className="h-5 w-5" /></button>
               <button type="button" disabled={busy || (needAd && !agree)} onClick={() => void save()}
-                className="inline-flex h-14 flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-gradient-to-b from-[#2fbf4f] to-[#169a3c] text-lg font-bold text-white shadow-md transition disabled:cursor-not-allowed disabled:from-[#a9bfe6] disabled:to-[#a9bfe6] disabled:shadow-none">
+                className="inline-flex h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-gradient-to-b from-[#2fbf4f] to-[#169a3c] text-[17px] font-bold text-white shadow-md transition disabled:cursor-not-allowed disabled:from-[#a9bfe6] disabled:to-[#a9bfe6] disabled:shadow-none">
                 {busy ? <Loader2 className="h-6 w-6 animate-spin" /> : <CircleCheck className="h-6 w-6" />}Confirmar e concluir
               </button>
             </div>

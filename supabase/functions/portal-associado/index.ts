@@ -410,6 +410,28 @@ function profileMissing(f: ProfileRow | null) {
   return miss;
 }
 
+// hash do PDF v21 do aditivo (as posições de fill-addendum.ts são deste arquivo)
+const ADDENDUM_V21_SHA256 = 'a80c3d550d4348005e967035cc0bcbe96564eb74dd89521c9fc9b7e661d89a6c';
+async function filledAddendumB64(db: Db, m: Member, b64pdf: string) {
+  // import na hora: se a biblioteca de PDF não carregar, o termo sai em branco (e o resto do portal segue funcionando)
+  const { fillAddendum } = await import('./fill-addendum.ts');
+  const { data: f } = await db.from('soc_members').select('holder_birth, holder_rg, holder_rg_issuer, address_street, address_number, address_district, address_city, address_uf, address_cep').eq('id', m.id).maybeSingle();
+  const r = (f ?? {}) as Record<string, string | null>;
+  const br = (d: string | null | undefined) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10).split('-').reverse().join('/') : null);
+  const cpf = digits(m.holder_cpf); const cep = digits(r.address_cep); const ph = digits(m.holder_phone).replace(/^55(?=\d{10,11}$)/, '');
+  const bin = atob(b64pdf); const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const out = await fillAddendum(bytes, {
+    contrato: m.titulo, firmado: br(m.contract_date), passaporte: m.titulo, nome: m.holder_name,
+    cpf: cpf.length === 11 ? cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : null, nascimento: br(r.holder_birth),
+    rg: r.holder_rg, rg_orgao: r.holder_rg_issuer, endereco: r.address_street, numero: r.address_number, bairro: r.address_district,
+    cidade: r.address_city, uf: r.address_uf, cep: cep.length === 8 ? cep.replace(/^(\d{5})(\d{3})$/, '$1-$2') : null,
+    telefone: ph.length >= 10 ? ph.replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3') : null, email: m.holder_email,
+  });
+  let s = ''; for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode(...out.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
 async function publishedDocs(db: Db, org: string) {
   const { data } = await db.from('site_content').select('published').eq('org_id', org).maybeSingle();
   const p = ((data as { published?: Record<string, Record<string, unknown>> } | null)?.published) ?? {};
@@ -644,7 +666,14 @@ Deno.serve(async (req) => {
       if (!ad) return fail('Não há termo para aceitar.', 404);
       const doc = await officialPdf(db, org, 'aditivo_infinity');
       if (!doc) return fail('O termo ainda não está disponível. Fale com a Central de Atendimento.', 404);
-      if (action === 'addendum_doc') return jsonResponse({ ok: true, title: doc.title, version: doc.version, pdf: doc.pdf, accepted: ad.accepted });
+      if (action === 'addendum_doc') {
+        // termo já preenchido com os dados do associado (só no PDF v21, cujas posições conhecemos; outro arquivo sai em branco)
+        let pdf = doc.pdf;
+        if (doc.sha256 === ADDENDUM_V21_SHA256) {
+          try { pdf = await filledAddendumB64(db, m, doc.pdf); } catch (e) { console.error(JSON.stringify({ event: 'addendum_fill_failed', message: String((e as Error)?.message ?? e).slice(0, 200) })); }
+        }
+        return jsonResponse({ ok: true, title: doc.title, version: doc.version, pdf, accepted: ad.accepted });
+      }
       if (m.staff) return fail('Só o próprio associado pode aceitar o termo.', 403);
       if (body.agree !== true) return fail('Marque que leu e aceita o termo.');
       if (!ad.accepted && !(await acceptAddendum(db, m, ad.id, doc, ip, ua))) return fail('Não foi possível registrar agora. Tente de novo.', 500);

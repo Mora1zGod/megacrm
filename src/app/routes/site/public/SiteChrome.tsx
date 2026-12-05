@@ -209,9 +209,9 @@ export function CheckoutShell({ step, children, wide }: { step?: 1 | 2 | 3; chil
         <div className="absolute inset-0 bg-[#1676e8] bg-[url(/site/img/complexo-toboaguas.jpg)] bg-cover bg-[position:center_28%] sm:bg-[position:center_58%]" />
         <div className="absolute inset-0 bg-gradient-to-b from-[#0a4fc4]/25 via-transparent to-[#e7f1fa]" />
       </div>
-      <div className="relative mx-auto w-full max-w-5xl px-4 pt-5 sm:px-8 sm:pt-10">
-        <img src="/site/logo.png" alt="AMAI Park" className="mx-auto h-[92px] w-auto [filter:brightness(0)_invert(1)_drop-shadow(0_4px_10px_rgba(0,40,110,0.45))] sm:hidden" />
-        <div className={`mx-auto mt-3 flex flex-col gap-6 sm:mt-0 ${wide ? 'max-w-2xl' : 'max-w-xl'}`}>
+      <div className="relative mx-auto w-full max-w-5xl px-4 pt-2 sm:px-8 sm:pt-10">
+        <img src="/site/logo.png" alt="AMAI Park" className="mx-auto h-[46px] w-auto [@media(max-height:700px)]:h-[38px] [filter:brightness(0)_invert(1)_drop-shadow(0_4px_10px_rgba(0,40,110,0.45))] sm:hidden" />
+        <div className={`mx-auto mt-1 flex flex-col gap-2 sm:mt-0 sm:gap-6 ${wide ? 'max-w-2xl' : 'max-w-xl'}`}>
           <div className="flex justify-center"><div className="rounded-full bg-white/95 px-2 py-1.5 shadow-[0_6px_20px_-10px_rgba(10,35,80,0.5)]"><Stepper step={step} /></div></div>
           {children}
         </div>

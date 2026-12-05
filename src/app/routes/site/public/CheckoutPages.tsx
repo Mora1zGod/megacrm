@@ -47,12 +47,21 @@ function Back({ to, onClick }: { to?: string; onClick?: () => void }) {
   return to ? <Link className={cls} to={to}><ArrowLeft className="h-4 w-4" />Voltar</Link> : <button type="button" className={cls} onClick={onClick}><ArrowLeft className="h-4 w-4" />Voltar</button>;
 }
 
-// campo com o ícone numa caixa à esquerda (modelo novo do "Seus dados", 04/12/2026)
-function IconField({ icon: Icon, children, ...f }: { icon: typeof Users; id: string; label: string; required?: boolean; hint?: string | null; children: ReactNode }) {
+// campo com ícone (modelo novo do "Seus dados", 04/12/2026). Celular: tudo cabe numa tela sem rolar — ícone dentro do campo, campos
+// baixos, letra 16 px (o iPhone não dá zoom). Computador: ícone numa caixa à esquerda.
+const dadosInput = 'h-10 w-full rounded-full border border-[#c9d8ea] bg-white pl-8 pr-2 text-[16px] text-[#12243d] placeholder:text-[#12243d]/40 focus:border-[#1b5fc8] focus:outline-none focus:ring-2 focus:ring-[#1b5fc8]/25 sm:h-12 sm:pl-4';
+function IconField({ icon: Icon, children, id, label, required, hint }: { icon: typeof Users; id: string; label: string; required?: boolean; hint?: string | null; children: ReactNode }) {
   return (
-    <div className="flex items-start gap-3">
-      <span aria-hidden="true" className="mt-[26px] grid h-[46px] w-[46px] shrink-0 place-items-center rounded-2xl border border-[#d3e2f0] bg-gradient-to-b from-white to-[#eaf2fc] text-[#0a2350] shadow-[0_2px_6px_-3px_rgba(10,35,80,0.25)] sm:h-[48px] sm:w-[48px]"><Icon className="h-[22px] w-[22px]" strokeWidth={1.8} /></span>
-      <div className="min-w-0 flex-1"><Field {...f}>{children}</Field></div>
+    <div className="flex min-w-0 items-end gap-3">
+      <span aria-hidden="true" className="mb-0 hidden h-12 w-12 shrink-0 place-items-center rounded-2xl border border-[#d3e2f0] bg-gradient-to-b from-white to-[#eaf2fc] text-[#0a2350] shadow-[0_2px_6px_-3px_rgba(10,35,80,0.25)] sm:grid"><Icon className="h-[22px] w-[22px]" strokeWidth={1.8} /></span>
+      <div className="grid min-w-0 flex-1 gap-0.5 sm:gap-1">
+        <label htmlFor={id} className="pl-1 text-[13px] font-bold text-[#0a2350] sm:text-sm">{label}{required && <span className="ml-0.5 text-[#f6c60e]">*</span>}</label>
+        <span className="relative block">
+          <Icon aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-[17px] w-[17px] -translate-y-1/2 text-[#1b5fc8] sm:hidden" strokeWidth={1.9} />
+          {children}
+        </span>
+        {hint && <p className="pl-1 text-xs text-[#ef5b35]">{hint}</p>}
+      </div>
     </div>
   );
 }
@@ -111,30 +120,33 @@ export function DadosPage({ base, data, content }: { base: string; data: SiteDat
   const deps = draft.people - 1;
   return (
     <CheckoutShell step={2} wide>
-      <Card className="rounded-[2rem] shadow-[0_20px_50px_-28px_rgba(10,35,80,0.55)]">
-        <Back onClick={() => { saveDraft({ ...draft, holder: h }); nav(fromConfira ? `${base}/comprar/confira` : `${base}#simular`); }} />
-        <div className="flex flex-col items-center text-center">
-          <div className="flex items-center gap-3.5">
-            <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#2f7ae5] to-[#1b5fc8] text-white shadow-[0_8px_18px_-8px_rgba(27,95,200,0.8)] sm:h-16 sm:w-16"><IdCard className="h-8 w-8" strokeWidth={1.8} /></span>
-            <h1 className="font-display text-[34px] font-bold leading-none text-[#0a2350] sm:text-[40px]">{content.checkout.titular_title}</h1>
+      <div className="relative rounded-[1.75rem] border border-[#d3e2f0] bg-white px-4 pb-4 pt-3 shadow-[0_20px_50px_-28px_rgba(10,35,80,0.55)] sm:rounded-[2rem] sm:p-8">
+        <button type="button" aria-label="Voltar" title="Voltar" onClick={() => { saveDraft({ ...draft, holder: h }); nav(fromConfira ? `${base}/comprar/confira` : `${base}#simular`); }}
+          className="absolute left-2.5 top-2.5 grid h-9 w-9 place-items-center rounded-full text-[#1b5fc8] hover:bg-[#eef4fc] sm:left-6 sm:top-6 sm:h-auto sm:w-auto sm:gap-1.5 sm:rounded-none sm:text-sm sm:font-semibold sm:hover:bg-transparent sm:hover:underline">
+          <span className="flex items-center gap-1.5"><ArrowLeft className="h-5 w-5 sm:h-4 sm:w-4" /><span className="hidden sm:inline">Voltar</span></span>
+        </button>
+        <div className="flex flex-col items-center text-center sm:mt-6">
+          <div className="flex items-center gap-2.5 sm:gap-3.5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#2f7ae5] to-[#1b5fc8] text-white shadow-[0_8px_18px_-8px_rgba(27,95,200,0.8)] sm:h-16 sm:w-16 sm:rounded-2xl"><IdCard className="h-6 w-6 sm:h-8 sm:w-8" strokeWidth={1.8} /></span>
+            <h1 className="font-display text-[26px] font-bold leading-none text-[#0a2350] sm:text-[40px]">{content.checkout.titular_title}</h1>
           </div>
-          <p className="mt-3 max-w-md text-[15px] leading-snug text-[#12243d]/70 sm:text-base">{content.checkout.titular_text}</p>
+          <p className="mt-1.5 max-w-[300px] text-[13px] leading-snug text-[#12243d]/70 [@media(max-height:700px)]:hidden sm:mt-3 sm:[@media(max-height:700px)]:block sm:max-w-md sm:text-base">{content.checkout.titular_text}</p>
         </div>
-        <div className="mt-6">
-          <div className="mb-6 flex items-center gap-4 rounded-[1.5rem] bg-gradient-to-br from-[#eaf3fd] to-[#dceafb] px-4 py-4 sm:px-5">
-            <Users className="h-11 w-11 shrink-0 text-[#1b5fc8]" strokeWidth={1.7} />
+        <div className="mt-2.5 sm:mt-6">
+          <div className="mb-2.5 flex items-center gap-3 rounded-2xl bg-gradient-to-br from-[#eaf3fd] to-[#dceafb] px-3 py-2 sm:mb-6 sm:gap-4 sm:rounded-[1.5rem] sm:px-5 sm:py-4">
+            <Users className="h-8 w-8 shrink-0 text-[#1b5fc8] sm:h-11 sm:w-11" strokeWidth={1.7} />
             <div className="min-w-0">
-              <p className="font-display text-lg font-bold leading-tight text-[#0a2350]">Você (titular){deps > 0 ? ` + ${deps} ${deps === 1 ? 'dependente' : 'dependentes'}` : ''}</p>
-              {content.checkout.dependents_note && <p className="mt-1 text-[13px] leading-snug text-[#12243d]/65">{content.checkout.dependents_note}</p>}
+              <p className="font-display text-[15px] font-bold leading-tight text-[#0a2350] sm:text-lg">Você (titular){deps > 0 ? ` + ${deps} ${deps === 1 ? 'dependente' : 'dependentes'}` : ''}</p>
+              {content.checkout.dependents_note && <p className="mt-0.5 text-[11.5px] leading-snug text-[#12243d]/65 sm:mt-1 sm:text-[13px]">{content.checkout.dependents_note.replace(/^Aqui vão só os seus dados\.\s*/i, '')}</p>}
             </div>
           </div>
-          <form className="flex flex-col gap-5" noValidate onSubmit={submit}>
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              <IconField icon={UserRound} id="nome" label="Nome completo" required hint={err('name')}><input id="nome" className={`${inputCls} uppercase`} autoComplete="name" autoCapitalize="characters" placeholder="Ex.: JOÃO DA SILVA" value={h.name} onChange={(e) => set('name', e.target.value.toUpperCase())} /></IconField>
-              <IconField icon={Mail} id="email" label="E-mail" required hint={err('email')}><input id="email" type="email" className={inputCls} autoComplete="email" placeholder="Ex.: seuemail@exemplo.com" value={h.email} onChange={(e) => set('email', e.target.value)} /></IconField>
-              <IconField icon={IdCard} id="cpf" label="CPF" required hint={err('cpf')}><input id="cpf" className={inputCls} inputMode="numeric" placeholder="000.000.000-00" value={h.cpf} onChange={(e) => set('cpf', maskCpf(e.target.value))} /></IconField>
-              <IconField icon={Phone} id="telefone" label="Celular" required hint={err('phone')}><input id="telefone" className={inputCls} inputMode="numeric" autoComplete="tel" placeholder="(68) 99999-9999" value={h.phone} onChange={(e) => set('phone', maskPhone(e.target.value))} /></IconField>
-              <IconField icon={CalendarDays} id="dataNascimento" label="Nascimento" required hint={err('birth')}><input id="dataNascimento" className={inputCls} inputMode="numeric" autoComplete="bday" placeholder="dd/mm/aaaa" value={h.birth} onChange={(e) => set('birth', maskDate(e.target.value))} /></IconField>
+          <form className="flex flex-col gap-3 sm:gap-5" noValidate onSubmit={submit}>
+            <div className="grid grid-cols-[minmax(0,1fr)_134px] gap-x-2 gap-y-2 max-[374px]:grid-cols-1 sm:grid-cols-2 sm:gap-x-5 sm:gap-y-5">
+              <div className="col-span-2 max-[374px]:col-span-1 sm:col-span-1"><IconField icon={UserRound} id="nome" label="Nome completo" required hint={err('name')}><input id="nome" className={`${dadosInput} uppercase`} autoComplete="name" autoCapitalize="characters" placeholder="Ex.: JOÃO DA SILVA" value={h.name} onChange={(e) => set('name', e.target.value.toUpperCase())} /></IconField></div>
+              <div className="col-span-2 max-[374px]:col-span-1 sm:col-span-1"><IconField icon={Mail} id="email" label="E-mail" required hint={err('email')}><input id="email" type="email" className={dadosInput} autoComplete="email" placeholder="Ex.: seuemail@exemplo.com" value={h.email} onChange={(e) => set('email', e.target.value)} /></IconField></div>
+              <div className="col-span-2 max-[374px]:col-span-1 sm:col-span-1"><IconField icon={IdCard} id="cpf" label="CPF" required hint={err('cpf')}><input id="cpf" className={dadosInput} inputMode="numeric" placeholder="000.000.000-00" value={h.cpf} onChange={(e) => set('cpf', maskCpf(e.target.value))} /></IconField></div>
+              <IconField icon={Phone} id="telefone" label="Celular" required hint={err('phone')}><input id="telefone" className={dadosInput} inputMode="numeric" autoComplete="tel" placeholder="(68) 99999-9999" value={h.phone} onChange={(e) => set('phone', maskPhone(e.target.value))} /></IconField>
+              <IconField icon={CalendarDays} id="dataNascimento" label="Nascimento" required hint={err('birth')}><input id="dataNascimento" className={dadosInput} inputMode="numeric" autoComplete="bday" placeholder="dd/mm/aaaa" value={h.birth} onChange={(e) => set('birth', maskDate(e.target.value))} /></IconField>
             </div>
             {card && (
               <fieldset className="flex flex-col gap-5 rounded-[1.5rem] border border-[#d3e2f0] p-4 sm:p-5">
@@ -159,10 +171,10 @@ export function DadosPage({ base, data, content }: { base: string; data: SiteDat
               </fieldset>
             )}
             {touched && Object.keys(errs).length > 0 && <p role="alert" className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm font-semibold text-[#b53a1d]">Confira os campos destacados.</p>}
-            <button type="submit" className={`mt-2 ${btnYellow} h-16 text-xl shadow-[0_10px_24px_-12px_rgba(246,198,14,0.9)]`}>Continuar<ArrowRight className="h-6 w-6" /></button>
+            <button type="submit" className={`mt-1 ${btnYellow} h-12 py-0 text-xl shadow-[0_10px_24px_-12px_rgba(246,198,14,0.9)] sm:mt-2 sm:h-16`}>Continuar<ArrowRight className="h-6 w-6" /></button>
           </form>
         </div>
-      </Card>
+      </div>
     </CheckoutShell>
   );
 }
