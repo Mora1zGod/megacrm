@@ -226,7 +226,7 @@ export default function RecadDetail({ sub, canManage, centralReady, tick, nameOf
                   <span className="text-xs text-[var(--color-text-muted)]">
                     {sub.checked_at && <>Conferido em {fmtDateTime(sub.checked_at)}</>}
                     {sub.checked_at && sub.launched_at && ' · '}
-                    {sub.launched_at && <>Lançado no Pocket em {fmtDateTime(sub.launched_at)}</>}
+                    {sub.launched_at && <>Lançado no cadastro em {fmtDateTime(sub.launched_at)}</>}
                   </span>
                 )}
               </div>
@@ -429,8 +429,8 @@ export default function RecadDetail({ sub, canManage, centralReady, tick, nameOf
               </Button>
             )}
             {canManage && sub.status === 'conferido' && (
-              <Button className="h-10 w-full" disabled={saving} data-pocket-action="marcar-lancado" onClick={() => void saveSub({ status: 'lancado' }, 'Marcado como lançado no Pocket')}>
-                <Check className="h-4 w-4" /> Marcar como lançado no Pocket
+              <Button className="h-10 w-full" disabled={saving} data-pocket-action="marcar-lancado" onClick={() => void saveSub({ status: 'lancado' }, 'Marcado como lançado no cadastro')}>
+                <Check className="h-4 w-4" /> Marcar como lançado no cadastro
               </Button>
             )}
             {canSocios && (sub.status === 'conferido' || sub.status === 'lancado') && (
@@ -438,7 +438,7 @@ export default function RecadDetail({ sub, canManage, centralReady, tick, nameOf
                 <BadgeCheck className="h-4 w-4" /> Criar sócio no CRM
               </Button>
             )}
-            <Button size="sm" variant="ghost" className="w-full" onClick={() => void copy(allText, 'Dados copiados')}><Copy className="h-3.5 w-3.5" /> Copiar tudo (para o Pocket)</Button>
+            <Button size="sm" variant="ghost" className="w-full" onClick={() => void copy(allText, 'Dados copiados')}><Copy className="h-3.5 w-3.5" /> Copiar tudo</Button>
           </div>
 
           {!centralReady ? (

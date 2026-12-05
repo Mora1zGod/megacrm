@@ -1717,3 +1717,9 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   addendum_decline. `addendum_accept` (pop-up sem código) desativado (410). "Não quero aderir agora" = `addendum_decline` (addendum_status
   'recusado'; o portal não pede mais; Documentos mostra "Atualização do plano" para aderir depois). Documentos mostra a via assinada
   (`doc_url` kind 'aditivo', só se o SHA-256 do arquivo bater). CRM: aba Aceites mostra a trilha. Teste: `pw/pw_plan3.js`.
+- Pocket abandonado (05/12/2026, Gabriel): saíram da tela a aba Pocket do sócio (PocketTab), os chips "Ativos/Não lançados no Pocket" e
+  "Divergência", a ação "Marcar como lançado no Pocket", os filtros Situação/Lançado no Pocket, a bolinha pelo Pocket (situação = só o contrato
+  no CRM), a aba Integrações do plano (instruções para o Pocket) e a extensão `tools/extensao-pocket`. As colunas (`pocket_status`,
+  `pocket_launched_at`, `divergence`) continuam no banco, sem uso na tela. Recadastramento: "Lançado no cadastro" (no CRM).
+- Aditivo do Infinity v21 aprovado/publicado (status `publicado_aceite`, cláusulas liberadas) e o modelo do aditivo `vigente` (05/12/2026) — os
+  sócios do Infinity NÃO foram mudados em massa para "disponível" (só o status do aditivo).

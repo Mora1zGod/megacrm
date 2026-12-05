@@ -21,24 +21,22 @@ import {
 } from './sociosShared';
 
 // Situação em 4 grupos (03/12/2026, pedido do Gabriel): Ativo · Inativo · Inadimplente · Cancelado — mesma regra do banco
-// (20261203220000_socios_situacao_simples.sql). Contrato decidido no CRM vence; o Pocket só conta enquanto o contrato no CRM está em aberto.
+// (20261203220000_socios_situacao_simples.sql). Desde 05/12/2026 só o contrato no CRM conta (o Pocket foi abandonado).
 const DOTS = { ativo: '#2E7D32', inativo: '#B0B7C3', inadimplente: '#E53935', cancelado: '#7F1D1D' };
 // a bolinha de cada cartão é a legenda da cor da linha na lista
 const KPI_DOT: Partial<Record<string, string>> = { ativos: DOTS.ativo, inativos: DOTS.inativo, inadimplentes: DOTS.inadimplente, cancelados: DOTS.cancelado };
-const OPEN = ['rascunho', 'aguardando_documentos', 'aguardando_aceite'];
+// Situação só pelo CRM (05/12/2026: o Pocket foi abandonado)
 function memberSit(r: MemberRow): 'ativo' | 'inativo' | 'inadimplente' | 'cancelado' {
-  const open = OPEN.includes(r.contract_status);
-  if (r.contract_status === 'rescindido' || r.contract_status === 'transferido' || (open && (r.pocket_status === 'rescindido' || r.pocket_status === 'transferido'))) return 'cancelado';
-  if ((r.contract_status === 'vigente' && r.financial_status === 'inadimplente') || (open && r.pocket_status === 'inadimplente')) return 'inadimplente';
-  if (r.contract_status === 'vigente' || (open && r.pocket_status === 'ativo')) return 'ativo';
+  if (r.contract_status === 'rescindido' || r.contract_status === 'transferido') return 'cancelado';
+  if (r.contract_status === 'vigente' && r.financial_status === 'inadimplente') return 'inadimplente';
+  if (r.contract_status === 'vigente') return 'ativo';
   return 'inativo';
 }
 const SIT_LABEL = { ativo: 'Ativo', inativo: 'Inativo', inadimplente: 'Inadimplente', cancelado: 'Cancelado' } as const;
 function memberDot(r: MemberRow): { color: string; label: string } {
   const k = memberSit(r);
-  const why = k === 'inativo' ? ` — ${CONTRACT[r.contract_status]?.label ?? r.contract_status}` : k === 'cancelado' ? ` — ${r.contract_status === 'transferido' || r.pocket_status === 'transferido' ? 'transferido' : 'rescindido'}` : '';
-  const pocket = OPEN.includes(r.contract_status) && r.pocket_status ? ' (pelo Pocket)' : '';
-  return { color: DOTS[k], label: `${SIT_LABEL[k]}${why}${pocket}` };
+  const why = k === 'inativo' ? ` — ${CONTRACT[r.contract_status]?.label ?? r.contract_status}` : k === 'cancelado' ? ` — ${r.contract_status === 'transferido' ? 'transferido' : 'rescindido'}` : '';
+  return { color: DOTS[k], label: `${SIT_LABEL[k]}${why}` };
 }
 
 // Sócios — tela 1 (listagem). Lista paginada no servidor (soc_members_page), indicadores (soc_members_summary),
@@ -47,7 +45,7 @@ function memberDot(r: MemberRow): { color: string; label: string } {
 type Quick = 'todos' | 'ativos' | 'inativos' | 'cancelados' | 'vigentes' | 'pendentes' | 'inadimplentes' | 'bloqueados' | 'facial_pendente' | 'transferidos' | 'encerrados' | 'divergencia' | 'pocket_ativos' | 'nao_lancados';
 type Sort = 'numero_desc' | 'numero' | 'nome' | 'nome_desc' | 'vencimento' | 'vencimento_desc' | 'recentes' | 'contrato' | 'contrato_desc';
 const SORTS: Record<Sort, string> = { numero_desc: 'Nº (maior primeiro)', numero: 'Nº (menor primeiro)', nome: 'Nome (A–Z)', nome_desc: 'Nome (Z–A)', vencimento: 'Próximo vencimento', vencimento_desc: 'Vencimento (mais distante)', recentes: 'Cadastrados por último', contrato: 'Situação do contrato', contrato_desc: 'Situação do contrato (Z–A)' };
-// clique no título da coluna: 1º clique = ordem crescente, 2º = decrescente (Nº começa decrescente, como no Pocket)
+// clique no título da coluna: 1º clique = ordem crescente, 2º = decrescente (Nº começa decrescente)
 const COL_SORT: Record<string, [Sort, Sort]> = { numero: ['numero_desc', 'numero'], nome: ['nome', 'nome_desc'], vencimento: ['vencimento', 'vencimento_desc'], contrato: ['contrato', 'contrato_desc'] };
 function SortHead({ col, label, sort, setSort, className, title, dataCol }: { col: keyof typeof COL_SORT; label: string; sort: Sort; setSort: (s: Sort) => void; className: string; title?: string; dataCol?: string }) {
   const [first, second] = COL_SORT[col];
@@ -233,10 +231,10 @@ export default function SociosPage() {
         }
       }
       if (!list.length) { toast.error('Nada para exportar.'); return; }
-      const header = ['Passaporte', 'Titular', 'CPF (mascarado)', 'Celular', 'Plano', 'Produto', 'Pessoas no contrato', 'Dependentes', 'Contrato', 'Cadastro', 'Financeiro', 'Parcelas pagas', 'Parcelas lançadas', 'Vencidas', 'Próx. vencimento', 'Acesso', 'Cadastro facial', 'Aditivo', 'Origem', 'Situação no Pocket', 'Divergência'];
+      const header = ['Passaporte', 'Titular', 'CPF (mascarado)', 'Celular', 'Plano', 'Produto', 'Pessoas no contrato', 'Dependentes', 'Contrato', 'Cadastro', 'Financeiro', 'Parcelas pagas', 'Parcelas lançadas', 'Vencidas', 'Próx. vencimento', 'Acesso', 'Cadastro facial', 'Aditivo', 'Origem'];
       const data = list.map((r) => [r.titulo, r.holder_name, r.cpf_masked, r.holder_phone, r.plan_name, r.plan_family ? FAMILY[r.plan_family] : '', r.people_count, r.dep_count,
         CONTRACT[r.contract_status].label, REGISTRATION[r.registration_status].label, FINANCIAL[r.financial_status].label, r.inst_paid, r.inst_total, r.inst_late,
-        fmtDate(r.next_due), ACCESS[r.access_status].label, FACIAL[r.facial_status].label, ADDENDUM[r.addendum_status].label, ORIGIN[r.origin], r.pocket_status, r.divergence]);
+        fmtDate(r.next_due), ACCESS[r.access_status].label, FACIAL[r.facial_status].label, ADDENDUM[r.addendum_status].label, ORIGIN[r.origin]]);
       await exportExcel(`socios-${new Date().toISOString().slice(0, 10)}`, 'Sócios', header, data);
       toast.success(`${list.length} sócio(s) exportado(s)`);
     } catch (e) {
@@ -268,11 +266,6 @@ export default function SociosPage() {
     { key: 'pendentes', label: 'Aguardando documentos / conferência', count: s?.pendentes },
     { key: 'facial_pendente', label: 'Facial pendente', count: s?.facial_pendente },
     { key: 'bloqueados', label: 'Acesso bloqueado', count: s?.bloqueados },
-    { key: 'divergencia', label: 'Divergência com o Pocket', count: s?.divergencia },
-    ...(s?.nao_lancados != null ? [
-      { key: 'pocket_ativos' as Quick, label: 'Ativos no Pocket', count: s.pocket_ativos },
-      { key: 'nao_lancados' as Quick, label: 'Não lançados no Pocket', count: s.nao_lancados },
-    ] : []),
   ];
   const nf = filterCount(filters);
   const show = (k: ColKey) => cols.has(k);
@@ -287,16 +280,6 @@ export default function SociosPage() {
   const needOne = !one ? 'Marque um sócio só' : false;
   const contractAct = (key: string, label: string, to: ContractStatus, icon: React.ReactNode): BarAction =>
     ({ key, label, icon, disabled: needMany, onClick: () => setBatch({ to, list: targets }) });
-  async function markLaunched(list: MemberRow[]) {
-    let ok = 0; const fail: string[] = [];
-    for (const m of list) {
-      const { error: e } = await getSupabase().rpc('soc_member_pocket_launched', { p_member: m.id, p_undo: false });
-      if (e) fail.push(`${m.holder_name}: ${dbError(e.message)}`); else ok++;
-    }
-    if (ok) toast.success(`${ok} marcado(s) como lançado no Pocket`);
-    if (fail.length) toast.error(`${fail.length} não marcado(s)`, { description: fail.slice(0, 3).join(' · ') });
-    setChecked(new Map()); reload();
-  }
   // lupa: abre o Portal do Associado como o sócio (sessão da equipe, 1 h, tudo registrado) numa aba nova
   async function viewAsMember(r: MemberRow) {
     const w = window.open('', '_blank');
@@ -324,7 +307,6 @@ export default function SociosPage() {
     if (bad.length) toast.error(`${bad.length} não enviado(s)`, { description: bad.slice(0, 3).map((r) => r.error).join(' · ') });
   }
   const barActions: BarAction[] = [
-    { key: 'lancado', label: 'Marcar como lançado no Pocket', icon: <CheckCheck className="h-4 w-4" />, disabled: needMany, onClick: () => void markLaunched(targets) },
     contractAct('pendente', 'Contrato pendente (aguardando documentos)', 'aguardando_documentos', <AlertTriangle className="h-4 w-4" />),
     contractAct('ativar', 'Ativar contrato', 'vigente', <CheckCheck className="h-4 w-4" />),
     contractAct('inativar', 'Inativar (encerrar contrato)', 'encerrado', <Ban className="h-4 w-4" />),
@@ -345,8 +327,6 @@ export default function SociosPage() {
     { key: 'registration', label: 'Cadastro', kind: 'select', conds: ['igual'], options: Object.entries(REGISTRATION).map(([k, v]) => [k, v.label]) },
     { key: 'addendum', label: 'Aditivo', kind: 'select', conds: ['igual'], options: Object.entries(ADDENDUM).map(([k, v]) => [k, v.label]) },
     { key: 'origin', label: 'Origem', kind: 'select', conds: ['igual'], options: Object.entries(ORIGIN) },
-    { key: 'pocket', label: 'Situação no Pocket', kind: 'select', conds: ['igual'], options: [...Object.entries(POCKET_STATUS), ['sem', 'Sem dado do Pocket']] },
-    { key: 'launched', label: 'Lançado no Pocket', kind: 'select', conds: ['igual'], options: [['sim', 'Sim'], ['nao', 'Não']] },
   ];
   const applyAdv = (v: AdvValue) => {
     if (adv && adv.field !== 'q') setFilters((f) => ({ ...f, [adv.field]: undefined }));
@@ -369,7 +349,7 @@ export default function SociosPage() {
     <div ref={rootRef} className="@container/soc flex h-full min-h-0 flex-col gap-2 [&>*]:shrink-0">
       <ActionBar actions={barActions}
         left={<h1 className="mr-1 flex items-center gap-1.5 pl-1 text-lg font-bold text-[var(--color-text-primary)]"><Users className="h-5 w-5 text-[var(--accent-primary)]" />Sócios
-          <span className="inline-flex cursor-help text-[var(--accent-primary)]" title={`Titulares, dependentes, planos e parcelas — roda em paralelo com o Pocket (sem integração homologada)${s && s.com_pocket > 0 ? `; ${s.com_pocket.toLocaleString('pt-BR')} sócio(s) importado(s) do Pocket` : ''}. Cadastro facial é informado pela equipe até a integração com o relógio.`}><Info className="h-3.5 w-3.5" /><span className="sr-only">Sobre esta tela</span></span></h1>}
+          <span className="inline-flex cursor-help text-[var(--accent-primary)]" title="Titulares, dependentes, planos e parcelas. O cadastro dos sócios é feito só aqui no CRM."><Info className="h-3.5 w-3.5" /><span className="sr-only">Sobre esta tela</span></span></h1>}
         onNew={canManage ? () => navigate('/socios/novo') : undefined}
         onEdit={() => one && navigate(`/socios/${one.id}`)} editDisabled={needOne}
         right={<AdvancedFilter fields={advFields} active={adv} onApply={applyAdv} onClear={clearAdv} />} />
@@ -490,7 +470,7 @@ export default function SociosPage() {
                         <th className="w-[70px] px-1.5 py-2.5"><span className="sr-only">Editar / ver</span></th>
                         <th className="w-8 px-1 py-2.5"><input type="checkbox" aria-label="Selecionar todos da página" checked={allOnPage} onChange={(e) => checkPage(e.target.checked)} /></th>
                         <th className="w-7 px-1 py-2.5"><span className="sr-only">Situação</span></th>
-                        <SortHead col="numero" label="Nº" sort={sort} setSort={setSort} className="w-[64px] px-2 py-2.5" title="Nº do passaporte (título do Pocket)" />
+                        <SortHead col="numero" label="Nº" sort={sort} setSort={setSort} className="w-[64px] px-2 py-2.5" title="Nº do passaporte" />
                         <SortHead col="nome" label="Titular" sort={sort} setSort={setSort} className="px-2 py-2.5" />
                         {show('plano') && <th data-col="plano" className="w-[10%] px-2 py-2.5 font-medium">Plano</th>}
                         {show('composicao') && <th data-col="composicao" className="w-[6%] px-2 py-2.5 font-medium" title="Titular + dependentes cadastrados">Tit./Dep.</th>}
@@ -511,14 +491,13 @@ export default function SociosPage() {
                           <td className="px-1.5 py-2"><RowButtons label={r.holder_name} onEdit={() => navigate(`/socios/${r.id}`)} onView={() => void viewAsMember(r)} viewTitle="Ver o portal como o associado" /></td>
                           <td className="px-1 py-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Selecionar ${r.holder_name}`} checked={checked.has(r.id)} onChange={(e) => check(r, e.target.checked)} /></td>
                           <td className="px-1 py-2"><StatusDot {...(({ color, label }) => ({ color, title: label }))(memberDot(r))} /></td>
-                          <td className="truncate px-2 py-2 font-semibold tabular-nums text-[var(--color-text-primary)]" title={r.titulo ?? 'Sem nº'}>{r.titulo ?? <span className="font-normal text-[var(--color-text-muted)]">—</span>}{r.pocket_launched_at && <span className="block text-[10px] font-medium text-[var(--color-success)]" title={`Lançado no Pocket em ${fmtDate(r.pocket_launched_at)}`}>✓ Pocket</span>}</td>
+                          <td className="truncate px-2 py-2 font-semibold tabular-nums text-[var(--color-text-primary)]" title={r.titulo ?? 'Sem nº'}>{r.titulo ?? <span className="font-normal text-[var(--color-text-muted)]">—</span>}</td>
                           <td className="px-2 py-2">
                             <div className="flex min-w-0 items-center gap-2">
                               <div className="min-w-0">
                                 <div className="truncate font-semibold text-[var(--color-text-primary)]" title={r.holder_name}>{r.holder_name}</div>
                                 <div className="truncate text-xs text-[var(--color-text-muted)]">{r.cpf_masked ?? (r.titulo ? '' : 'Sem nº')}</div>
                               </div>
-                              {r.divergence && <span title={`Divergência com o Pocket: ${r.divergence}`} className="h-2 w-2 shrink-0 rounded-full bg-[#EAB308]" />}
                             </div>
                           </td>
                           {show('plano') && <td className="truncate px-2 py-2 text-[var(--color-text-primary)]" title={r.plan_name ?? ''}>{r.plan_name ?? <span className="text-[var(--color-text-muted)]">Sem plano</span>}</td>}

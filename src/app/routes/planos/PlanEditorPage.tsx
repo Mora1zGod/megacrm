@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, ChevronRight, Copy, Eye, FileText, History, Info, Layers, Loader2, Lock, Pencil, Plug, Plus, Receipt, RefreshCw, Rocket, Save,
+  AlertTriangle, ChevronRight, Copy, Eye, FileText, History, Info, Layers, Loader2, Lock, Pencil, Plus, Receipt, RefreshCw, Rocket, Save,
   ScrollText, ShieldCheck, Upload, Users, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -172,7 +172,7 @@ export default function PlanEditorPage() {
   const tabs: { key: Tab; label: string }[] = [
     { key: 'dados', label: 'Dados' }, { key: 'composicao', label: 'Composição e dependentes' }, { key: 'valores', label: 'Valores' },
     { key: 'contrato', label: 'Vigência e contrato' }, { key: 'cobranca', label: 'Cobrança' }, { key: 'aditivo', label: 'Aditivo' },
-    { key: 'documentos', label: 'Documentos' }, { key: 'integracoes', label: 'Integrações' }, { key: 'historico', label: 'Histórico' },
+    { key: 'documentos', label: 'Documentos' }, { key: 'historico', label: 'Histórico' },
   ];
   const activeAdd = addenda.find((a) => a.status !== 'revogado') ?? null;
 
@@ -314,13 +314,6 @@ export default function PlanEditorPage() {
           ))}
 
           {tab === 'documentos' && <PlanDocsCard plan={plan} docs={docs} canPlans={canPlans} nameOf={nameOf} onChanged={() => void load()} />}
-
-          {tab === 'integracoes' && (
-            <Card title="Instruções e integrações" icon={<Plug className="h-4 w-4" />}>
-              <Notice tone="warn">Pocket: <b>sem integração homologada</b>. O CRM não envia nada ao Pocket. O texto abaixo é só instrução para a equipe cadastrar lá à mão, enquanto os dois sistemas rodam em paralelo.</Notice>
-              <Field label="Instruções para o Pocket" className="mt-3"><textarea className={`${inputCls} h-28 py-2`} value={f.pocket_instructions ?? ''} onChange={(e) => set('pocket_instructions')(e.target.value || null)} disabled={!canPlans} maxLength={3000} /></Field>
-            </Card>
-          )}
 
           {tab === 'historico' && (
             <Card title="Histórico do plano" icon={<History className="h-4 w-4" />}>

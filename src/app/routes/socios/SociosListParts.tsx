@@ -15,7 +15,7 @@ import { getSupabase } from '@/lib/supabase';
 import { formatPhoneDisplay } from '@/lib/phone';
 import {
   ACCESS, ADDENDUM, CONTRACT, FACIAL, FAMILY, FINANCIAL, ORIGIN, REGISTRATION, Pill, accessReason, boxCls, copyText, dbError,
-  fmtDate, inputCls, labelCls, waLink, POCKET_STATUS,
+  fmtDate, inputCls, labelCls, waLink,
   type AccessStatus, type AddendumStatus, type ContractStatus, type FinancialStatus, type MemberRow, type Origin, type Plan,
   type RegistrationStatus,
 } from './sociosShared';
@@ -146,8 +146,6 @@ export function FiltersDrawer({ value, plans, onApply, onClose }: { value: Filte
           {sel('access', 'Acesso ao parque', Object.entries(ACCESS).map(([k, v]) => [k, v.label]))}
           {sel('addendum', 'Aditivo', Object.entries(ADDENDUM).map(([k, v]) => [k, v.label]))}
           {sel('origin', 'Origem do dado', Object.entries(ORIGIN))}
-          {sel('pocket', 'Situação no Pocket', [...Object.entries(POCKET_STATUS), ['sem', 'Sem dado do Pocket']])}
-          {sel('launched', 'Lançado no Pocket', [['sim', 'Sim'], ['nao', 'Não']])}
           <div className="grid grid-cols-2 gap-3">
             <label className={labelCls}>Próx. vencimento de<input type="date" className={inputCls} value={f.due_from ?? ''} onChange={set('due_from')} /></label>
             <label className={labelCls}>até<input type="date" className={inputCls} value={f.due_to ?? ''} onChange={set('due_to')} /></label>
@@ -273,11 +271,6 @@ export function SidePanel({ row, onClose, onAction, sheet }: { row: MemberRow; o
         </div>
         <Button size="icon" variant="ghost" aria-label="Fechar painel" onClick={onClose}>{sheet ? <X /> : <PanelRightClose />}</Button>
       </div>
-      {row.divergence && (
-        <div className="mt-3 rounded-[var(--radius-control)] bg-[rgba(245,158,11,0.14)] px-3 py-2 text-xs font-medium text-[var(--color-text-primary)]">
-          Divergência com o Pocket: {row.divergence}
-        </div>
-      )}
       <div className="mt-3">
         {line(<Layers className="h-4 w-4" />, 'Plano atual', row.plan_name ? `${row.plan_name}${row.plan_family && !row.plan_name.toUpperCase().includes(FAMILY[row.plan_family].toUpperCase()) ? ` · ${FAMILY[row.plan_family]}` : ''}` : 'Sem plano', 'abrir')}
         {line(<UsersRound className="h-4 w-4" />, 'Titular / dependentes', `1 titular / ${row.dep_count} dependente${row.dep_count === 1 ? '' : 's'}${row.people_count ? ` · contrato p/ ${row.people_count} pessoa(s)` : ''}`, 'dependentes')}
@@ -288,7 +281,7 @@ export function SidePanel({ row, onClose, onAction, sheet }: { row: MemberRow; o
         {line(<ShieldCheck className="h-4 w-4" />, 'Acesso ao parque', <span className="flex flex-wrap items-center gap-2"><Pill l={ACCESS[row.access_status]} />{reason && <span className="text-xs text-[var(--color-text-muted)]">{reason}</span>}</span>)}
         {line(<UserRound className="h-4 w-4" />, 'Cadastro / documentos', <Pill l={REGISTRATION[row.registration_status]} />)}
         {line(<MessageCircle className="h-4 w-4" />, 'Celular', row.holder_phone ? formatPhoneDisplay(row.holder_phone) : '—')}
-        {line(<History className="h-4 w-4" />, 'Origem do dado', row.pocket_status ? `${ORIGIN[row.origin]} · Pocket: ${row.pocket_status}` : ORIGIN[row.origin], 'historico')}
+        {line(<History className="h-4 w-4" />, 'Origem do dado', ORIGIN[row.origin], 'historico')}
       </div>
       <div className="mt-4 flex flex-col gap-2">
         <Link to={`/socios/${row.id}`} className="inline-flex h-10 items-center justify-center gap-2 rounded-[var(--radius-control)] bg-[var(--accent-fill)] px-4 text-sm font-semibold text-white hover:bg-[var(--accent-fill-hover)]">

@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import {
   Activity, AlertCircle, AlertTriangle, ArrowLeft, ArrowLeftRight, CalendarClock, CalendarDays, CheckCircle2, CreditCard, Eye, FileText, Hash, History, Home, Info, Layers, Loader2, Lock, Mail,
   MapPin, MessageCircle, MessageSquare, MoreHorizontal, Pencil, Phone, Plus, Receipt, RefreshCw, Save, ScanFace, ShieldCheck, StickyNote, UserRound, UsersRound, Wallet,
-  UploadCloud, Globe2 } from 'lucide-react';
+  Globe2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { TransferDialog } from './TransferDialog';
 import { getSupabase } from '@/lib/supabase';
@@ -14,7 +14,6 @@ import { useOperators, operatorLabel } from '@/hooks/useOperators';
 import { usePermission } from '../../providers/PermissionsProvider';
 import { Card, Field, Notice, SaveBar, Select, TabsBar } from './formParts';
 import { NoteDialog } from './SociosListParts';
-import { PocketTab } from './PocketTab';
 import { MemberPortalTab } from '../site/admin/PortalPage';
 import {
   AddendumTab, ContractStatusDialog, ContractTab, DependentDialog, DependentsTab, DocumentsTab, FacialTab, HistoryTab, InstallmentsTab, MEMBER_SELECT, type Ctx,
@@ -35,7 +34,6 @@ const TABS: { key: Tab; label: string; icon: React.ReactNode }[] = [
   { key: 'parcelas', label: 'Parcelas', icon: <Receipt className="h-4 w-4" /> }, { key: 'documentos', label: 'Documentos', icon: <FileText className="h-4 w-4" /> },
   { key: 'aditivos', label: 'Aceites/Aditivos', icon: <StickyNote className="h-4 w-4" /> }, { key: 'facial', label: 'Acesso facial', icon: <ScanFace className="h-4 w-4" /> },
   { key: 'portal', label: 'Portal', icon: <Globe2 className="h-4 w-4" /> },
-  { key: 'pocket', label: 'Pocket', icon: <UploadCloud className="h-4 w-4" /> },
   { key: 'historico', label: 'Histórico', icon: <History className="h-4 w-4" /> },
 ];
 const LEGACY_TAB: Record<string, Tab> = { dependentes: 'dependentes', parcelas: 'parcelas', historico: 'historico' };
@@ -460,7 +458,6 @@ function ExistingMember({ id }: { id: string }) {
                   <InfoItem icon={<Layers />} label="Origem" value={ORIGIN[member.origin] ?? member.origin} />
                   <InfoItem icon={<CalendarDays />} label="Data do contrato" value={fmtDate(member.contract_date) || '—'} />
                   <InfoItem icon={<CalendarDays />} label="Vigência" value={member.start_date ? `${fmtDate(member.start_date)} → ${fmtDate(member.renewal_date) || '—'}` : '—'} />
-                  <InfoItem icon={<ShieldCheck />} label="Situação no Pocket" value={dash(member.pocket_status)} />
                 </dl>
               </Card>
 
@@ -551,7 +548,6 @@ function ExistingMember({ id }: { id: string }) {
           {tab === 'aditivos' && <AddendumTab ctx={ctx} addendum={addendum} />}
           {tab === 'facial' && <FacialTab ctx={ctx} onChanged={(m) => { setMember(m); void load(); }} />}
           {tab === 'portal' && <MemberPortalTab memberId={member.id} canManage={canManage} />}
-          {tab === 'pocket' && <PocketTab ctx={ctx} onChanged={(p) => setMember((m) => (m ? { ...m, ...p } : m))} />}
           {tab === 'historico' && <HistoryTab ctx={ctx} />}
           {canManage && <SaveBar dirty={dirty} saving={saving} onSave={() => void saveHolder()} onDiscard={() => { setH(base); setEditNotes(false); }} />}
         </div>

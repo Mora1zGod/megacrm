@@ -33,7 +33,7 @@ export const STATUS: Record<Status, { label: string; cls: string }> = {
   em_analise: { label: 'Em análise', cls: 'bg-[rgba(245,158,11,0.14)] text-[#b45309] dark:text-[#fbbf24]' },
   pendente: { label: 'Aguardando associado', cls: 'bg-[rgba(239,68,68,0.12)] text-[var(--color-error)]' },
   conferido: { label: 'Pronto para lançar', cls: 'bg-[rgba(14,165,233,0.14)] text-[#0369a1] dark:text-[#38bdf8]' },
-  lancado: { label: 'Lançado no Pocket', cls: 'bg-[rgba(34,197,94,0.14)] text-[var(--color-success)]' },
+  lancado: { label: 'Lançado no cadastro', cls: 'bg-[rgba(34,197,94,0.14)] text-[var(--color-success)]' },
   recusado: { label: 'Recusado', cls: 'bg-[var(--color-surface-hover)] text-[var(--color-text-secondary)]' },
 };
 export const PLAN: Record<string, string> = { amai10: 'AMAI 10', infinity: 'AMAI INFINITY', nao_sei: 'Não sabe' };
