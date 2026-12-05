@@ -49,7 +49,7 @@ function Back({ to, onClick }: { to?: string; onClick?: () => void }) {
 
 // campo com ícone (modelo novo do "Seus dados", 04/12/2026). Celular: tudo cabe numa tela sem rolar — ícone dentro do campo, campos
 // baixos, letra 16 px (o iPhone não dá zoom). Computador: ícone numa caixa à esquerda.
-const dadosInput = 'h-10 w-full rounded-full border border-[#c9d8ea] bg-white pl-8 pr-2 text-[16px] text-[#12243d] placeholder:text-[#12243d]/40 focus:border-[#1b5fc8] focus:outline-none focus:ring-2 focus:ring-[#1b5fc8]/25 sm:h-12 sm:pl-4';
+const dadosInput = 'h-10 w-full rounded-full border border-[#c9d8ea] bg-white pl-[30px] pr-1 text-[16px] text-[#12243d] placeholder:text-[#12243d]/40 focus:border-[#1b5fc8] focus:outline-none focus:ring-2 focus:ring-[#1b5fc8]/25 sm:h-12 sm:pl-4';
 function IconField({ icon: Icon, children, id, label, required, hint }: { icon: typeof Users; id: string; label: string; required?: boolean; hint?: string | null; children: ReactNode }) {
   return (
     <div className="flex min-w-0 items-end gap-3">
@@ -57,7 +57,7 @@ function IconField({ icon: Icon, children, id, label, required, hint }: { icon: 
       <div className="grid min-w-0 flex-1 gap-0.5 sm:gap-1">
         <label htmlFor={id} className="pl-1 text-[13px] font-bold text-[#0a2350] sm:text-sm">{label}{required && <span className="ml-0.5 text-[#f6c60e]">*</span>}</label>
         <span className="relative block">
-          <Icon aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-[17px] w-[17px] -translate-y-1/2 text-[#1b5fc8] sm:hidden" strokeWidth={1.9} />
+          <Icon aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#1b5fc8] sm:hidden" strokeWidth={1.9} />
           {children}
         </span>
         {hint && <p className="pl-1 text-xs text-[#ef5b35]">{hint}</p>}
@@ -141,12 +141,12 @@ export function DadosPage({ base, data, content }: { base: string; data: SiteDat
             </div>
           </div>
           <form className="flex flex-col gap-3 sm:gap-5" noValidate onSubmit={submit}>
-            <div className="grid grid-cols-[minmax(0,1fr)_134px] gap-x-2 gap-y-2 max-[374px]:grid-cols-1 sm:grid-cols-2 sm:gap-x-5 sm:gap-y-5">
+            <div className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-x-2 gap-y-2 max-[374px]:grid-cols-1 sm:grid-cols-2 sm:gap-x-5 sm:gap-y-5">
               <div className="col-span-2 max-[374px]:col-span-1 sm:col-span-1"><IconField icon={UserRound} id="nome" label="Nome completo" required hint={err('name')}><input id="nome" className={`${dadosInput} uppercase`} autoComplete="name" autoCapitalize="characters" placeholder="Ex.: JOÃO DA SILVA" value={h.name} onChange={(e) => set('name', e.target.value.toUpperCase())} /></IconField></div>
               <div className="col-span-2 max-[374px]:col-span-1 sm:col-span-1"><IconField icon={Mail} id="email" label="E-mail" required hint={err('email')}><input id="email" type="email" className={dadosInput} autoComplete="email" placeholder="Ex.: seuemail@exemplo.com" value={h.email} onChange={(e) => set('email', e.target.value)} /></IconField></div>
               <div className="col-span-2 max-[374px]:col-span-1 sm:col-span-1"><IconField icon={IdCard} id="cpf" label="CPF" required hint={err('cpf')}><input id="cpf" className={dadosInput} inputMode="numeric" placeholder="000.000.000-00" value={h.cpf} onChange={(e) => set('cpf', maskCpf(e.target.value))} /></IconField></div>
-              <IconField icon={Phone} id="telefone" label="Celular" required hint={err('phone')}><input id="telefone" className={dadosInput} inputMode="numeric" autoComplete="tel" placeholder="(68) 99999-9999" value={h.phone} onChange={(e) => set('phone', maskPhone(e.target.value))} /></IconField>
-              <IconField icon={CalendarDays} id="dataNascimento" label="Nascimento" required hint={err('birth')}><input id="dataNascimento" className={dadosInput} inputMode="numeric" autoComplete="bday" placeholder="dd/mm/aaaa" value={h.birth} onChange={(e) => set('birth', maskDate(e.target.value))} /></IconField>
+              <IconField icon={Phone} id="telefone" label="Celular" required hint={err('phone')}><input id="telefone" className={`${dadosInput} tracking-[-0.01em]`} inputMode="numeric" autoComplete="tel" placeholder="(68) 99999-9999" value={h.phone} onChange={(e) => set('phone', maskPhone(e.target.value))} /></IconField>
+              <IconField icon={CalendarDays} id="dataNascimento" label="Nascimento" required hint={err('birth')}><input id="dataNascimento" className={`${dadosInput} tracking-[-0.01em]`} inputMode="numeric" autoComplete="bday" placeholder="dd/mm/aaaa" value={h.birth} onChange={(e) => set('birth', maskDate(e.target.value))} /></IconField>
             </div>
             {card && (
               <fieldset className="flex flex-col gap-5 rounded-[1.5rem] border border-[#d3e2f0] p-4 sm:p-5">
@@ -312,9 +312,9 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
         </div>
       </Card>
       {dlg && (
-        <Dialog title={dlg === 'docs' ? ck.docs_title : ck.decl_title} onClose={() => setDlg(null)}>
+        <Dialog title={dlg === 'docs' ? ck.docs_title : ck.decl_title} onClose={() => setDlg(null)} flush={dlg === 'docs'}>
           {dlg === 'docs' ? (
-            <DocsViewer plan={plan} people={draft.people} total={price.price_cents} holder={h} regimento={regimentoOn ? content.regimento : null} privacidade={privOn ? content.privacidade : null} base={base} />
+            <DocsViewer plan={plan} people={draft.people} total={price.price_cents} holder={h} regimento={regimentoOn ? content.regimento : null} privacidade={privOn ? content.privacidade : null} base={base} onDone={() => setDlg(null)} />
           ) : (
             <div className="space-y-3 text-sm leading-relaxed text-[#12243d]/80">
               {(fill(ck.decl_body, tok) ?? ck.decl_body).split(/\n\s*\n/).map((par, i) => {
@@ -334,18 +334,21 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
 // Documento dentro do site (contrato/política): no celular (≤ 640 px) sem moldura, margem de 16 px, texto à esquerda com hifenização,
 // letra 15,5 px, campos em branco cada um na sua linha com o traço na largura disponível, logo em cima do "AMAI PARK". No computador
 // fica igual ao documento oficial (os traços continuam "________________"). Impressão bloqueada.
-const DOC_FRAME = 'h-[60vh] w-full rounded-[1rem] border border-[#d3e2f0] bg-white max-sm:-mx-4 max-sm:h-[calc(100dvh-8.5rem)] max-sm:w-[calc(100%+2rem)] max-sm:rounded-none max-sm:border-0 max-sm:border-t';
+// celular: o documento ocupa o resto da tela (abas em cima, "Próximo" embaixo) e só ele rola; computador: quadro de 52vh
+const DOC_FRAME = 'block w-full bg-white sm:h-[52vh] sm:rounded-[1rem] sm:border sm:border-[#d3e2f0] max-sm:min-h-0 max-sm:flex-1 max-sm:border-y max-sm:border-[#d3e2f0]';
+const DOC_TEXT = `${DOC_FRAME} overflow-y-auto overscroll-contain whitespace-pre-line p-4 text-sm leading-relaxed text-[#12243d]/85 sm:p-5`;
 const DOC_MOBILE_CSS = `
   @media print { html, body { display: none !important; } }
   html, body, * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }
   .bl::before { content: '________________'; } .mi { display: inline; }
   @media (max-width: 640px) {
     body { padding: 16px !important; font-size: 15.5px !important; line-height: 1.5 !important; }
+    table.pg { table-layout: fixed; width: 100% !important; } td, p, li, div, h1, h2 { overflow-wrap: anywhere; }
     p, li, ul.ls li, ol.ls li { text-align: left !important; hyphens: auto; -webkit-hyphens: auto; overflow-wrap: break-word; }
     .ttl h1 { font-size: 21px !important; line-height: 1.25; } .ttl .s1, .ttl .s3 { font-size: 13px !important; } .ttl .s2 { font-size: 15px !important; }
     .rot, h2, .cap { font-size: 14px !important; } .ficha, .meta, table.dp { font-size: 14.5px !important; }
     .meta { text-align: left !important; } .meta .sep { display: none; }
-    .meta .mi { display: flex; align-items: flex-end; gap: 8px; white-space: nowrap; margin: 6px 0; }
+    .meta .mi { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 8px; margin: 6px 0; }
     .meta .mi .bl, .ficha .bl { flex: 1; } .ficha div:has(.bl) { display: flex; align-items: flex-end; gap: 8px; white-space: nowrap; }
     .bl { display: inline-block; min-width: 56px; width: 9em; max-width: 100%; height: 1.1em; border-bottom: 1px solid #555; vertical-align: baseline; }
     .meta .mi .bl, .ficha .bl { width: auto; }
@@ -365,16 +368,22 @@ function mobileDoc(html: string): string {
   return out.replace('</head>', `<style>${DOC_MOBILE_CSS}</style></head>`);
 }
 
-function DocsViewer({ plan, people, total, holder, regimento, privacidade }: {
+// Ordem (05/12/2026, pedido do Gabriel): 1 Regimento → 2 Privacidade → 3 Contrato, sempre abrindo no primeiro; "Próximo" leva ao seguinte.
+function DocsViewer({ plan, people, total, holder, regimento, privacidade, onDone }: {
   plan: SitePlan; people: number; total: number; holder: NonNullable<ReturnType<typeof loadDraft>>['holder'];
   regimento: { title: string; body: string } | null; privacidade: { title: string; version: string; published: string; body: string; subtitle?: string; header_right?: string; footer?: string } | null; base: string;
+  onDone: () => void;
 }) {
   const tabs = [
-    (plan.contract_template || plan.contract) && { k: 'contrato', l: 'Contrato' },
-    regimento && { k: 'regimento', l: 'Regimento Interno' },
-    privacidade && { k: 'privacidade', l: 'Privacidade' },
-  ].filter(Boolean) as Array<{ k: string; l: string }>;
-  const [tab, setTab] = useState(tabs[0]?.k ?? 'contrato');
+    regimento && { k: 'regimento', l: 'Regimento Interno', s: 'Regimento' },
+    privacidade && { k: 'privacidade', l: 'Privacidade', s: 'Privacidade' },
+    { k: 'contrato', l: 'Contrato', s: 'Contrato' },
+  ].filter(Boolean) as Array<{ k: string; l: string; s: string }>;
+  const [tab, setTab] = useState(tabs[0].k);
+  const [seen, setSeen] = useState<Set<string>>(() => new Set([tabs[0].k]));
+  const go = (k: string) => { setTab(k); setSeen((x) => new Set(x).add(k)); };
+  const idx = tabs.findIndex((t) => t.k === tab);
+  const next = tabs[idx + 1];
   const html = useMemo(() => {
     const t = plan.contract_template;
     if (!t || !holder) return null;
@@ -390,26 +399,35 @@ function DocsViewer({ plan, people, total, holder, regimento, privacidade }: {
     return renderDocHtml({ ...t, status: 'vigente', kind: 'contrato' }, vars, [], `${plan.name} — o nº do passaporte e do contrato saem depois do pagamento`);
   }, [plan, people, total, holder]);
   return (
-    <div className="select-none" style={{ WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}
+    <div className="flex select-none flex-col max-sm:min-h-0 max-sm:flex-1" style={{ WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}
       onCopy={(e) => e.preventDefault()} onCut={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
       {tabs.length > 1 && (
-        <div className="mb-3 flex flex-wrap gap-2">
-          {tabs.map((t) => (
-            <button key={t.k} type="button" onClick={() => setTab(t.k)} aria-pressed={tab === t.k}
-              className={`rounded-full border-2 px-4 py-1.5 text-xs font-bold ${tab === t.k ? 'border-[#1b5fc8] bg-[#1b5fc8] text-white' : 'border-[#d3e2f0] text-[#0a2350]'}`}>{t.l}</button>
+        <div role="tablist" className="grid shrink-0 gap-1.5 max-sm:px-3 max-sm:py-2.5 sm:mb-3 sm:gap-2" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
+          {tabs.map((t, i) => (
+            <button key={t.k} type="button" role="tab" onClick={() => go(t.k)} aria-selected={tab === t.k}
+              className={`flex min-w-0 items-center justify-center gap-1 rounded-full border-2 px-1.5 py-1.5 text-[13px] font-bold sm:gap-1.5 sm:px-4 sm:text-sm ${tab === t.k ? 'border-[#1b5fc8] bg-[#1b5fc8] text-white' : 'border-[#d3e2f0] text-[#0a2350]'}`}>
+              <span aria-hidden="true" className={`grid h-4 w-4 shrink-0 place-items-center rounded-full text-[10px] max-[374px]:hidden sm:h-[18px] sm:w-[18px] sm:text-[11px] ${tab === t.k ? 'bg-white text-[#1b5fc8]' : seen.has(t.k) ? 'bg-[#2fae5a] text-white' : 'bg-[#e7f1fa] text-[#1b5fc8]'}`}>{seen.has(t.k) && tab !== t.k ? <Check className="h-3 w-3" strokeWidth={3} /> : i + 1}</span>
+              <span className="truncate sm:hidden">{t.s}</span><span className="hidden truncate sm:inline">{t.l}</span>
+            </button>
           ))}
         </div>
       )}
       {tab === 'contrato' && (html
         ? <iframe title="Contrato" sandbox="" srcDoc={mobileDoc(html)} className={DOC_FRAME} />
         : plan.contract
-          ? <a href={plan.contract.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-[1rem] border border-[#d3e2f0] px-4 py-3 text-sm font-semibold text-[#1b5fc8]"><FileText className="h-4 w-4" />{plan.contract.title || 'Contrato'}</a>
-          : <p className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm text-[#b53a1d]">O contrato deste plano ainda não foi publicado. Fale com a nossa equipe antes de comprar.</p>)}
-      {tab === 'regimento' && regimento && <div className="h-[60vh] overflow-auto whitespace-pre-line rounded-[1rem] border border-[#d3e2f0] bg-white p-5 text-sm leading-relaxed text-[#12243d]/85"><p className="mb-3 font-bold text-[#0a2350]">{regimento.title}</p>{regimento.body}</div>}
+          ? <div className={DOC_TEXT}><a href={plan.contract.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-[1rem] border border-[#d3e2f0] px-4 py-3 text-sm font-semibold text-[#1b5fc8]"><FileText className="h-4 w-4" />{plan.contract.title || 'Contrato'}</a></div>
+          : <div className={DOC_TEXT}><p className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm text-[#b53a1d]">O contrato deste plano ainda não foi publicado. Fale com a nossa equipe antes de comprar.</p></div>)}
+      {tab === 'regimento' && regimento && <div className={DOC_TEXT}><p className="mb-3 font-bold text-[#0a2350]">{regimento.title}</p>{regimento.body}</div>}
       {tab === 'privacidade' && privacidade && (/^## /m.test(privacidade.body)
         ? <iframe title="Política de privacidade" sandbox="" srcDoc={mobileDoc(renderPolicyHtml(privacidade))} className={DOC_FRAME} />
-        : <div className="h-[60vh] overflow-auto whitespace-pre-line rounded-[1rem] border border-[#d3e2f0] bg-white p-5 text-sm leading-relaxed text-[#12243d]/85"><p className="mb-3 font-bold text-[#0a2350]">{privacidade.title}</p>{privacidade.body}</div>)}
-      <p className="mt-3 text-xs text-[#12243d]/55">Você recebe a via do contrato no Portal do Associado depois da compra.</p>
+        : <div className={DOC_TEXT}><p className="mb-3 font-bold text-[#0a2350]">{privacidade.title}</p>{privacidade.body}</div>)}
+      <div className="flex shrink-0 items-center justify-between gap-3 max-sm:px-3 max-sm:py-2.5 max-sm:pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:mt-3">
+        <p className="min-w-0 text-xs leading-snug text-[#12243d]/55"><span className="sm:hidden">Sua via fica no Portal do Associado.</span><span className="hidden sm:inline">A via do contrato fica no Portal do Associado depois da compra.</span></p>
+        <button type="button" onClick={() => (next ? go(next.k) : onDone())}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#1b5fc8] px-4 py-2.5 text-sm font-bold text-white">
+          {next ? <>Próximo: {next.s}<ArrowRight className="h-4 w-4" /></> : <>Li os documentos<Check className="h-4 w-4" /></>}
+        </button>
+      </div>
     </div>
   );
 }
@@ -429,7 +447,7 @@ function DocRow({ icon, title, text, label, onClick }: { icon: ReactNode; title:
   );
 }
 
-function Dialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+function Dialog({ title, children, onClose, flush }: { title: string; children: ReactNode; onClose: () => void; flush?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); }, []);
   return (
@@ -439,7 +457,7 @@ function Dialog({ title, children, onClose }: { title: string; children: ReactNo
         <p className="font-display text-lg font-bold text-[#0a2350]">{title}</p>
         <button type="button" aria-label="Fechar" onClick={() => ref.current?.close()} className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-[#12243d]/60 hover:bg-[#e7f1fa]"><X className="h-5 w-5" /></button>
       </div>
-      <div className="max-h-[70vh] overflow-y-auto px-6 py-5 max-sm:max-h-none max-sm:min-h-0 max-sm:flex-1 max-sm:px-4 max-sm:py-4">{children}</div>
+      <div className={`max-h-[70vh] overflow-y-auto px-6 py-5 max-sm:max-h-none max-sm:min-h-0 max-sm:flex-1 ${flush ? 'max-sm:flex max-sm:flex-col max-sm:overflow-hidden max-sm:p-0' : 'max-sm:px-4 max-sm:py-4'}`}>{children}</div>
     </dialog>
   );
 }
