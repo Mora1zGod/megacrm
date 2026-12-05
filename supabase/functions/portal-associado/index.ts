@@ -378,6 +378,25 @@ async function infinityAddendum(db: Db, m: Member): Promise<{ id: string; accept
   return { id: ad.id, accepted: !!(acc ?? []).length };
 }
 
+// registra o aceite eletrônico do aditivo (usado pelo pop-up antigo e pela atualização cadastral)
+async function acceptAddendum(db: Db, m: Member, addendumId: string, doc: { version: unknown; sha256: unknown }, ip: string | null, ua: string) {
+  const { error: ae } = await db.from('soc_addendum_acceptances').insert({
+    org_id: m.org_id, member_id: m.id, addendum_id: addendumId, accepted_at: new Date().toISOString(), method: 'aceite_eletronico',
+    evidence: `Aceite no Portal do Associado — IP ${ip ?? '?'} — ${ua.slice(0, 300) || 'navegador não informado'}`.slice(0, 500),
+    addendum_version: doc.version, addendum_sha256: doc.sha256,
+  });
+  if (ae && !/duplicate|unique/i.test(ae.message)) { console.error(JSON.stringify({ event: 'addendum_accept_failed', message: ae.message.slice(0, 200) })); return false; }
+  await db.from('soc_members').update({ addendum_status: 'aceito' }).eq('id', m.id).then(() => null, () => null);
+  await event(db, m.org_id, m.id, 'aditivo_aceito', true, ip, null, { versao: doc.version });
+  return true;
+}
+
+// Atualização cadastral (04/12/2026): o que o assistente do portal mostra/grava. Nome e CPF do titular ficam travados.
+const PROFILE_COLS = 'holder_birth, holder_email, holder_phone, holder_phone2, holder_rg, holder_rg_issuer, address_cep, address_street, address_number, address_district, address_city, address_uf, portal_profile_done_at';
+const DEP_RELS = ['conjuge', 'filho', 'pai', 'mae', 'sogro', 'sogra', 'outro'];
+const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
+const clean = (v: unknown, max: number) => String(v ?? '').replace(/[<>{}]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+
 async function publishedDocs(db: Db, org: string) {
   const { data } = await db.from('site_content').select('published').eq('org_id', org).maybeSingle();
   const p = ((data as { published?: Record<string, Record<string, unknown>> } | null)?.published) ?? {};
@@ -578,7 +597,7 @@ Deno.serve(async (req) => {
     // ============================================================ daqui para baixo: com sessão
     const m = await requireSession(db, site, body.token);
     // equipe vendo como o associado: toda ação fica registrada com quem foi (menos as leituras de tela)
-    if (m.staff && !['me', 'payments', 'people', 'docs', 'visits', 'passports', 'entry_qr'].includes(action)) await event(db, org, m.id, 'equipe_acao', true, ip, null, { by: m.staff, action });
+    if (m.staff && !['me', 'payments', 'people', 'docs', 'visits', 'passports', 'entry_qr', 'profile'].includes(action)) await event(db, org, m.id, 'equipe_acao', true, ip, null, { by: m.staff, action });
 
     if (action === 'logout') {
       await db.from('portal_sessions').update({ revoked_at: new Date().toISOString() }).eq('token_hash', await sha256hex(String(body.token)));
@@ -601,7 +620,8 @@ Deno.serve(async (req) => {
         member: { first_name: firstName(m.holder_name), name: m.holder_name, titulo: m.titulo, plan: p?.name ?? null, valid_until: validUntil, people: m.people_count,
           contract_status: m.contract_status, open_installments: open.length, overdue_installments: open.filter((x) => x.due_date < today).length },
         features: { visits: site.s.visit_enabled, parking: site.s.parking_enabled }, whatsapp: site.s.sales_whatsapp, org: site.org, staff: !!m.staff,
-        family: await planFamily(db, m), addendum_pending: !m.staff && !!(await infinityAddendum(db, m).then((a) => a && !a.accepted)) });
+        family: await planFamily(db, m), addendum_pending: !m.staff && !!(await infinityAddendum(db, m).then((a) => a && !a.accepted)),
+        profile_pending: !m.staff && !(await db.from('soc_members').select('portal_profile_done_at').eq('id', m.id).maybeSingle()).data?.portal_profile_done_at });
     }
 
     // Aditivo do Infinity: o PDF oficial (pop-up de aceite) e o registro do aceite (1x; depois some — só a equipe vê a data no CRM)
@@ -613,16 +633,100 @@ Deno.serve(async (req) => {
       if (action === 'addendum_doc') return jsonResponse({ ok: true, title: doc.title, version: doc.version, pdf: doc.pdf, accepted: ad.accepted });
       if (m.staff) return fail('Só o próprio associado pode aceitar o termo.', 403);
       if (body.agree !== true) return fail('Marque que leu e aceita o termo.');
-      if (!ad.accepted) {
-        const { error: ae } = await db.from('soc_addendum_acceptances').insert({
-          org_id: m.org_id, member_id: m.id, addendum_id: ad.id, accepted_at: new Date().toISOString(), method: 'aceite_eletronico',
-          evidence: `Aceite no Portal do Associado — IP ${ip ?? '?'} — ${ua.slice(0, 300) || 'navegador não informado'}`.slice(0, 500),
-          addendum_version: doc.version, addendum_sha256: doc.sha256,
-        });
-        if (ae && !/duplicate|unique/i.test(ae.message)) { console.error(JSON.stringify({ event: 'addendum_accept_failed', message: ae.message.slice(0, 200) })); return fail('Não foi possível registrar agora. Tente de novo.', 500); }
-        await db.from('soc_members').update({ addendum_status: 'aceito' }).eq('id', m.id).then(() => null, () => null);
-        await event(db, org, m.id, 'aditivo_aceito', true, ip, null, { versao: doc.version });
+      if (!ad.accepted && !(await acceptAddendum(db, m, ad.id, doc, ip, ua))) return fail('Não foi possível registrar agora. Tente de novo.', 500);
+      return jsonResponse({ ok: true });
+    }
+
+    // ===== Atualização cadastral (assistente da 1ª entrada, 04/12/2026)
+    if (action === 'profile') {
+      const { data: f } = await db.from('soc_members').select(PROFILE_COLS).eq('id', m.id).maybeSingle();
+      const { data: deps } = await db.from('soc_dependents').select('id, name, relationship, birth_date, cpf').eq('member_id', m.id).eq('status', 'ativo').order('created_at');
+      const ad = await infinityAddendum(db, m);
+      const cpf = digits(m.holder_cpf);
+      return jsonResponse({ ok: true,
+        holder: { name: m.holder_name, cpf: cpf.length === 11 ? `${cpf.slice(0, 3)}.***.***-${cpf.slice(9)}` : null, ...((f ?? {}) as Record<string, unknown>) },
+        dependents: deps ?? [], plan_people: m.people_count, addendum: ad && !ad.accepted ? { pending: true } : null });
+    }
+
+    if (action === 'profile_save') {
+      if (m.staff) return fail('Só o próprio associado conclui a atualização cadastral.', 403);
+      const h = (body.holder ?? {}) as Record<string, unknown>;
+      const birth = String(h.holder_birth ?? '');
+      const email = clean(h.holder_email, 160).toLowerCase();
+      const phone = digits(h.holder_phone).replace(/^55(?=\d{10,11}$)/, '');
+      const phone2 = digits(h.holder_phone2).replace(/^55(?=\d{10,11}$)/, '');
+      const cep = digits(h.address_cep);
+      const uf = clean(h.address_uf, 2).toUpperCase();
+      const row = {
+        holder_birth: birth, holder_email: email, holder_phone: phone, holder_phone2: phone2 || null,
+        holder_rg: clean(h.holder_rg, 30) || null, holder_rg_issuer: clean(h.holder_rg_issuer, 20).toUpperCase() || null,
+        address_cep: cep, address_street: clean(h.address_street, 160), address_number: clean(h.address_number, 20),
+        address_district: clean(h.address_district, 100), address_city: clean(h.address_city, 100), address_uf: uf,
+      };
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(birth) || birth > dayInAcre(-365 * 16) || birth < '1900-01-01') return fail('Confira sua data de nascimento.');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return fail('Informe um e-mail válido.');
+      if (phone.length !== 11) return fail('Informe o celular com DDD (11 números).');
+      if (phone2 && (phone2.length < 10 || phone2.length > 11)) return fail('Confira o telefone de recado.');
+      if (cep.length !== 8) return fail('Informe o CEP (8 números).');
+      if (row.address_street.length < 3) return fail('Informe a rua.');
+      if (!row.address_number) return fail('Informe o número (ou S/N).');
+      if (row.address_district.length < 2) return fail('Informe o bairro.');
+      if (row.address_city.length < 2) return fail('Informe a cidade.');
+      if (!UFS.includes(uf)) return fail('Escolha o estado (UF).');
+
+      // dependentes: só corrige os ativos DESTE associado (nome, parentesco, nascimento, CPF); incluir/retirar vai como pedido para a equipe
+      const { data: cur } = await db.from('soc_dependents').select('id, name, relationship, birth_date, cpf').eq('member_id', m.id).eq('status', 'ativo');
+      const curMap = new Map(((cur ?? []) as Array<{ id: string; name: string; relationship: string; birth_date: string | null; cpf: string | null }>).map((d) => [d.id, d]));
+      const deps = Array.isArray(body.dependents) ? (body.dependents as Array<Record<string, unknown>>).slice(0, 30) : [];
+      const changes: Array<{ id: string; patch: Record<string, unknown>; name: string }> = [];
+      const holderCpf = digits(m.holder_cpf);
+      for (const d of deps) {
+        const id = String(d.id ?? '');
+        const old = curMap.get(id);
+        if (!old) continue;
+        const name = clean(d.name, 120).toUpperCase();
+        const rel = String(d.relationship ?? old.relationship);
+        const b = String(d.birth_date ?? '');
+        const dc = digits(d.cpf);
+        if (name.length < 5 || !name.includes(' ') || /[0-9]/.test(name)) return fail(`Informe o nome completo do dependente (${old.name}).`);
+        if (!DEP_RELS.includes(rel)) return fail(`Escolha o parentesco de ${name}.`);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(b) || b > dayInAcre() || b < '1900-01-01') return fail(`Informe a data de nascimento de ${name}.`);
+        if (dc && (!cpfValid(dc) || dc === holderCpf)) return fail(`CPF inválido (${name}).`);
+        const patch: Record<string, unknown> = {};
+        if (name !== old.name) patch.name = name;
+        if (rel !== old.relationship) patch.relationship = rel;
+        if (b !== (old.birth_date ?? '')) patch.birth_date = b;
+        if ((dc || null) !== (digits(old.cpf) || null)) patch.cpf = dc || null;
+        if (Object.keys(patch).length) changes.push({ id, patch, name });
       }
+      const request = clean(body.request, 600);
+
+      // Infinity com aditivo pendente: o aceite é obrigatório para concluir
+      const ad = await infinityAddendum(db, m);
+      const needAddendum = !!ad && !ad.accepted;
+      let doc: Awaited<ReturnType<typeof officialPdf>> = null;
+      if (needAddendum) {
+        if (body.agree !== true) return fail('Marque que leu e concorda com a atualização do plano.');
+        doc = await officialPdf(db, org, 'aditivo_infinity');
+        if (!doc) return fail('O documento da atualização ainda não está disponível. Fale com a Central de Atendimento.', 404);
+      }
+
+      for (const c of changes) {
+        const { error } = await db.from('soc_dependents').update(c.patch).eq('id', c.id).eq('member_id', m.id).eq('status', 'ativo');
+        if (error) return fail(/Limite do plano/.test(error.message) ? error.message.replace(/^.*?(Limite do plano)/, '$1') : `Não foi possível salvar ${c.name}. Fale com a Central de Atendimento.`);
+      }
+      const address = `${row.address_street}, ${row.address_number} — ${row.address_district}, ${row.address_city}/${uf}`;
+      const { error: ue } = await db.from('soc_members').update({ ...row, address }).eq('id', m.id);
+      if (ue) { console.error(JSON.stringify({ event: 'profile_save_failed', message: ue.message.slice(0, 200) })); return fail('Não foi possível salvar agora. Tente de novo.', 500); }
+      if (needAddendum && ad && doc && !(await acceptAddendum(db, m, ad.id, doc, ip, ua))) return fail('Seus dados foram salvos, mas o aceite não foi registrado. Tente de novo.', 500);
+      await db.from('soc_members').update({ portal_profile_done_at: new Date().toISOString() }).eq('id', m.id);
+      await event(db, org, m.id, 'cadastro_atualizado', true, ip, null, { dependentes_corrigidos: changes.length, pedido: !!request, aditivo: needAddendum });
+      const notes = [
+        changes.length ? `Dependentes corrigidos pelo associado: ${changes.map((c) => `${c.name} (${Object.keys(c.patch).join(', ')})`).join('; ')}.` : null,
+        request ? `Pedido do associado sobre dependentes (incluir/retirar): "${request}"` : null,
+      ].filter(Boolean);
+      await db.from('soc_events').insert({ org_id: org, member_id: m.id, kind: 'observacao', actor: null,
+        meta: { texto: `Atualização cadastral concluída no portal.${notes.length ? ` ${notes.join(' ')}` : ''}` } }).then(() => null, () => null);
       return jsonResponse({ ok: true });
     }
 
@@ -858,8 +962,17 @@ Deno.serve(async (req) => {
     if (action === 'visits') {
       const { data } = await db.from('soc_visits').select('id, visit_date, people, people_count, status, created_at, reschedule_to, reschedule_fee_cents, reschedule_pix, rescheduled_from').eq('member_id', m.id).order('visit_date', { ascending: false }).limit(60);
       const { data: fee } = await db.from('site_settings').select('visit_reschedule_fee_cents').eq('org_id', org).maybeSingle();
+      // calendário do portal (04/12/2026): dias lotados (só a lista de datas; a lotação em números não sai daqui)
+      const fullDays: string[] = [];
+      if (site.s.visit_daily_capacity) {
+        const { data: occ } = await db.from('soc_visits').select('visit_date, people_count').eq('org_id', org).eq('status', 'agendada')
+          .gte('visit_date', dayInAcre()).lte('visit_date', dayInAcre(site.s.visit_days_ahead)).limit(20000);
+        const per = new Map<string, number>();
+        for (const v of (occ ?? []) as Array<{ visit_date: string; people_count: number }>) per.set(v.visit_date, (per.get(v.visit_date) ?? 0) + (v.people_count ?? 0));
+        for (const [day, used] of per) if (used >= site.s.visit_daily_capacity) fullDays.push(day);
+      }
       return jsonResponse({ ok: true, visits: data ?? [], today: dayInAcre(), rules: { enabled: site.s.visit_enabled, days_ahead: site.s.visit_days_ahead, closed_weekdays: site.s.visit_closed_weekdays,
-        reschedule_fee_cents: (fee as { visit_reschedule_fee_cents: number | null } | null)?.visit_reschedule_fee_cents ?? 0 }, people: await people(db, m) });
+        reschedule_fee_cents: (fee as { visit_reschedule_fee_cents: number | null } | null)?.visit_reschedule_fee_cents ?? 0, full_days: fullDays.sort() }, people: await people(db, m) });
     }
 
     if (action === 'book_visit') {

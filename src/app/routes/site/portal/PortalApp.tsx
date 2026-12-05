@@ -6,8 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import qrcode from 'qrcode-generator';
 import {
-  ArrowLeft, ArrowLeftRight, ArrowRight, Bell, CalendarCheck, CalendarDays, CircleCheck, CreditCard, Headset, Menu, Camera, Car, ChevronRight, CircleAlert, Copy, Eye, EyeOff, FileCheck2, FileText, FolderOpen, Home, Loader2, Lock, LogOut,
-  IdCard, Mail, Printer, RefreshCw, ShieldCheck, Star, Undo2, UserPlus, UserRound, Users, X,
+  ArrowLeft, ArrowLeftRight, ArrowRight, Bell, CalendarCheck, CalendarDays, CircleCheck, CreditCard, Headset, Menu, Camera, Car, ChevronLeft, ChevronRight, Info, CircleAlert, Copy, Eye, EyeOff, FileCheck2, FileText, FolderOpen, Home, Loader2, Lock, LogOut,
+  IdCard, Mail, Printer, RefreshCw, ShieldCheck, Star, UserPlus, UserRound, Users, X,
 } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
 import { brl, maskCpf, type SiteData } from '../siteApi';
@@ -17,6 +17,7 @@ import { publicHost, SITE_HOME } from '@/lib/publicHosts';
 import { printHtml, renderDocHtml, renderPolicyHtml, type DocTemplate } from '../../socios/docTemplates';
 import type { Dependent } from '../../socios/sociosShared';
 import { ProtectedPdf, clampZoom } from '@/components/doc-viewer/DocViewer';
+import { NO_COPY, PlanUpdateGate, ProfileWizard, pdfBlobUrl } from './ProfileWizard';
 
 const TOKEN_KEY = 'amai_portal_token';
 const DEVICE_KEY = 'amai_portal_device';
@@ -49,6 +50,7 @@ interface Me {
   staff?: boolean;
   family?: string;
   addendum_pending?: boolean;
+  profile_pending?: boolean;
 }
 const fmtD = (d: string | null | undefined) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
 const inputCls = 'h-11 w-full rounded-lg border border-[#d3e2f0] bg-white px-3 text-sm text-[#12243d] outline-none focus:border-[#1b5fc8] focus:ring-2 focus:ring-[#1b5fc8]/20';
@@ -351,167 +353,12 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
           <Route path="*" element={<Navigate to="inicio" replace />} />
         </Routes>
       </div>
-      {me?.addendum_pending && <AddendumGate api={api} me={me} onDone={() => setMe((x) => (x ? { ...x, addendum_pending: false } : x))} />}
+      {/* 1ª entrada: atualização cadastral (no Infinity já leva o aceite da atualização do plano); depois, só o aceite se ainda faltar */}
+      {me?.profile_pending ? <ProfileWizard api={api} firstName={me.member.first_name} onLogout={() => void logout()} onDone={() => setMe((x) => (x ? { ...x, profile_pending: false, addendum_pending: false } : x))} />
+        : me?.addendum_pending && <PlanUpdateGate api={api} firstName={me.member.first_name} onDone={() => setMe((x) => (x ? { ...x, addendum_pending: false } : x))} />}
       <BottomNav portalBase={portalBase} active={active} me={me} passports={passports} current={current} switching={switching} onSwitch={switchTo} onLogout={logout} />
       </main>
       </div>
-    </div>
-  );
-}
-
-// PDF vindo do servidor em base64 → endereço local (blob) só para o visualizador desta aba
-function pdfBlobUrl(b64: string) {
-  const bin = atob(b64); const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-}
-
-// Termo de Aditamento do AMAI INFINITY (tela nova 04/12/2026, modelos do Gabriel): pop-up por cima de tudo, SEM sair e sem fechar —
-// só aceitando. O PDF não aparece no pop-up: "Visualizar termo completo" abre o termo por cima, na mesma página (sem outra janela),
-// só o desenho das páginas (não dá para selecionar/copiar), sem baixar/imprimir. Depois do aceite some do portal; a data fica no CRM.
-function AddendumArt({ className = '' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 120 110" className={className} aria-hidden="true">
-      <defs>
-        <linearGradient id="adb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#5aa9ff" /><stop offset="1" stopColor="#1b5fc8" /></linearGradient>
-        <linearGradient id="adg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#3fd06a" /><stop offset="1" stopColor="#17a548" /></linearGradient>
-      </defs>
-      <rect x="10" y="14" width="62" height="80" rx="10" fill="#8cc4ff" transform="rotate(-10 41 54)" />
-      <rect x="24" y="8" width="64" height="84" rx="10" fill="url(#adb)" />
-      <path d="M32 12h44l10 10v62a6 6 0 0 1-6 6H32a6 6 0 0 1-6-6V18a6 6 0 0 1 6-6z" fill="#f4f8ff" />
-      <rect x="36" y="26" width="38" height="5" rx="2.5" fill="#2f7ae5" /><rect x="36" y="38" width="44" height="5" rx="2.5" fill="#2f7ae5" /><rect x="36" y="50" width="40" height="5" rx="2.5" fill="#2f7ae5" />
-      <path d="M38 76c4-8 7-8 8-2s4 4 7-2 5 0 6 2" fill="none" stroke="#1b5fc8" strokeWidth="2.6" strokeLinecap="round" />
-      <circle cx="88" cy="76" r="17" fill="url(#adg)" stroke="#fff" strokeWidth="3" />
-      <path d="M80 76l5.5 5.5L96 70" fill="none" stroke="#fff" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-const NO_COPY = { onContextMenu: (e: React.SyntheticEvent) => e.preventDefault(), onCopy: (e: React.SyntheticEvent) => e.preventDefault(), onCut: (e: React.SyntheticEvent) => e.preventDefault(), onDragStart: (e: React.SyntheticEvent) => e.preventDefault() };
-
-function AddendumGate({ api, me, onDone }: { api: Api; me: Me | null; onDone: () => void }) {
-  const [doc, setDoc] = useState<{ title: string; url: string } | null>(null);
-  const [docErr, setDocErr] = useState<string | null>(null);
-  const [view, setView] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [agree, setAgree] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [tries, setTries] = useState(0);
-  const [zoom, setZoom] = useState(1);
-  useEffect(() => {
-    let url = '';
-    setDocErr(null);
-    void api<{ title: string; pdf: string }>({ action: 'addendum_doc' }).then((r) => {
-      if (!r.ok) { setDocErr(r.error); return; }
-      url = pdfBlobUrl(r.pdf); setDoc({ title: r.title, url });
-    });
-    return () => { if (url) URL.revokeObjectURL(url); };
-  }, [api, tries]);
-  // nada de salvar/imprimir/copiar pelo teclado enquanto o termo está na tela; Esc no termo volta para o aceite
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && ['s', 'p', 'c', 'a'].includes(e.key.toLowerCase())) e.preventDefault();
-      if (e.key === 'Escape' && view) setView(false);
-    };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [view]);
-  const accept = async () => {
-    setBusy(true); setErr(null);
-    const r = await api({ action: 'addendum_accept', agree: true });
-    setBusy(false);
-    if (!r.ok) return setErr(r.error);
-    onDone();
-  };
-  const m = me?.member;
-  const waves = (
-    <>
-      <span aria-hidden="true" className="pointer-events-none absolute -left-10 -top-12 h-32 w-48 rounded-[50%] bg-gradient-to-br from-[#2f8cff] to-[#1b5fc8] sm:h-36 sm:w-56" />
-      <span aria-hidden="true" className="pointer-events-none absolute -bottom-12 -left-8 h-24 w-56 rounded-[50%] bg-[#ffc700]" />
-      <span aria-hidden="true" className="pointer-events-none absolute -bottom-12 -right-10 h-28 w-60 rounded-[50%] bg-gradient-to-l from-[#1b8bff] to-[#5ab4ff]" />
-    </>
-  );
-  return (
-    <div className="addendum-gate fixed inset-0 z-[1000] flex items-center justify-center overflow-y-auto bg-[#0a2350]/70 p-3 backdrop-blur-sm sm:p-6" role="dialog" aria-modal="true" aria-labelledby="ad-title" {...NO_COPY}>
-      <style>{'@media print{.addendum-gate,.addendum-view{display:none!important}} .addendum-gate,.addendum-view{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}'}</style>
-      <div className="relative my-auto w-full max-w-[460px] overflow-hidden rounded-[28px] border-2 border-white bg-gradient-to-b from-white to-[#eef5ff] px-5 pb-16 pt-6 text-[#0a2350] shadow-2xl sm:max-w-[780px] sm:px-10 sm:pb-20 sm:pt-7 [@media(max-height:760px)]:pb-12 [@media(max-height:760px)]:pt-4">
-        {waves}
-        <div className="relative">
-          <img src="/site/logo.png" alt="AMAI Park" className="mx-auto h-16 w-auto sm:h-20 [@media(max-height:760px)]:h-12" />
-          <div className="mt-4 flex flex-col items-center gap-4 text-center sm:flex-row sm:gap-7 sm:text-left">
-            <AddendumArt className="h-28 w-28 shrink-0 sm:h-36 sm:w-36 [@media(max-height:760px)]:h-24 [@media(max-height:760px)]:w-24" />
-            <div>
-              <h2 id="ad-title" className="font-display text-[28px] font-bold leading-tight sm:text-[34px]">
-                <span className="sm:hidden">Termo de Aditamento Contratual</span><span className="hidden sm:inline">Aditivo Contratual</span>
-              </h2>
-              <p className="mt-2 text-[15px] leading-snug text-[#12243d]/75 sm:text-[17px]">Confirme a leitura e o aceite do aditivo contratual para dar continuidade ao seu plano no AMAI PARK.</p>
-            </div>
-          </div>
-          {m && (
-            <dl className="mt-5 hidden grid-cols-3 divide-x divide-[#d3e2f0] rounded-2xl bg-[#e8f1fd] px-2 py-4 text-sm sm:grid">
-              {[
-                { icon: Star, t: 'Plano', v: m.plan ?? 'AMAI PASS INFINITY' },
-                { icon: CalendarDays, t: 'Válido até', v: m.valid_until ? fmtD(m.valid_until) : 'Vitalício' },
-                { icon: Users, t: 'Pessoas no plano', v: `${m.people ?? 1} pessoa(s)` },
-              ].map(({ icon: Icon, t: label, v }) => (
-                <div key={label} className="flex min-w-0 items-start gap-3 px-4">
-                  <Icon className="mt-0.5 h-6 w-6 shrink-0 text-[#1b5fc8]" strokeWidth={1.7} />
-                  <div className="min-w-0"><dt className="text-[#12243d]/70">{label}</dt><dd className="font-bold uppercase leading-tight">{v}</dd></div>
-                </div>
-              ))}
-            </dl>
-          )}
-          <button type="button" onClick={() => setView(true)} disabled={!doc}
-            className="mx-auto mt-5 flex w-full max-w-[520px] cursor-pointer items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[#7fb0ec] bg-white/70 px-4 py-3.5 text-lg font-bold text-[#1b5fc8] hover:bg-white disabled:cursor-wait disabled:opacity-60">
-            {doc ? <Eye className="h-6 w-6" /> : <Loader2 className="h-5 w-5 animate-spin" />}<span className="underline decoration-2 underline-offset-4">Visualizar termo completo</span>
-          </button>
-          {docErr && (
-            <p role="alert" className="mt-2 text-center text-sm font-semibold text-[#b53a1d]">
-              {docErr} <button type="button" className="underline" onClick={() => setTries((n) => n + 1)}>Tentar de novo</button>
-            </p>
-          )}
-          <label className="mx-auto mt-5 flex max-w-[520px] cursor-pointer items-start gap-3 text-[16px] sm:text-[17px]">
-            <input type="checkbox" className="mt-0.5 h-6 w-6 shrink-0 cursor-pointer accent-[#1b5fc8]" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-            <span>Li e concordo com os termos do aditivo.<span className="mt-0.5 block text-xs text-[#12243d]/60">Termo de Aditamento ao Instrumento Particular de Cessão de Direito de Uso — AMAI PASS INFINITY.</span></span>
-          </label>
-          {err && <p role="alert" className="mt-3 text-center text-sm font-semibold text-[#b53a1d]">{err}</p>}
-          <button type="button" disabled={!agree || busy} onClick={() => void accept()}
-            className="mx-auto mt-5 flex h-16 w-full max-w-[520px] cursor-pointer items-center justify-center gap-3 rounded-full bg-gradient-to-b from-[#2fbf4f] to-[#169a3c] text-xl font-bold text-white shadow-lg transition disabled:cursor-not-allowed disabled:from-[#a9bfe6] disabled:to-[#a9bfe6] disabled:shadow-none sm:text-2xl">
-            {busy ? <Loader2 className="h-6 w-6 animate-spin" /> : <CircleCheck className="h-8 w-8" strokeWidth={1.8} />}Aceitar e continuar
-          </button>
-        </div>
-      </div>
-
-      {view && doc && (
-        <div className="addendum-view fixed inset-0 z-[1010] flex items-center justify-center bg-[#0a2350]/60 sm:p-6" role="dialog" aria-modal="true" aria-label="Termo de Aditamento Contratual" {...NO_COPY}>
-          <div className="relative flex h-full w-full max-w-[920px] flex-col overflow-hidden bg-gradient-to-b from-[#f4f8ff] to-[#eaf2fd] sm:h-[94dvh] sm:rounded-[28px] sm:border-2 sm:border-white sm:shadow-2xl">
-            <span aria-hidden="true" className="pointer-events-none absolute -left-12 -top-14 h-28 w-48 rounded-[50%] bg-gradient-to-br from-[#2f8cff] to-[#1b5fc8]" />
-            <span aria-hidden="true" className="pointer-events-none absolute -right-12 -top-14 h-28 w-48 rounded-[50%] bg-[#ffc700]" />
-            <div className="relative shrink-0 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
-              <img src="/site/logo.png" alt="AMAI Park" className="mx-auto h-12 w-auto sm:h-14" />
-              <div className="mt-2 flex items-center gap-3">
-                <button type="button" onClick={() => setView(false)} aria-label="Voltar para o aceite" className="grid h-12 w-12 shrink-0 cursor-pointer place-items-center rounded-2xl border border-[#d3e2f0] bg-white text-[#0a2350] shadow-sm hover:bg-[#eef4fc]"><ArrowLeft className="h-6 w-6" /></button>
-                <h2 className="min-w-0 flex-1 border-l-2 border-[#d3e2f0] pl-3 font-display text-xl font-bold leading-tight text-[#0a2350] sm:text-2xl">Termo de Aditamento Contratual</h2>
-                <div className="flex shrink-0 items-center gap-1 rounded-2xl border border-[#d3e2f0] bg-white p-1 shadow-sm">
-                  <button type="button" aria-label="Diminuir" onClick={() => setZoom((z) => clampZoom(z / 1.25))} className="grid h-9 w-9 cursor-pointer place-items-center rounded-xl text-xl font-bold text-[#1b5fc8] hover:bg-[#eef4fc]">−</button>
-                  <button type="button" aria-label="Ampliar" onClick={() => setZoom((z) => clampZoom(z * 1.25))} className="grid h-9 w-9 cursor-pointer place-items-center rounded-xl text-xl font-bold text-[#1b5fc8] hover:bg-[#eef4fc]">+</button>
-                </div>
-              </div>
-              <p className="mt-3 flex items-center gap-3 rounded-2xl bg-[#dfeafb] px-4 py-2.5 text-sm text-[#12243d]/85 sm:text-[15px]">
-                <ShieldCheck className="h-7 w-7 shrink-0 text-[#1b5fc8]" />Visualização protegida. Este documento não pode ser copiado, impresso ou baixado.
-              </p>
-            </div>
-            <div className="relative mx-2 min-h-0 flex-1 overflow-hidden rounded-2xl bg-white/80 shadow-inner sm:mx-6">
-              <ProtectedPdf url={doc.url} zoom={zoom} setZoom={setZoom} />
-            </div>
-            <div className="relative shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 sm:px-6">
-              <button type="button" onClick={() => setView(false)}
-                className="mx-auto flex h-14 w-full max-w-[420px] cursor-pointer items-center justify-center gap-3 rounded-full bg-gradient-to-b from-[#2fbf4f] to-[#169a3c] text-lg font-bold text-white shadow-lg sm:text-xl">
-                <Undo2 className="h-6 w-6" />Voltar para o aceite
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -1081,30 +928,100 @@ function EntryQrCode({ code }: { code: string }) {
 // ---------------------------------------------------------------- agendamento
 interface Person { id: string; name: string; kind: string; relationship: string }
 interface Visit { id: string; visit_date: string; people: Array<{ name: string }>; people_count: number; status: string; reschedule_to?: string | null; reschedule_fee_cents?: number | null; reschedule_pix?: string | null; rescheduled_from?: string | null }
+// Agendamento (tela nova 04/12/2026, modelo do Gabriel): calendário à esquerda (verde = disponível, cinza = indisponível, vermelho =
+// lotado), à direita "Novo agendamento" (data escolhida no calendário + integrantes) e os próximos agendamentos. Os integrantes começam
+// SEMPRE desligados — a pessoa liga quem vai. Um agendamento por vez: com visita marcada, o quadro mostra a visita (reagendar/cancelar)
+// e o calendário passa a escolher a nova data do reagendamento.
+const WEEK = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const MONTHS_PT = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const MON3 = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
+const isoAdd = (iso: string, days: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + days * 86400e3).toISOString().slice(0, 10);
+const firstNames = (ps: Array<{ name: string }>) => {
+  const n = ps.map((p) => p.name.split(' ')[0].toLowerCase().replace(/^\p{L}/u, (c) => c.toUpperCase()));
+  return n.length <= 1 ? n.join('') : `${n.slice(0, -1).join(', ')} e ${n[n.length - 1]}`;
+};
+type DayState = 'ok' | 'off' | 'full';
+
+function VisitCalendar({ today, max, closed, full, marked, value, onPick }: { today: string; max: string; closed: number[]; full: string[]; marked: string[]; value: string; onPick: (iso: string) => void }) {
+  const [ym, setYm] = useState(() => (value || today).slice(0, 7));
+  useEffect(() => { if (value) setYm(value.slice(0, 7)); }, [value]);
+  const [y, mo] = ym.split('-').map(Number);
+  const first = new Date(Date.UTC(y, mo - 1, 1));
+  const start = isoAdd(first.toISOString().slice(0, 10), -first.getUTCDay());
+  const cells = Array.from({ length: 42 }, (_, i) => isoAdd(start, i));
+  const rows = cells[35].slice(0, 7) === ym ? 6 : 5;
+  const shift = (n: number) => { const d = new Date(Date.UTC(y, mo - 1 + n, 1)); setYm(d.toISOString().slice(0, 7)); };
+  const canPrev = ym > today.slice(0, 7);
+  const canNext = ym < max.slice(0, 7);
+  const state = (iso: string): DayState => {
+    if (iso < today || iso > max || closed.includes(new Date(`${iso}T12:00:00Z`).getUTCDay())) return 'off';
+    return full.includes(iso) ? 'full' : 'ok';
+  };
+  const navBtn = 'grid h-10 w-10 cursor-pointer place-items-center rounded-xl border border-[#d3e2f0] bg-white text-[#0a2350] hover:bg-[#eef4fc] disabled:cursor-not-allowed disabled:opacity-35';
+  return (
+    <div className="rounded-2xl border border-[#e1e8f1] bg-white p-3.5 sm:p-5">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <button type="button" className={navBtn} aria-label="Mês anterior" disabled={!canPrev} onClick={() => shift(-1)}><ChevronLeft className="h-5 w-5" /></button>
+        <p className="font-display text-lg font-bold text-[#0a2350] sm:text-xl" aria-live="polite">{MONTHS_PT[mo - 1]} de {y}</p>
+        <button type="button" className={navBtn} aria-label="Próximo mês" disabled={!canNext} onClick={() => shift(1)}><ChevronRight className="h-5 w-5" /></button>
+      </div>
+      <div className="grid grid-cols-7 gap-1 sm:gap-1.5" role="grid">
+        {WEEK.map((w) => <div key={w} className="pb-1 text-center text-xs font-semibold text-[#5b6478] sm:text-sm">{w}</div>)}
+        {cells.slice(0, rows * 7).map((iso) => {
+          const inMonth = iso.slice(0, 7) === ym;
+          const st = inMonth ? state(iso) : 'off';
+          const sel = iso === value;
+          const mine = marked.includes(iso);
+          const cls = sel ? 'bg-[#1e9b3e] text-white shadow-md'
+            : !inMonth ? 'bg-[#f1f3f7] text-[#b5bccb]'
+              : st === 'ok' ? 'bg-[#dcf3e2] text-[#0a2350] hover:bg-[#c5ecd0]'
+                : st === 'full' ? 'bg-[#fcdede] text-[#0a2350]' : 'bg-[#f1f3f7] text-[#9aa3b5]';
+          return (
+            <button key={iso} type="button" role="gridcell" aria-selected={sel} disabled={!inMonth || st !== 'ok'} onClick={() => onPick(iso)}
+              aria-label={`${Number(iso.slice(8))} de ${MONTHS_PT[Number(iso.slice(5, 7)) - 1]}${st === 'full' ? ' — lotado' : st === 'off' ? ' — indisponível' : ''}${mine ? ' — sua visita' : ''}`}
+              className={`relative grid h-11 place-items-center rounded-lg text-[15px] font-semibold transition-colors disabled:cursor-not-allowed sm:h-12 sm:text-base ${cls} ${mine && !sel ? 'ring-2 ring-[#1b5fc8] ring-offset-1' : ''} cursor-pointer`}>
+              {Number(iso.slice(8))}
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-xs text-[#12243d]/75 sm:text-sm">
+        <span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded-full bg-[#4cc46d]" />Disponível</span>
+        <span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded-full bg-[#d6dbe4]" />Indisponível</span>
+        <span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded-full bg-[#f6a3a3]" />Lotado</span>
+      </div>
+    </div>
+  );
+}
+
 function Agendamento({ api, me }: { api: Api; me: Me | null }) {
   const [tab, setTab] = useState<'novo' | 'meus'>('novo');
-  const [d, setD] = useState<{ visits: Visit[]; today: string; rules: { enabled: boolean; days_ahead: number; closed_weekdays: number[]; reschedule_fee_cents?: number }; people: Person[] } | null>(null);
+  const [d, setD] = useState<{ visits: Visit[]; today: string; rules: { enabled: boolean; days_ahead: number; closed_weekdays: number[]; reschedule_fee_cents?: number; full_days?: string[] }; people: Person[] } | null>(null);
   const [newDate, setNewDate] = useState('');
   const [resch, setResch] = useState(false);
   const [date, setDate] = useState('');
+  // integrantes SEMPRE começam desligados (pedido do Gabriel): ninguém vai "por padrão"
   const [sel, setSel] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
-  const load = useCallback(() => { void api<NonNullable<typeof d>>({ action: 'visits' }).then((r) => { if (r.ok) { setD(r); setDate((x) => x || r.today); setSel((s) => (s.length ? s : r.people.map((p) => p.id))); } }); }, [api]);
+  const load = useCallback(() => { void api<NonNullable<typeof d>>({ action: 'visits' }).then((r) => { if (r.ok) setD(r); }); }, [api]);
   useEffect(load, [load]);
   if (!d) return <Panel><Loading /></Panel>;
-  const max = new Date(Date.parse(`${d.today}T12:00:00Z`) + d.rules.days_ahead * 86400e3).toISOString().slice(0, 10);
+  const max = isoAdd(d.today, d.rules.days_ahead);
+  const full = d.rules.full_days ?? [];
+  const closed = d.rules.closed_weekdays ?? [];
+  const okDay = (iso: string) => iso >= d.today && iso <= max && !closed.includes(new Date(`${iso}T12:00:00Z`).getUTCDay()) && !full.includes(iso);
   const book = async () => {
     setBusy(true); setMsg(null);
     const r = await api({ action: 'book_visit', date, people: sel });
     setBusy(false);
     if (!r.ok) return setMsg({ ok: false, t: r.error });
-    setMsg({ ok: true, t: `Visita agendada para ${fmtD(date)}.` }); load();
+    setMsg({ ok: true, t: `Visita agendada para ${fmtD(date)}.` }); setSel([]); load();
   };
   const cancel = async (id: string) => {
     if (!window.confirm('Cancelar esta visita?')) return;
     const r = await api({ action: 'cancel_visit', id });
-    setMsg(r.ok ? { ok: true, t: 'Visita cancelada. Você já pode marcar outra.' } : { ok: false, t: r.error }); setResch(false); load();
+    setMsg(r.ok ? { ok: true, t: 'Visita cancelada. Você já pode marcar outra.' } : { ok: false, t: r.error }); setResch(false); setSel([]); load();
   };
   const reschedule = async (id: string) => {
     setBusy(true); setMsg(null);
@@ -1115,94 +1032,142 @@ function Agendamento({ api, me }: { api: Api; me: Me | null }) {
     setMsg(r.done ? { ok: true, t: `Visita reagendada para ${fmtD(newDate)}.` } : { ok: true, t: `Pague o Pix da taxa (${brl(r.fee_cents)}) para confirmar a nova data ${fmtD(newDate)}.` });
     load();
   };
-  // um agendamento por vez: a visita marcada (hoje ou à frente) aparece no lugar do formulário
-  const next = d.visits.filter((v) => v.status === 'agendada' && v.visit_date >= d.today).sort((a, b) => a.visit_date.localeCompare(b.visit_date))[0] ?? null;
+  const upcoming = d.visits.filter((v) => v.status === 'agendada' && v.visit_date >= d.today).sort((a, b) => a.visit_date.localeCompare(b.visit_date));
+  const next = upcoming[0] ?? null;
   const fee = d.rules.reschedule_fee_cents ?? 0;
+  const closedOnline = !d.rules.enabled || !me?.features.visits;
   const ST: Record<string, string> = { agendada: 'Agendada', cancelada: 'Cancelada', compareceu: 'Compareceu', faltou: 'Não compareceu' };
+  const pickValue = resch ? newDate : next ? '' : date;
+  const onPick = (iso: string) => { setMsg(null); if (resch) setNewDate(iso); else if (!next) setDate(iso); };
+  const note = (
+    <p className="flex items-start gap-2 rounded-xl bg-[#eaf2fd] px-3 py-2.5 text-xs text-[#12243d]/80 sm:text-sm"><Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1b5fc8]" />Apenas um agendamento ativo por vez. Depois da visita (a partir do dia seguinte), você agenda a próxima.</p>
+  );
+  const status = msg && <p role="status" className={`rounded-xl px-3 py-2.5 text-sm font-semibold ${msg.ok ? 'bg-[#43a83c]/10 text-[#2b7a26]' : 'bg-[#ef5b35]/10 text-[#b53a1d]'}`}>{msg.t}</p>;
+  const tile = (iso: string) => (
+    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#e8f1fd] text-center leading-none text-[#1b5fc8]"><span><b className="block text-lg">{iso.slice(8)}</b><span className="text-[10px] font-bold">{MON3[Number(iso.slice(5, 7)) - 1]}</span></span></span>
+  );
   return (
-    <Panel>
-      <Title t="Agendamento" s="Realize o agendamento para a sua visita. É um agendamento por vez: depois da visita (a partir do dia seguinte) você marca a próxima." />
-      <div className="rounded-2xl border border-[#e1e8f1] bg-white p-4 sm:p-6">
-        <div role="tablist" className="mb-5 flex gap-6 border-b border-[#eef2f7]">
-          {([['novo', 'Novo Agendamento'], ['meus', 'Meus Agendamentos']] as const).map(([k, l]) => (
-            <button key={k} role="tab" aria-selected={tab === k} type="button" onClick={() => { setTab(k); setMsg(null); }}
-              className={`-mb-px cursor-pointer border-t-[3px] px-1.5 pb-2.5 pt-2 text-sm ${tab === k ? 'border-[#f07c1e] text-[#f07c1e]' : 'border-transparent text-[#12243d]/80'}`}>{l}</button>
-          ))}
-        </div>
-        {tab === 'novo' ? (
-          !d.rules.enabled || !me?.features.visits ? <p className="text-sm text-[#12243d]/70">O agendamento pelo portal está fechado no momento. Fale com a Central de Atendimento.</p> : next ? (
-            <div className="max-w-xl">
-              <div className="rounded-xl border border-[#1b5fc8]/25 bg-[#f2f6fb] p-4">
-                <p className="text-sm text-[#12243d]/70">Sua visita marcada</p>
-                <p className="mt-0.5 font-display text-2xl font-bold text-[#0a2350]">{fmtD(next.visit_date)}</p>
-                <p className="mt-1 text-sm text-[#12243d]/70">{next.people.map((p) => p.name.split(' ')[0]).join(', ')}</p>
-                {next.reschedule_to && next.reschedule_pix && (
-                  <div className="mt-3 rounded-lg bg-white p-3 text-sm">
-                    <p className="font-semibold text-[#0a2350]">Reagendamento para {fmtD(next.reschedule_to)} aguardando o Pix da taxa ({brl(next.reschedule_fee_cents ?? 0)}).</p>
-                    <PixBox payload={next.reschedule_pix} />
-                  </div>
-                )}
-                {!resch ? (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button type="button" className={`${btnBlue} h-9 px-5 text-xs`} onClick={() => { setResch(true); setNewDate(''); setMsg(null); }}>Reagendar{fee > 0 ? ` (taxa ${brl(fee)})` : ''}</button>
-                    <button type="button" className="inline-flex h-9 cursor-pointer items-center rounded-full border border-[#ef5b35]/50 px-5 text-xs font-bold text-[#b53a1d] hover:bg-[#ef5b35]/5" onClick={() => void cancel(next.id)}>Cancelar visita</button>
+    <section>
+      <div className="mb-4 flex items-start gap-3 px-1 sm:mb-5">
+        <CalendarDays className="mt-0.5 hidden h-9 w-9 shrink-0 text-[#1b5fc8] sm:block" strokeWidth={1.7} />
+        <div><h1 className="font-display text-2xl font-bold text-[#0a2350] sm:text-[28px]">Agendamento</h1>
+          <p className="mt-0.5 text-sm text-[#12243d]/70">Escolha a data da sua visita, selecione os integrantes e confirme o agendamento.</p></div>
+      </div>
+      {closedOnline ? <Panel><p className="text-sm text-[#12243d]/70">O agendamento pelo portal está fechado no momento. Fale com a Central de Atendimento.</p></Panel> : (
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-5">
+          <div className={tab === 'meus' ? 'hidden lg:block' : ''}>
+            <VisitCalendar today={d.today} max={max} closed={closed} full={full} marked={upcoming.map((v) => v.visit_date)} value={pickValue} onPick={onPick} />
+            {resch && <p className="mt-2 text-center text-xs font-semibold text-[#1b5fc8]">Toque na nova data no calendário.</p>}
+          </div>
+          <div className="rounded-2xl border border-[#e1e8f1] bg-white p-4 sm:p-5">
+            <div role="tablist" className="mb-4 flex gap-6 border-b border-[#eef2f7]">
+              {([['novo', 'Novo agendamento'], ['meus', 'Meus agendamentos']] as const).map(([k, l]) => (
+                <button key={k} role="tab" aria-selected={tab === k} type="button" onClick={() => { setTab(k); setMsg(null); }}
+                  className={`-mb-px cursor-pointer whitespace-nowrap border-b-[3px] px-1 pb-2.5 pt-1 text-sm font-semibold sm:text-[15px] ${tab === k ? 'border-[#1e9b3e] text-[#1e7a35]' : 'border-transparent text-[#12243d]/70 hover:text-[#0a2350]'}`}>{l}</button>
+              ))}
+            </div>
+            {tab === 'novo' ? (
+              <div className="grid gap-4">
+                {next ? (
+                  <div className="rounded-xl border border-[#1b5fc8]/25 bg-[#f2f6fb] p-4">
+                    <p className="text-sm text-[#12243d]/70">Sua visita marcada</p>
+                    <p className="mt-0.5 font-display text-2xl font-bold text-[#0a2350]">{fmtD(next.visit_date)}</p>
+                    <p className="mt-1 flex items-center gap-1.5 text-sm text-[#12243d]/70"><Users className="h-4 w-4" />{next.people_count} {next.people_count === 1 ? 'pessoa' : 'pessoas'} ({firstNames(next.people)})</p>
+                    {next.reschedule_to && next.reschedule_pix && (
+                      <div className="mt-3 rounded-lg bg-white p-3 text-sm">
+                        <p className="font-semibold text-[#0a2350]">Reagendamento para {fmtD(next.reschedule_to)} aguardando o Pix da taxa ({brl(next.reschedule_fee_cents ?? 0)}).</p>
+                        <PixBox payload={next.reschedule_pix} />
+                      </div>
+                    )}
+                    {!resch ? (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button type="button" className={`${btnBlue} h-10 px-5 text-xs`} onClick={() => { setResch(true); setNewDate(''); setMsg(null); }}>Reagendar{fee > 0 ? ` (taxa ${brl(fee)})` : ''}</button>
+                        <button type="button" className="inline-flex h-10 cursor-pointer items-center rounded-full border border-[#ef5b35]/50 px-5 text-xs font-bold text-[#b53a1d] hover:bg-[#ef5b35]/5" onClick={() => void cancel(next.id)}>Cancelar visita</button>
+                      </div>
+                    ) : (
+                      <div className="mt-3 grid gap-2">
+                        <p className="text-sm text-[#12243d]">Nova data: <b>{newDate ? fmtD(newDate) : 'escolha no calendário'}</b></p>
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" className={`${btnBlue} h-10 px-5 text-xs`} disabled={busy || !newDate || !okDay(newDate)} onClick={() => void reschedule(next.id)}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{fee > 0 ? `Gerar Pix da taxa (${brl(fee)})` : 'Confirmar nova data'}</button>
+                          <button type="button" className="h-10 cursor-pointer px-3 text-xs font-bold text-[#12243d]/70" onClick={() => { setResch(false); setNewDate(''); }}>Voltar</button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
-                  <div className="mt-3 flex flex-wrap items-end gap-2">
-                    <label className="text-sm text-[#12243d]">Nova data
-                      <input type="date" className={`${inputCls} mt-1 h-10 max-w-[200px]`} min={d.today} max={max} value={newDate} onChange={(e) => setNewDate(e.target.value)} /></label>
-                    <button type="button" className={`${btnBlue} h-10 px-5 text-xs`} disabled={busy || !newDate} onClick={() => void reschedule(next.id)}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{fee > 0 ? `Gerar Pix da taxa (${brl(fee)})` : 'Confirmar nova data'}</button>
-                    <button type="button" className="h-10 px-3 text-xs font-bold text-[#12243d]/70" onClick={() => setResch(false)}>Voltar</button>
+                  <>
+                    <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:gap-6">
+                      <div className="grid content-start gap-1.5">
+                        <p className="text-sm font-semibold text-[#12243d]">Data da visita</p>
+                        <p className={`flex h-12 items-center gap-2.5 rounded-xl border px-3.5 text-[15px] ${date ? 'border-[#cfdbea] text-[#0a2350]' : 'border-dashed border-[#cfdbea] text-[#8a94a6]'}`}>
+                          <CalendarDays className="h-5 w-5 text-[#1b5fc8]" />{date ? fmtD(date) : 'Escolha no calendário'}
+                        </p>
+                      </div>
+                      <div className="md:border-l md:border-[#eef2f7] md:pl-6">
+                        <p className="flex items-center gap-2 text-sm font-bold text-[#0a2350]"><Users className="h-4 w-4" />Integrantes presentes nesta visita</p>
+                        <ul className="mt-1.5 flex flex-col">
+                          {d.people.map((p) => {
+                            const on = sel.includes(p.id);
+                            return (
+                              <li key={p.id}>
+                                <button type="button" role="switch" aria-checked={on} onClick={() => setSel((s) => (on ? s.filter((x) => x !== p.id) : [...s, p.id]))}
+                                  className="flex w-full cursor-pointer items-center gap-3 rounded-lg py-2 text-left hover:bg-[#f6f9fe]">
+                                  <span className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${on ? 'bg-[#1e9b3e]' : 'bg-[#d3dbe6]'}`}>
+                                    <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
+                                  </span>
+                                  <span className="min-w-0 text-sm font-semibold text-[#0a2350]">{p.name}{p.kind === 'titular' && <span className="ml-1.5 text-xs font-normal text-[#12243d]/50">titular</span>}</span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    </div>
+                    {status}
+                    <button type="button" onClick={() => void book()} disabled={busy || !sel.length || !date || !okDay(date)}
+                      className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#1e9b3e] text-base font-bold text-white shadow-sm hover:bg-[#188334] disabled:cursor-not-allowed disabled:opacity-50">
+                      {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <CalendarCheck className="h-5 w-5" />}Agendar visita
+                    </button>
+                    {!sel.length && date && <p className="-mt-2 text-center text-xs text-[#12243d]/60">Ligue quem vai na visita.</p>}
+                  </>
+                )}
+                {next && status}
+                {note}
+                {upcoming.length > 0 && (
+                  <div className="rounded-xl border border-[#e1e8f1] p-3.5">
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <p className="flex items-center gap-2 font-bold text-[#0a2350]"><CalendarDays className="h-5 w-5 text-[#1b5fc8]" />Próximos agendamentos</p>
+                      <button type="button" className="cursor-pointer text-sm font-semibold text-[#1b5fc8] underline underline-offset-2" onClick={() => setTab('meus')}>Ver todos</button>
+                    </div>
+                    <ul className="divide-y divide-[#eef2f7]">
+                      {upcoming.slice(0, 3).map((v) => (
+                        <li key={v.id} className="flex items-center gap-3 py-2.5">
+                          {tile(v.visit_date)}
+                          <div className="min-w-0 flex-1"><p className="font-semibold text-[#0a2350]">Visita agendada</p>
+                            <p className="flex items-center gap-1.5 truncate text-xs text-[#12243d]/65"><Users className="h-3.5 w-3.5 shrink-0" />{v.people_count} {v.people_count === 1 ? 'pessoa' : 'pessoas'} ({firstNames(v.people)})</p></div>
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#e3f7e9] px-3 py-1 text-xs font-bold text-[#1e7a35]"><CalendarCheck className="h-3.5 w-3.5" />Confirmada</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
               </div>
-              {msg && <p role="status" className={`mt-3 rounded-lg px-3 py-2 text-sm font-semibold ${msg.ok ? 'bg-[#43a83c]/10 text-[#2b7a26]' : 'bg-[#ef5b35]/10 text-[#b53a1d]'}`}>{msg.t}</p>}
-              <p className="mt-3 text-xs text-[#12243d]/55">É um agendamento por vez. Depois da visita (a partir do dia seguinte) você marca a próxima.</p>
-            </div>
-          ) : (
-            <div className="grid gap-6 lg:grid-cols-2">
-              <label className="text-sm text-[#12243d]">Data agendamento
-                <input type="date" className={`${inputCls} [@media(max-height:820px)]:h-10 mt-1 max-w-sm`} min={d.today} max={max} value={date} onChange={(e) => { setDate(e.target.value); setMsg(null); }} />
-                {d.rules.closed_weekdays.length > 0 && <span className="mt-1 block text-xs text-[#12243d]/55">O parque não abre: {d.rules.closed_weekdays.map((w) => ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][w]).join(', ')}.</span>}
-              </label>
-              <div>
-                <p className="flex items-center gap-2 border-b border-[#eef2f7] pb-2 text-sm font-bold text-[#0a2350]"><Users className="h-4 w-4" />Integrantes presentes nessa visita</p>
-                <ul className="mt-2 flex flex-col">
-                  {d.people.map((p) => {
-                    const on = sel.includes(p.id);
-                    return (
-                      <li key={p.id} className="flex items-center gap-3 py-2">
-                        <button type="button" role="switch" aria-checked={on} aria-label={p.name} onClick={() => setSel((s) => (on ? s.filter((x) => x !== p.id) : [...s, p.id]))}
-                          className={`relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors ${on ? 'bg-[#43a83c]' : 'bg-[#d3dbe6]'}`}>
-                          <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
-                        </button>
-                        <span className="text-sm text-[#0a2350]">{p.name}<span className="ml-1.5 text-xs text-[#12243d]/50">{p.kind === 'titular' ? 'titular' : p.relationship}</span></span>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {msg && <p role="status" className={`mt-2 rounded-lg px-3 py-2 text-sm font-semibold ${msg.ok ? 'bg-[#43a83c]/10 text-[#2b7a26]' : 'bg-[#ef5b35]/10 text-[#b53a1d]'}`}>{msg.t}</p>}
-                <button type="button" onClick={() => void book()} disabled={busy || !sel.length || !date}
-                  className="mt-3 flex h-10 w-full max-w-md cursor-pointer items-center justify-center gap-2 rounded-full bg-[#28a745] text-sm font-bold text-white hover:bg-[#22913c] disabled:opacity-50">
-                  {busy && <Loader2 className="h-4 w-4 animate-spin" />}Agendar visita
-                </button>
-              </div>
-            </div>
-          )
-        ) : d.visits.length === 0 ? <p className="py-6 text-center text-sm text-[#12243d]/60">Nenhum agendamento ainda.</p> : (
-          <ul className="divide-y divide-[#eef2f7]">
-            {d.visits.map((v) => (
-              <li key={v.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
-                <span className="font-bold text-[#0a2350]">{fmtD(v.visit_date)}</span>
-                <span className="min-w-0 flex-1 text-[#12243d]/70">{v.people.map((p) => p.name.split(' ')[0]).join(', ')}</span>
-                <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${v.status === 'agendada' ? 'bg-[#1b5fc8]/10 text-[#1b5fc8]' : v.status === 'compareceu' ? 'bg-[#43a83c]/10 text-[#2b7a26]' : 'bg-[#12243d]/5 text-[#12243d]/60'}`}>{ST[v.status] ?? v.status}</span>
-                {v.status === 'agendada' && v.visit_date >= d.today && <button type="button" className="text-xs font-bold text-[#b53a1d] hover:underline" onClick={() => void cancel(v.id)}>Cancelar</button>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </Panel>
+            ) : d.visits.length === 0 ? <p className="py-6 text-center text-sm text-[#12243d]/60">Nenhum agendamento ainda.</p> : (
+              <ul className="divide-y divide-[#eef2f7]">
+                {d.visits.map((v) => (
+                  <li key={v.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
+                    {tile(v.visit_date)}
+                    <div className="min-w-0 flex-1"><p className="font-semibold text-[#0a2350]">{fmtD(v.visit_date)}</p><p className="truncate text-xs text-[#12243d]/65">{firstNames(v.people)}</p></div>
+                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${v.status === 'agendada' ? 'bg-[#e3f7e9] text-[#1e7a35]' : v.status === 'compareceu' ? 'bg-[#1b5fc8]/10 text-[#1b5fc8]' : 'bg-[#12243d]/5 text-[#12243d]/60'}`}>{v.status === 'agendada' ? 'Confirmada' : ST[v.status] ?? v.status}</span>
+                    {v.status === 'agendada' && v.visit_date >= d.today && <button type="button" className="cursor-pointer text-xs font-bold text-[#b53a1d] hover:underline" onClick={() => void cancel(v.id)}>Cancelar</button>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 
