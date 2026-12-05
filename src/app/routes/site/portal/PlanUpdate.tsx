@@ -145,7 +145,7 @@ export function PlanUpdateScreen({ api, onDone, onLogout }: { api: PortalApi; on
     });
   }, [api, tries]);
   useEffect(() => { if (!sign) return; const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, [sign]);
-  const set = (k: keyof Form, v: string) => setF((x) => ({ ...x, [k]: v }));
+  const set = (k: keyof Form, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(null); };
   const fillCep = useCallback(async (cep: string) => {
     const dg = cep.replace(/\D/g, '');
     if (dg.length !== 8) return;
@@ -185,14 +185,21 @@ export function PlanUpdateScreen({ api, onDone, onLogout }: { api: PortalApi; on
   const acceptText = d.addendum?.accept_text ?? 'Declaro que conferi meus dados, li integralmente o documento e concordo com as condições de atualização do meu plano.';
   const open = (k: Miss) => edit || miss.has(k);
   const fErr = formError(f);
+  // 05/12/2026: o botão não fica mais "morto" — cinza enquanto falta algo, mas clicar diz o que falta (o Gabriel ficou sem saber que era o RG)
   const canGo = !fErr && (!needAd || agree) && !busy && !d.staff;
+  const missingHint = fErr ?? (needAd && !agree ? 'Marque a declaração acima para assinar.' : null);
   const title = needAd ? 'Atualização do plano' : 'Atualização cadastral';
   const sigWhen = done && done !== 'ok' ? nowBr(new Date(done.accepted_at)) : agreedAt ? nowBr(agreedAt) : null;
   const addrLine = [`${f.street}, ${f.number}`, f.complement, f.district, `${f.city}/${f.uf}`].filter((x) => x && x.trim() && x !== ', ' && x !== '/').join(' — ') + (f.cep ? ` · CEP ${f.cep}` : '');
 
   const save = async () => {
-    const e = fErr; setErr(e);
-    if (e) { setEdit(true); return; }
+    const e = missingHint; setErr(e);
+    if (e) {
+      if (fErr) setEdit(true);
+      // leva até o primeiro campo vazio
+      setTimeout(() => { const el = [...document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('.addendum-gate input:not([type=checkbox]), .addendum-gate select')].find((x) => !x.value.trim() && !/complement/i.test(x.closest('label')?.textContent ?? '')); el?.focus(); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 50);
+      return;
+    }
     setBusy(true);
     if (!needAd) {
       const r = await api<Record<string, never>>({ action: 'profile_save', holder: toServer(f) });
@@ -307,23 +314,25 @@ export function PlanUpdateScreen({ api, onDone, onLogout }: { api: PortalApi; on
                   <ChevronRight className="h-5 w-5 shrink-0 text-[#5b6478]" />
                 </button>
                 <label className="flex cursor-pointer items-start gap-2 rounded-xl bg-[#eef4fd] px-2.5 py-1.5 text-[12.5px] leading-snug text-[#12243d] sm:gap-3 sm:px-4 sm:py-3 sm:text-[14.5px]">
-                  <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer accent-[#1b5fc8] sm:h-6 sm:w-6" checked={agree} onChange={(e) => { setAgree(e.target.checked); setAgreedAt(e.target.checked ? new Date() : null); }} />
+                  <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer accent-[#1b5fc8] sm:h-6 sm:w-6" checked={agree} onChange={(e) => { setErr(null); setAgree(e.target.checked); setAgreedAt(e.target.checked ? new Date() : null); }} />
                   {acceptText}
                 </label>
                 <Signature name={h.name} signed={false} ready={agree} when={sigWhen} ip={d.ip} code={null} foot={`IP ${d.ip ?? '—'} · código ao assinar`} />
               </section>
             )}
 
-            {err && <p role="alert" className="mt-2 rounded-xl bg-[#ef5b35]/10 px-3 py-2 text-sm font-semibold text-[#b53a1d]">{err}</p>}
+            {err && err !== missingHint && <p role="alert" className="mt-2 rounded-xl bg-[#ef5b35]/10 px-3 py-2 text-sm font-semibold text-[#b53a1d]">{err}</p>}
             <div className={`flex-1 ${needAd ? 'lg:hidden' : ''}`} />
             <div className={`sticky bottom-0 -mx-3 mt-1.5 bg-[#f2f6fc]/95 px-3 pb-0.5 pt-1.5 backdrop-blur sm:mx-0 sm:mt-4 sm:px-0 ${needAd ? 'lg:static lg:bg-transparent lg:backdrop-blur-none' : ''}`}>
               <div className="flex items-center gap-2.5 sm:gap-3">
                 <button type="button" onClick={onLogout} aria-label="Sair" title="Sair" className="hidden h-12 w-12 shrink-0 cursor-pointer place-items-center rounded-full border border-[#cfdbea] bg-white text-[#0a2350] hover:bg-[#f1f6fd] sm:grid"><LogOut className="h-5 w-5" /></button>
-                <button type="button" disabled={!canGo} onClick={() => void save()}
-                  className="inline-flex h-12 min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-gradient-to-b from-[#2fbf4f] to-[#169a3c] px-3 text-[15px] font-bold text-white shadow-md transition disabled:cursor-not-allowed disabled:from-[#a9bfe6] disabled:to-[#a9bfe6] disabled:shadow-none sm:text-[17px]">
+                <button type="button" disabled={busy || d.staff} onClick={() => void save()}
+                  className={`inline-flex h-12 min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-full px-3 text-[15px] font-bold text-white transition disabled:cursor-not-allowed sm:text-[17px] ${canGo ? 'bg-gradient-to-b from-[#2fbf4f] to-[#169a3c] shadow-md' : 'bg-[#a9bfe6]'}`}>
                   {busy ? <Loader2 className="h-6 w-6 animate-spin" /> : <CircleCheck className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" />}<span className="truncate">{needAd ? 'Confirmar e assinar eletronicamente' : 'Confirmar dados'}</span>
                 </button>
               </div>
+              {/* o que falta fica JUNTO do botão (fixo embaixo no celular): amarelo depois de marcar a declaração, vermelho depois de clicar */}
+              {missingHint && !d.staff && (agree || !needAd || err === missingHint) && <p role={err === missingHint ? 'alert' : 'status'} className={`mt-1 text-center text-[12px] font-semibold leading-tight sm:text-[13px] ${err === missingHint ? 'text-[#b53a1d]' : 'text-[#b45309]'}`}>Falta: {missingHint.replace(/^Informe /, '').replace(/^o /, '').replace(/^./, (c) => c.toUpperCase())}</p>}
               {/* sem "não aderir agora" (05/12/2026, Gabriel): quem não assina não usa o portal e procura a Central de Atendimento */}
               {needAd && !d.staff && <p className="mt-0.5 text-center text-[11.5px] leading-tight text-[#5b6478] sm:text-[12.5px]">Sem assinar, o portal fica bloqueado. Dúvidas? Fale com a gente.</p>}
             </div>
