@@ -9,9 +9,11 @@ import { brl, rpc } from './pdvApi';
 
 const field = 'h-10 w-full rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] px-3 text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--accent-primary)] focus:outline-none';
 type Result = { ok: boolean; token?: string; supervisor?: string; error?: string };
+export type SupAction = 'cancelar' | 'desconto' | 'fechamento' | 'devolucao' | 'remarcar' | 'entrada';
+const WHAT: Record<Exclude<SupAction, 'desconto'>, string> = { cancelar: 'cancelar a venda', fechamento: 'fechar o caixa', devolucao: 'devolver o saldo do cartão', remarcar: 'trocar a data do ingresso', entrada: 'liberar a entrada' };
 
 export function SupervisorAuth({ action, amountCents, title, onAuthorized, onClose }: {
-  action: 'cancelar' | 'desconto' | 'fechamento'; amountCents?: number | null; title?: string;
+  action: SupAction; amountCents?: number | null; title?: string;
   onAuthorized: (token: string, supervisor: string) => void; onClose: () => void;
 }) {
   const [mode, setMode] = useState<'cartao' | 'pin'>('cartao');
@@ -50,7 +52,7 @@ export function SupervisorAuth({ action, amountCents, title, onAuthorized, onClo
   }, [mode, sups]);
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
 
-  const what = action === 'cancelar' ? 'cancelar a venda' : action === 'fechamento' ? 'fechar o caixa' : `dar ${amountCents ? brl(amountCents) : 'o'} de desconto`;
+  const what = action === 'desconto' ? `dar ${amountCents ? brl(amountCents) : 'o'} de desconto` : `${WHAT[action]}${action === 'devolucao' && amountCents ? ` (${brl(amountCents)})` : ''}`;
   return (
     <Dialog open onClose={onClose} title={title ?? 'Autorização do supervisor'} description={`Para ${what}, chame o supervisor.`} widthClass="max-w-md">
       <div className="grid gap-3 text-sm">

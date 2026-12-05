@@ -67,7 +67,7 @@ export function OParquePage({ base, c }: { base: string; c: SiteContent }) {
       {(p.cta_title || p.cta_script) && (
         <CtaBand title={p.cta_title} script={p.cta_script} text={p.cta_text}>
           {c.pages.atracoes.visible && <Link className={`${btnPill} bg-[#f6c60e] text-[#0a2350] hover:bg-[#ffdf6b]`} to={`${base}/atracoes`}>Ver as atrações<ArrowRight className="h-4 w-4" /></Link>}
-          <Link className={`${btnPill} border border-white/40 text-white hover:bg-white/10`} to={`${base}#simular`}>Conhecer o PRIME</Link>
+          <Link className={`${btnPill} border border-white/40 text-white hover:bg-white/10`} to={`${base}/#simular`}>Conhecer o PRIME</Link>
         </CtaBand>
       )}
     </main>
@@ -104,7 +104,7 @@ export function AtracoesPage({ base, c }: { base: string; c: SiteContent }) {
         </div>
       </section>
       <CtaBand title="Garanta o seu" script="passaporte" text="Escolha quantas pessoas e a forma de pagamento.">
-        <Link className={`${btnPill} bg-[#f6c60e] text-[#0a2350] hover:bg-[#ffdf6b]`} to={`${base}#simular`}>Comprar agora<ArrowRight className="h-4 w-4" /></Link>
+        <Link className={`${btnPill} bg-[#f6c60e] text-[#0a2350] hover:bg-[#ffdf6b]`} to={`${base}/#simular`}>Comprar agora<ArrowRight className="h-4 w-4" /></Link>
       </CtaBand>
     </main>
   );

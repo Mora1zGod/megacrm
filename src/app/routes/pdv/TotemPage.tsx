@@ -145,7 +145,8 @@ function Kiosk({ totem, points, products, settings, sessionId, exitLabel, onExit
   // catálogo do totem: só o que uma origem vende; sem peso; com preço (menos recarga)
   const items = useMemo(() => products
     .map((p) => ({ p, src: sourceOf(p, totem, points) }))
-    .filter((x) => x.src && !x.p.sold_by_weight && (x.p.kind === 'recarga' || x.p.price_cents > 0)) as Array<{ p: Product; src: Point }>, [products, totem, points]);
+    // estoque: com "Não vender produto sem estoque" ligado, o que acabou some do totem (05/12/2026)
+    .filter((x) => x.src && !x.p.sold_by_weight && (x.p.kind === 'recarga' || x.p.price_cents > 0) && !(settings?.block_no_stock && x.p.track_stock && (x.p.stock_qty ?? 0) <= 0)) as Array<{ p: Product; src: Point }>, [products, totem, points, settings?.block_no_stock]);
   const tabs = useMemo(() => {
     const t: Array<{ id: string; label: string; icon: typeof Ticket }> = [];
     if (items.some((x) => x.p.kind === 'day_use')) t.push({ id: 'day_use', label: 'Ingressos', icon: Ticket });

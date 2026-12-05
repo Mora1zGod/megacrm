@@ -66,7 +66,7 @@ export function PrimePage({ base, data, content, plan, tokens }: { base: string;
             </ul>
           )}
           <div className="mt-6 lg:mt-8">
-            <Link to={`${base}#simular`} className="group inline-flex cursor-pointer items-center justify-center gap-2 rounded-full bg-[#f6c60e] px-7 py-4 font-display text-base font-bold text-[#0a2350] transition-colors hover:bg-[#ffdf6b] lg:px-10 lg:py-5 lg:text-xl">
+            <Link to={`${base}/#simular`} className="group inline-flex cursor-pointer items-center justify-center gap-2 rounded-full bg-[#f6c60e] px-7 py-4 font-display text-base font-bold text-[#0a2350] transition-colors hover:bg-[#ffdf6b] lg:px-10 lg:py-5 lg:text-xl">
               {fill(c.cta, tokens) ?? 'Garantir o meu'}<ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </Link>
           </div>

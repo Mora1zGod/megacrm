@@ -51,6 +51,7 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&
 const cnpjFmt = (c: string) => (c.length === 14 ? c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : c);
 const phoneFmt = (p: string) => (p.length >= 10 ? p.replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3') : p);
 const dt = (iso: string) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Rio_Branco', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const hm = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Rio_Branco', hour: '2-digit', minute: '2-digit' });
 const weekday = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('pt-BR', { weekday: 'long', timeZone: 'UTC' });
 const auth = (id: string) => id.replace(/-/g, '').slice(0, 16).toUpperCase().replace(/(.{4})/g, '$1 ').trim();
 const qr = (code: string) => { const q = qrcode(0, 'M'); q.addData(code); q.make(); return `<span data-qr="${esc(code)}">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</span>`; };
@@ -118,6 +119,13 @@ async function printHtml(pages: string[], paper: 80 | 58) {
   // cada comprovante com a ALTURA dele (página nomeada): sem isso o navegador usa o papel do driver (ex.: 80 × 297 mm) e sai papel em branco
   const named = fitPages(doc, paper);
   if (named) { const st = doc.createElement('style'); st.textContent = named; doc.head.appendChild(st); }
+  // um comprovante só (fechamento, sangria…): a página padrão também ganha a altura dele. Sem isso, navegador/driver que não usa a
+  // página nomeada cortava o relatório comprido em vários pedaços ("imprimiu 5 vias", 05/12/2026).
+  const pgs = doc.querySelectorAll<HTMLElement>('.pg');
+  if (pgs.length === 1) {
+    const mm = Math.ceil((pgs[0].getBoundingClientRect().height * 25.4) / 96) + 2;
+    const st = doc.createElement('style'); st.textContent = `@page{size:${paper}mm ${mm}mm;margin:0}`; doc.head.appendChild(st);
+  }
   f.contentWindow!.focus();
   f.contentWindow!.print();
   setTimeout(() => f.remove(), 60_000);
@@ -239,45 +247,80 @@ ${terms(settings?.terms_card, DEFAULT_TERMS.card)}
   await printHtml(pages, paper);
 }
 
-// ------------------------------------------------------------------ fechamento de caixa e movimentos (uso interno, com assinatura)
-export async function printClosing(sessionId: string) {
+// ------------------------------------------------------------------ fechamento de caixa (05/12/2026, refeito a pedido do Gabriel)
+// UM relatório só, para conferir o caixa: dinheiro (esperado × contado), o que entrou por forma de pagamento, cancelamentos,
+// descontos, recargas, ingressos e movimentos da gaveta. Sem "total vendido" em destaque (o operador não precisa saber quanto vendeu).
+export interface ClosingReport {
+  point: string; status: string; opened_at: string; closed_at: string | null; opened_by: string; closed_by: string | null; notes: string | null; force_closed: boolean;
+  opening_cents: number; cash_sales_cents: number; suprimento_cents: number; sangria_cents: number; devolucao_cents: number; expected_cents: number; counted_cents: number | null;
+  by_method: Array<[string, number]>; sales: number; canceled: { n: number; cents: number; numbers: number[] }; discounts: { n: number; cents: number };
+  recargas_cents: number; day_use: number; parking: number;
+  moves: Array<{ kind: string; amount_cents: number; reason: string; created_at: string }>;
+}
+export async function closingReport(sessionId: string): Promise<ClosingReport> {
   const sb = db();
-  const [ss, mv, h, n] = await Promise.all([
+  const [ss, mv, vs] = await Promise.all([
     sb.from('pdv_sessions').select('*').eq('id', sessionId).single(),
-    sb.from('pdv_cash_moves').select('kind, amount_cents, reason, created_by, created_at').eq('session_id', sessionId).order('created_at'),
-    header(),
-    rpc<number>('pdv_print_mark', { p_kind: 'fechamento', p_sale: null, p_session: sessionId }).catch(() => 0),
+    sb.from('pdv_cash_moves').select('kind, amount_cents, reason, created_at').eq('session_id', sessionId).order('created_at'),
+    sb.from('pdv_sales').select('id, number, status, total_cents, discount_cents').eq('session_id', sessionId).limit(5000),
   ]);
-  const s = ss.data as { point_id: string; opened_by: string; opened_at: string; closed_by: string | null; closed_at: string | null; opening_cents: number;
+  const s = ss.data as { point_id: string; opened_by: string; opened_at: string; closed_by: string | null; closed_at: string | null; opening_cents: number; force_closed?: boolean;
     expected_cents: number | null; counted_cents: number | null; notes: string | null; summary: Record<string, unknown> | null; status: string } | null;
   if (!s) throw new Error('Caixa não encontrado.');
-  const sum = (s.summary ?? await rpc<Record<string, unknown>>('pdv_session_summary', { p_session: sessionId })) as { by_method: Record<string, number>; sales: number; total_cents: number; canceled: number; cash_sales_cents: number; suprimento_cents: number; sangria_cents: number; expected_cash_cents: number };
+  const sum = (s.summary ?? await rpc<Record<string, unknown>>('pdv_session_summary', { p_session: sessionId })) as { by_method: Record<string, number>; sales: number;
+    cash_sales_cents: number; suprimento_cents: number; sangria_cents: number; devolucao_cents?: number; expected_cash_cents: number };
+  const sales = (vs.data ?? []) as Array<{ id: string; number: number; status: string; total_cents: number; discount_cents: number }>;
+  const ok = sales.filter((x) => x.status === 'concluida'); const canc = sales.filter((x) => x.status === 'cancelada');
+  let items: Array<{ kind: string; qty: number; total_cents: number }> = [];
+  for (let i = 0; i < ok.length; i += 300) {
+    const r = await sb.from('pdv_sale_items').select('kind, qty, total_cents').in('sale_id', ok.slice(i, i + 300).map((x) => x.id));
+    items = items.concat((r.data ?? []) as typeof items);
+  }
   const pt = await sb.from('pdv_points').select('name').eq('id', s.point_id).single();
-  const moves = (mv.data ?? []) as Array<{ kind: string; amount_cents: number; reason: string; created_by: string; created_at: string }>;
-  const diff = s.counted_cents != null && s.expected_cents != null ? s.counted_cents - s.expected_cents : null;
+  const order = ['dinheiro', 'pix', 'maquininha_debito', 'maquininha_credito', 'tef_debito', 'tef_credito', 'cartao_parque'];
+  return {
+    point: (pt.data as { name: string } | null)?.name ?? '', status: s.status, opened_at: s.opened_at, closed_at: s.closed_at, opened_by: s.opened_by, closed_by: s.closed_by,
+    notes: s.notes, force_closed: !!s.force_closed, opening_cents: s.opening_cents, cash_sales_cents: sum.cash_sales_cents ?? 0, suprimento_cents: sum.suprimento_cents ?? 0,
+    sangria_cents: sum.sangria_cents ?? 0, devolucao_cents: sum.devolucao_cents ?? 0, expected_cents: s.expected_cents ?? sum.expected_cash_cents, counted_cents: s.counted_cents,
+    by_method: Object.entries(sum.by_method ?? {}).sort((x, y) => order.indexOf(x[0]) - order.indexOf(y[0])),
+    sales: ok.length, canceled: { n: canc.length, cents: canc.reduce((a, x) => a + x.total_cents, 0), numbers: canc.map((x) => x.number) },
+    discounts: { n: ok.filter((x) => x.discount_cents > 0).length, cents: ok.reduce((a, x) => a + (x.discount_cents ?? 0), 0) },
+    recargas_cents: items.filter((x) => x.kind === 'recarga').reduce((a, x) => a + x.total_cents, 0),
+    day_use: items.filter((x) => x.kind === 'day_use').reduce((a, x) => a + x.qty, 0), parking: items.filter((x) => x.kind === 'estacionamento').reduce((a, x) => a + x.qty, 0),
+    moves: (mv.data ?? []) as ClosingReport['moves'],
+  };
+}
+const MOVE_LABEL: Record<string, string> = { sangria: 'Sangria', suprimento: 'Suprimento', devolucao: 'Devolução de saldo' };
+export async function printClosing(sessionId: string) {
+  const [c, h, n] = await Promise.all([closingReport(sessionId), header(),
+    rpc<number>('pdv_print_mark', { p_kind: 'fechamento', p_sale: null, p_session: sessionId }).catch(() => 0)]);
+  const diff = c.counted_cents != null ? c.counted_cents - c.expected_cents : null;
+  const line = (l: string, v: string, cls = 's') => `<div class="row ${cls}"><span>${esc(l)}</span><span>${esc(v)}</span></div>`;
   const page = `${head(h)}
-<div class="hr2"></div><div class="inv">${s.status === 'fechado' ? 'FECHAMENTO DE CAIXA' : 'PARCIAL DO CAIXA (ABERTO)'}</div><div class="c b s" style="margin-top:1mm">RELATÓRIO GERENCIAL · SEM VALOR FISCAL</div><div class="hr"></div>
-<div class="s">Ponto: <b>${esc((pt.data as { name: string } | null)?.name ?? '')}</b></div>
-<div class="s">Abertura: ${esc(dt(s.opened_at))} · ${esc(h.operators[s.opened_by] ?? '—')}</div>
-${s.closed_at ? `<div class="s">Fechamento: ${esc(dt(s.closed_at))} · ${esc(h.operators[s.closed_by ?? ''] ?? '—')}</div>` : ''}
-<div class="hr"></div>
-<div class="row"><span>Vendas concluídas</span><span>${sum.sales}</span></div><div class="row"><span>Vendas canceladas</span><span>${sum.canceled}</span></div>
-<div class="row b"><span>Total vendido</span><span>${brl(sum.total_cents)}</span></div>
-<div class="hr"></div><div class="b s">POR FORMA DE PAGAMENTO</div>
-${Object.entries(sum.by_method).map(([m, c]) => `<div class="row s"><span>${esc(METHOD_LABEL[m as PayMethod] ?? m)}</span><span>${brl(c)}</span></div>`).join('') || '<div class="s">—</div>'}
-<div class="hr"></div><div class="b s">GAVETA (DINHEIRO)</div>
-<div class="row s"><span>Fundo de troco</span><span>${brl(s.opening_cents)}</span></div>
-<div class="row s"><span>+ Dinheiro das vendas</span><span>${brl(sum.cash_sales_cents)}</span></div>
-<div class="row s"><span>+ Suprimentos</span><span>${brl(sum.suprimento_cents)}</span></div>
-<div class="row s"><span>- Sangrias</span><span>${brl(sum.sangria_cents)}</span></div>
-<div class="row b"><span>Esperado</span><span>${brl(s.expected_cents ?? sum.expected_cash_cents)}</span></div>
-${s.counted_cents != null ? `<div class="row b"><span>Contado</span><span>${brl(s.counted_cents)}</span></div>` : ''}
-${diff != null ? `<div class="box b">${diff === 0 ? 'CAIXA CONFERIDO — SEM DIFERENÇA' : `${diff > 0 ? 'SOBRA' : 'FALTA'} DE ${brl(Math.abs(diff))}`}</div>` : ''}
-${moves.length ? `<div class="hr"></div><div class="b s">SANGRIAS E SUPRIMENTOS</div>${moves.map((m) => `<div class="row xs"><span>${esc(dt(m.created_at).slice(11, 16))} ${m.kind} · ${esc(m.reason)}</span><span>${brl(m.amount_cents)}</span></div>`).join('')}` : ''}
-${s.notes ? `<div class="hr"></div><div class="s">Obs.: ${esc(s.notes)}</div>` : ''}
-<div class="xs" style="margin-top:2mm;text-align:justify">Declaro que conferi os valores acima e que o dinheiro contado corresponde ao que entrego nesta data.</div>
-<div class="sig">Operador(a) do caixa</div><div class="sig">Conferente / responsável</div>
-${via(n, h.operators[s.closed_by ?? s.opened_by] ?? '')}`;
+<div class="hr2"></div><div class="inv">${c.status === 'fechado' ? 'FECHAMENTO DE CAIXA' : 'PARCIAL DO CAIXA (ABERTO)'}</div>
+<div class="c xs b" style="margin-top:1mm">RELATÓRIO PARA CONFERÊNCIA · SEM VALOR FISCAL</div><div class="hr"></div>
+${line('Ponto', c.point)}${line('Operador(a)', h.operators[c.opened_by] ?? '—')}
+${line('Abertura', dt(c.opened_at).replace(/:\d\d$/, ''))}${c.closed_at ? line('Fechamento', dt(c.closed_at).replace(/:\d\d$/, '')) : ''}
+${c.force_closed ? `<div class="xs">Fechado pelo supervisor ${esc(h.operators[c.closed_by ?? ''] ?? '')}</div>` : ''}
+<div class="hr"></div><div class="b s">DINHEIRO NA GAVETA</div>
+${line('Fundo de troco', brl(c.opening_cents))}${line('+ Vendas em dinheiro', brl(c.cash_sales_cents))}
+${c.suprimento_cents ? line('+ Suprimentos', brl(c.suprimento_cents)) : ''}${c.sangria_cents ? line('- Sangrias', brl(c.sangria_cents)) : ''}${c.devolucao_cents ? line('- Devoluções de saldo', brl(c.devolucao_cents)) : ''}
+${line('Esperado', brl(c.expected_cents), 'b')}${c.counted_cents != null ? line('Contado', brl(c.counted_cents), 'b') : ''}
+${diff != null ? `<div class="box b">${diff === 0 ? 'CONFERIDO — SEM DIFERENÇA' : `${diff > 0 ? 'SOBRA' : 'FALTA'} DE ${brl(Math.abs(diff))}`}</div>` : ''}
+<div class="hr"></div><div class="b s">RECEBIDO POR FORMA DE PAGAMENTO</div>
+${c.by_method.length ? c.by_method.map(([m, v]) => line(METHOD_LABEL[m as PayMethod] ?? m, brl(v))).join('') : '<div class="s">Nenhum recebimento.</div>'}
+<div class="hr"></div><div class="b s">MOVIMENTO</div>
+${line('Vendas concluídas', String(c.sales))}
+${line('Cancelamentos', c.canceled.n ? `${c.canceled.n} · ${brl(c.canceled.cents)}` : '0')}
+${c.canceled.n ? `<div class="xs">Vendas nº ${esc(c.canceled.numbers.join(', '))}</div>` : ''}
+${c.discounts.n ? line('Descontos', `${c.discounts.n} · ${brl(c.discounts.cents)}`) : ''}
+${c.recargas_cents ? line('Recargas de cartão', brl(c.recargas_cents)) : ''}
+${c.day_use ? line('Ingressos Day Use', String(c.day_use)) : ''}${c.parking ? line('Tickets de estacionamento', String(c.parking)) : ''}
+${c.moves.length ? `<div class="hr"></div><div class="b s">SANGRIAS, SUPRIMENTOS E DEVOLUÇÕES</div>${c.moves.map((m) => `<div class="row xs"><span>${esc(hm(m.created_at))} ${esc(MOVE_LABEL[m.kind] ?? m.kind)} · ${esc(m.reason)}</span><span>${brl(m.amount_cents)}</span></div>`).join('')}` : ''}
+${c.notes ? `<div class="hr"></div><div class="xs">Obs.: ${esc(c.notes)}</div>` : ''}
+<div class="xs" style="margin-top:2mm;text-align:justify">Declaro que conferi os valores acima e entreguei o dinheiro contado.</div>
+<div class="sig">Operador(a) do caixa</div><div class="sig">Conferente</div>
+${via(n, h.operators[c.closed_by ?? c.opened_by] ?? '')}`;
   await printHtml([page], printPrefs.paper());
 }
 
@@ -291,6 +334,27 @@ export async function printCashMove(m: { kind: 'sangria' | 'suprimento'; amount_
 <div class="row big"><span>VALOR</span><span>${brl(m.amount_cents)}</span></div>
 <div class="s">Motivo: ${esc(m.reason)}</div><div class="s">Operador(a): ${esc(me)}</div>
 <div class="sig">Operador(a) do caixa</div><div class="sig">${m.kind === 'sangria' ? 'Recebido por (nome e assinatura)' : 'Entregue por (nome e assinatura)'}</div>`);
+  await printHtml(vias, printPrefs.paper());
+}
+
+// devolução do saldo do cartão do parque (05/12/2026): 2 vias — o cliente assina que recebeu (dinheiro) ou que informou a chave (Pix)
+export async function printRefund(r: { id: string; card: string; amount_cents: number; method: 'dinheiro' | 'pix'; pix_key: string | null; customer: string | null;
+  reason: string; balance_cents: number; point: string; session_id: string }) {
+  const h = await header();
+  const me = h.operators[(await getSupabase().auth.getUser()).data.user?.id ?? ''] ?? '—';
+  await rpc('pdv_print_mark', { p_kind: 'movimento', p_sale: null, p_session: r.session_id }).catch(() => 0);
+  const vias = ['VIA DO CLIENTE', 'VIA DO CAIXA'].map((v) => `${head(h)}
+<div class="hr2"></div><div class="inv">DEVOLUÇÃO DE SALDO</div><div class="c s b" style="margin-top:1mm">CARTÃO DO PARQUE · ${v}</div><div class="hr"></div>
+<div class="row s"><span>Ponto: ${esc(r.point)}</span><span>${esc(dt(new Date().toISOString()))}</span></div>
+<div class="s">Cartão: ${esc(maskCard(r.card))}</div>
+<div class="row big"><span>VALOR</span><span>${brl(r.amount_cents)}</span></div>
+<div class="s">Forma: <b>${r.method === 'pix' ? 'Pix (pago pelo financeiro)' : 'Dinheiro'}</b></div>
+${r.pix_key ? `<div class="s">Chave Pix: ${esc(r.pix_key)}</div>` : ''}${r.customer ? `<div class="s">Cliente: ${esc(r.customer)}</div>` : ''}
+<div class="s">Saldo que fica no cartão: ${brl(r.balance_cents)}</div>
+<div class="s">Motivo: ${esc(r.reason)}</div><div class="s">Operador(a): ${esc(me)}</div>
+<div class="xs" style="margin-top:2mm;text-align:justify">${r.method === 'pix' ? 'Declaro que informei a chave Pix acima para receber a devolução do saldo do cartão.' : 'Declaro ter recebido em dinheiro o valor acima, devolvido do saldo do cartão do parque.'}</div>
+<div class="sig">Cliente (nome e assinatura)</div><div class="sig">Operador(a) do caixa</div>
+<div class="c xs" style="margin-top:2mm">Aut. ${esc(auth(r.id))}</div>`);
   await printHtml(vias, printPrefs.paper());
 }
 

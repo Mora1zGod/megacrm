@@ -1690,3 +1690,17 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
   needs_supervisor}` SEM o valor para quem só vende; pede o motivo e o supervisor (vale 'fechamento'). Depois do 1º "não bate"
   (`pdv_sessions.close_mismatch_at`), qualquer nova tentativa de quem só vende exige o supervisor (não dá para chutar valores).
   Grava `diff_authorized_by/diff_auth_method`. Teste: `pw/pw_fech.js`.
+- Processos do dia a dia do PDV (05/12/2026, `20261205040000_pdv_processos_dia25.sql`, telas em `routes/pdv/PdvProcessos.tsx`): supervisor
+  fecha caixa de outra pessoa (`pdv_session_force_close`, Vendas e caixas → "Fechar caixa"; aviso de caixa aberto há mais de
+  `pdv_settings.session_max_hours`); gaveta cheia = `pdv_cash_alert` (só sim/não, limite `cash_alert_cents`) → faixa "faça uma sangria";
+  devolver saldo do cartão (`pdv_card_refund`, dinheiro = movimento 'devolucao' que sai do esperado da gaveta; Pix = `pdv_card_refunds` a pagar,
+  `pdv_card_refund_paid`); remarcar ingresso (`pdv_ticket_reschedule`, mesmo QR, `pdv_ticket_events`; trigger da catraca agora também em
+  visit_date); entrada liberada na mão (`pdv_manual_entry`, conta na lotação do Day Use); pedidos do quiosque (aba Pedidos: `pdv_orders`,
+  `pdv_order_deliver`, `pdv_points.kds_counter` inclui as vendas do balcão); `block_no_stock` recusa venda que deixaria estoque negativo e
+  esconde do totem. Ações novas do supervisor: devolucao, remarcar, entrada (`_pdv_sup_or_mgr`: quem gerencia passa direto).
+- Fechamento de caixa (05/12/2026): relatório único para conferência (`closingReport` em receipts.ts, tela `ClosingView`) — dinheiro esperado ×
+  contado, recebido por forma, cancelamentos, descontos, recargas, ingressos e movimentos; SEM "total vendido". Impressão de 1 comprovante só põe a
+  altura também no `@page` padrão (driver que ignorava a página nomeada cortava o relatório em várias "vias").
+- Site (05/12/2026): voltar das etapas vai para `${base}/#simular` (com base vazia em loja.amaipark.com, `#simular` ficava na mesma página);
+  documentos do checkout sem "Próximo" (troca pelas abas Regimento → Privacidade → Contrato); quadro de assinatura eletrônica
+  (`site/public/Signature.tsx`, o mesmo da Atualização do plano) aparece ao marcar o aceite no "Confira e pague".

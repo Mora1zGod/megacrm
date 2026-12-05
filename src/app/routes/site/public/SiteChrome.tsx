@@ -44,7 +44,7 @@ export function Header({ base, logo, whatsapp, portal = false }: { base: string;
           <Link to={portal ? `${base}/portal` : `${base}/minhas-compras`} className="inline-flex items-center justify-center gap-1.5 rounded-full px-2 py-2 text-[13px] font-semibold text-[#0a2350] transition-colors hover:text-[#1b5fc8]">
             <UserRound className="h-4 w-4" strokeWidth={1.75} />Entrar
           </Link>
-          <Link to={`${base}#simular`} className="inline-flex items-center justify-center gap-2 rounded-full bg-[#f6c60e] px-4 py-2 text-[13px] font-semibold text-[#0a2350] transition-colors hover:bg-[#ffdf6b]">
+          <Link to={`${base}/#simular`} className="inline-flex items-center justify-center gap-2 rounded-full bg-[#f6c60e] px-4 py-2 text-[13px] font-semibold text-[#0a2350] transition-colors hover:bg-[#ffdf6b]">
             <ShoppingCart className="h-4 w-4" />
             <span className="hidden sm:inline">Comprar agora</span><span className="sm:hidden">Comprar</span>
           </Link>

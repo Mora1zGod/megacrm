@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import {
   ArrowLeftRight, Ban, Banknote, BarChart3, ChartColumn, ChevronDown, CircleX, Clock, Copy, CreditCard, Download, Ellipsis, Eye, FileSpreadsheet, FileText, History, Info,
   DoorOpen, Layers, Loader2, Package, Lock, LockOpen, Nfc, Pencil, Printer, QrCode, Receipt, RefreshCw, Save, ScanLine, ScanQrCode, Search, Settings2,
-  ShoppingBasket, ShoppingCart, SlidersHorizontal, Store, Tag, Ticket, UserRound, Wallet, X,
+  ChefHat, ShoppingBasket, ShoppingCart, SlidersHorizontal, Store, Tag, Ticket, UserRound, Wallet, X,
 } from 'lucide-react';
 import { operatorLabel, useOperators } from '@/hooks/useOperators';
 import { exportExcel, exportPdf } from '@/lib/table-export';
@@ -24,14 +24,16 @@ import {
 import { DEFAULT_TERMS, printClosing, printPrefs, printSale, printTest } from './receipts';
 import { CatalogTab } from './PdvCatalog';
 import { SaleDialog } from './SaleDialog';
+import { ForceCloseDialog, openHours, OrdersTab, RefundsEntriesPanel } from './PdvProcessos';
 
 // Catracas e acessos = a mesma tela de Configurações → Aparelhos Control iD (perm ponto.manage)
 const DevicesSettings = lazy(() => import('../ponto/PontoPage').then((m) => ({ default: m.DevicesSettings })));
 
 const field = 'h-10 w-full rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] px-3 text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--accent-primary)] focus:outline-none disabled:opacity-60';
-type Tab = 'caixa' | 'vendas' | 'cartoes' | 'cadastros' | 'catracas' | 'config';
+type Tab = 'caixa' | 'pedidos' | 'vendas' | 'cartoes' | 'cadastros' | 'catracas' | 'config';
 const HEAD: Record<Tab, [string, string]> = {
   caixa: ['PDV — Caixa', 'Bilheteria, quiosques e estacionamento: Day Use com QR, cartão do parque, caixa e TEF.'],
+  pedidos: ['PDV — Pedidos do quiosque', 'O que foi comprado para retirar no quiosque: marque "Entregue" quando o cliente pegar.'],
   vendas: ['PDV — Vendas e caixas', 'Vendas do dia, caixas abertos e fechados, cancelamentos e relatórios.'],
   cartoes: ['PDV — Cartões', 'Cartões do parque: saldo, recarga, bloqueio, segunda via e transferência.'],
   cadastros: ['PDV — Cadastro de Produtos', 'Gerencie produtos, pontos de venda, preços, catracas e integrações do atendimento presencial.'],
@@ -44,7 +46,7 @@ export default function PdvPage() {
   const canSell = perms.can('pdv.sell'), canView = perms.can('pdv.view'), canManage = perms.can('pdv.manage'), canGates = perms.can('ponto.manage');
   const [sp, setSp] = useSearchParams();
   const tabs: Array<[Tab, string, typeof Store, boolean]> = [
-    ['caixa', 'Caixa', ShoppingBasket, canSell], ['vendas', 'Vendas e caixas', Receipt, canView || canSell], ['cartoes', 'Cartões', Nfc, canView || canSell],
+    ['caixa', 'Caixa', ShoppingBasket, canSell], ['pedidos', 'Pedidos', ChefHat, canView || canSell], ['vendas', 'Vendas e caixas', Receipt, canView || canSell], ['cartoes', 'Cartões', Nfc, canView || canSell],
     ['cadastros', 'Produtos e cadastros', Package, canManage], ['catracas', 'Catracas e acessos', DoorOpen, canGates], ['config', 'Configurações', Settings2, canManage],
   ];
   const allowed = tabs.filter((t) => t[3]);
@@ -84,7 +86,8 @@ export default function PdvPage() {
       </div>
       {err ? <p className="rounded-[var(--radius-card)] border border-[var(--color-border-card)] p-6 text-sm text-[var(--color-error)]">{err}</p> : <>
         {tab === 'caixa' && <PdvCaixa points={points} products={products} settings={settings} reloadAll={() => void load()} />}
-        {tab === 'vendas' && <SalesTab points={points} canManage={canManage} pinEnabled={!!settings?.cancel_pin_enabled} />}
+        {tab === 'pedidos' && <OrdersTab points={points} />}
+        {tab === 'vendas' && <SalesTab points={points} canManage={canManage} pinEnabled={!!settings?.cancel_pin_enabled} maxHours={settings?.session_max_hours ?? 12} />}
         {tab === 'cartoes' && <CardsTab points={points} canManage={canManage} canSell={canSell} goCaixa={(card) => {
           if (card !== undefined) { try { sessionStorage.setItem(RECARGA_KEY, card); } catch { /* ok */ } }
           setSp({ aba: 'caixa' });
@@ -102,7 +105,8 @@ const METHOD_ICON: Record<PayMethod, typeof Banknote> = {
   dinheiro: Banknote, pix: QrCode, maquininha_debito: CreditCard, maquininha_credito: CreditCard, cartao_parque: Nfc, tef_debito: CreditCard, tef_credito: CreditCard,
 };
 const PAGE = 25;
-function SalesTab({ points, canManage, pinEnabled }: { points: Point[]; canManage: boolean; pinEnabled: boolean }) {
+function SalesTab({ points, canManage, pinEnabled, maxHours }: { points: Point[]; canManage: boolean; pinEnabled: boolean; maxHours: number }) {
+  const [forceClose, setForceClose] = useState<Session | null>(null);
   const [day, setDay] = useScreenState('pdv.sales.day', todayAcre());
   const [fPoint, setFPoint] = useScreenState('pdv.sales.point', '');
   const [fStatus, setFStatus] = useScreenState<'' | 'concluida' | 'cancelada'>('pdv.sales.status', '');
@@ -209,7 +213,12 @@ function SalesTab({ points, canManage, pinEnabled }: { points: Point[]; canManag
                       {s.summary && <><dt className="text-[var(--color-text-muted)]">Vendido</dt><dd>{brl(s.summary.total_cents)} · contado {brl(s.counted_cents ?? 0)}
                         {diff !== null && <b className={diff === 0 ? 'ml-1 text-[var(--color-success)]' : 'ml-1 text-[var(--color-error)]'}>{diff === 0 ? 'OK' : `${diff > 0 ? '+' : '−'}${brl(Math.abs(diff))}`}</b>}</dd></>}
                     </dl>
-                    <Button variant="outline" size="sm" onClick={() => void printClosing(s.id).catch((e) => toast.error((e as Error).message))}><Printer className="h-4 w-4" />{s.status === 'aberto' ? 'Imprimir parcial' : 'Imprimir fechamento'}</Button>
+                    {s.status === 'aberto' && openHours(s) >= maxHours && <p className="rounded-lg bg-[rgba(245,158,11,0.14)] px-2 py-1 text-xs font-semibold text-[#b45309]">Aberto há {Math.floor(openHours(s) / 24) >= 2 ? `${Math.floor(openHours(s) / 24)} dias` : `${Math.floor(openHours(s))} h`}: feche e confira a gaveta</p>}
+                    {s.force_closed && <p className="text-xs text-[var(--color-text-secondary)]">{s.notes}</p>}
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="outline" size="sm" onClick={() => void printClosing(s.id).catch((e) => toast.error((e as Error).message))}><Printer className="h-4 w-4" />{s.status === 'aberto' ? 'Imprimir parcial' : 'Imprimir fechamento'}</Button>
+                      {s.status === 'aberto' && canManage && <Button variant="outline" size="sm" onClick={() => setForceClose(s)}><Lock className="h-4 w-4" />Fechar caixa</Button>}
+                    </div>
                   </li>
                 );
               })}
@@ -269,7 +278,9 @@ function SalesTab({ points, canManage, pinEnabled }: { points: Point[]; canManag
           </div>
         )}
       </section>
+      <RefundsEntriesPanel day={day} canManage={canManage} opName={opName} />
       {open && <SaleDialog sale={open.sale} canManage={canManage} pinEnabled={pinEnabled} focusCancel={open.cancel} onClose={() => setOpen(null)} onChanged={() => { setOpen(null); void load(); }} />}
+      {forceClose && <ForceCloseDialog session={forceClose} pointName={pName(forceClose.point_id)} onClose={() => setForceClose(null)} onDone={() => void load()} />}
     </div>
   );
 }
@@ -590,7 +601,7 @@ function TransferDialog({ card, mode, onClose, onOk }: { card: CardInfo; mode: '
 // TEF, impressora, token e atalhos (coisas DESTE computador) ficam em Configurações → Comunicação e integrações → Agente do caixa
 // (AgentSettings.tsx, 04/12/2026). Aqui: Day Use, cancelamento e textos dos comprovantes (da organização).
 const AGENT_PAGE = '/configuracoes/integracoes/agente-caixa';
-const CFG_SECTIONS: Array<[string, string]> = [['cfg-dayuse', 'Day Use'], ['cfg-cancel', 'Supervisor'], ['cfg-textos', 'Comprovantes']];
+const CFG_SECTIONS: Array<[string, string]> = [['cfg-dayuse', 'Day Use'], ['cfg-cancel', 'Supervisor'], ['cfg-caixa', 'Caixa e estoque'], ['cfg-textos', 'Comprovantes']];
 function ConfigTab({ settings, reload }: { settings: Settings | null; reload: () => void }) {
   const [cap, setCap] = useState(settings?.dayuse_daily_capacity ? String(settings.dayuse_daily_capacity) : '');
   const [ahead, setAhead] = useState(String(settings?.dayuse_days_ahead ?? 60));
@@ -599,6 +610,9 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
   const [maxMin, setMaxMin] = useState(String(settings?.cancel_max_minutes ?? 0));
   const [discSup, setDiscSup] = useState(settings?.discount_needs_supervisor !== false);
   const [diffLim, setDiffLim] = useState(maskMoney(String(settings?.close_diff_limit_cents ?? 1000)));
+  const [maxHours, setMaxHours] = useState(String(settings?.session_max_hours ?? 12));
+  const [cashAlert, setCashAlert] = useState(maskMoney(String(settings?.cash_alert_cents ?? 100000)));
+  const [blockStock, setBlockStock] = useState(!!settings?.block_no_stock);
   const [tSale, setTSale] = useState(settings?.terms_sale ?? DEFAULT_TERMS.sale);
   const [tDay, setTDay] = useState(settings?.terms_dayuse ?? DEFAULT_TERMS.dayuse);
   const [tPark, setTPark] = useState(settings?.terms_parking ?? DEFAULT_TERMS.parking);
@@ -611,6 +625,7 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
     try {
       await rpc('pdv_settings_save', { p: { dayuse_daily_capacity: cap, dayuse_days_ahead: Number(ahead) || 60, receipt_footer: footer,
         cancel_pin_enabled: pinOn, discount_needs_supervisor: discSup, close_diff_limit_cents: parseBRL(diffLim) ?? 1000, cancel_max_minutes: Math.min(1440, Math.max(0, Number(maxMin) || 0)),
+        session_max_hours: Math.min(72, Math.max(1, Number(maxHours) || 12)), cash_alert_cents: parseBRL(cashAlert) ?? 0, block_no_stock: blockStock,
         terms_sale: tSale, terms_dayuse: tDay, terms_parking: tPark, terms_card: tCard, terms_food: tFood } });
       toast.success('Configurações salvas.');
       reload();
@@ -658,6 +673,19 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
               <input className={`${field} max-w-[200px]`} inputMode="numeric" value={maxMin} onChange={(e) => setMaxMin(e.target.value.replace(/\D/g, '').slice(0, 4))} /></label>
             <SupervisorCard />
             <SupervisorPin />
+          </div>
+        </Panel>
+
+        <Panel id="cfg-caixa" icon={Wallet} title="Caixa e estoque" desc="Avisos para o caixa não ficar esquecido nem com dinheiro demais, e o que fazer quando o produto acaba." className="scroll-mt-24 xl:col-span-2">
+          <div className="grid gap-3 text-sm md:grid-cols-3">
+            <label className={lbl}>Avisar caixa aberto há mais de (horas)
+              <input className={`${field} max-w-[200px]`} inputMode="numeric" value={maxHours} onChange={(e) => setMaxHours(e.target.value.replace(/\D/g, '').slice(0, 2))} />
+              <span className="font-normal text-[var(--color-text-muted)]">Em Vendas e caixas o supervisor vê o aviso e fecha o caixa que ficou aberto (com a contagem da gaveta).</span></label>
+            <label className={lbl}>Pedir sangria quando a gaveta passar de (R$ · 0 = não avisar)
+              <input className={`${field} max-w-[200px]`} inputMode="numeric" value={cashAlert} onChange={(e) => setCashAlert(maskMoney(e.target.value))} />
+              <span className="font-normal text-[var(--color-text-muted)]">O operador vê só "faça uma sangria", nunca o valor da gaveta.</span></label>
+            <label className="flex items-start justify-between gap-3 rounded-lg border border-[var(--color-border-card)] p-3"><span><b>Não vender produto sem estoque</b><span className="block text-xs text-[var(--color-text-secondary)]">Vale para os produtos com controle de estoque: acabou, o caixa recusa e some do totem. Desligado: vende e o estoque fica negativo (só avisa).</span></span>
+              <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={blockStock} onChange={(e) => setBlockStock(e.target.checked)} /></label>
           </div>
         </Panel>
 

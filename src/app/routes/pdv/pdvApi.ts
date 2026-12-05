@@ -7,14 +7,15 @@ export type PointKind = 'bilheteria' | 'quiosque' | 'estacionamento' | 'totem';
 export type ProductKind = 'produto' | 'day_use' | 'estacionamento' | 'recarga';
 export type PayMethod = 'dinheiro' | 'pix' | 'maquininha_debito' | 'maquininha_credito' | 'cartao_parque' | 'tef_debito' | 'tef_credito';
 
-export interface Point { id: string; name: string; kind: PointKind; is_active: boolean; position: number; totem_sources?: string[] | null; totem_products?: string[] | null }
+export interface Point { id: string; name: string; kind: PointKind; is_active: boolean; position: number; totem_sources?: string[] | null; totem_products?: string[] | null; kds_counter?: boolean }
 export interface Product { id: string; name: string; kind: ProductKind; category: string | null; price_cents: number; point_kinds: PointKind[]; is_active: boolean; position: number;
   point_ids?: string[] | null; sold_by_weight?: boolean; track_stock?: boolean; stock_qty?: number; code?: string | null; image_url?: string | null }
 export interface Settings { org_id: string; dayuse_daily_capacity: number | null; dayuse_days_ahead: number; tef_enabled: boolean; tef_agent_url: string; receipt_footer: string | null; updated_at?: string;
-  terms_sale?: string | null; terms_dayuse?: string | null; terms_parking?: string | null; terms_card?: string | null; terms_food?: string | null; cancel_pin_enabled?: boolean; cancel_max_minutes?: number; discount_needs_supervisor?: boolean; close_diff_limit_cents?: number }
+  terms_sale?: string | null; terms_dayuse?: string | null; terms_parking?: string | null; terms_card?: string | null; terms_food?: string | null; cancel_pin_enabled?: boolean; cancel_max_minutes?: number; discount_needs_supervisor?: boolean; close_diff_limit_cents?: number;
+  session_max_hours?: number; cash_alert_cents?: number; block_no_stock?: boolean }
 export interface Session { id: string; point_id: string; status: 'aberto' | 'fechado'; opened_by: string; opened_at: string; opening_cents: number; closed_at: string | null;
-  expected_cents: number | null; counted_cents: number | null; summary: Summary | null; notes: string | null }
-export interface Summary { opening_cents: number; cash_sales_cents: number; suprimento_cents: number; sangria_cents: number; expected_cash_cents: number;
+  expected_cents: number | null; counted_cents: number | null; summary: Summary | null; notes: string | null; force_closed?: boolean; closed_by?: string | null }
+export interface Summary { opening_cents: number; cash_sales_cents: number; suprimento_cents: number; sangria_cents: number; devolucao_cents?: number; expected_cash_cents: number;
   by_method: Partial<Record<PayMethod, number>>; sales: number; total_cents: number; canceled: number; counted_cents?: number; difference_cents?: number }
 export interface Sale { id: string; number: number; point_id: string; session_id: string; status: 'concluida' | 'cancelada'; subtotal_cents: number; discount_cents: number;
   total_cents: number; customer_name: string | null; customer_doc?: string | null; created_at: string; canceled_at: string | null; cancel_reason: string | null }

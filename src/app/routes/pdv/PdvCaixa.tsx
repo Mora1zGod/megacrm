@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Ban, Banknote, Calculator, Check, History, ReceiptText, Car, Clock, CreditCard, Layers, Loader2, Lock, Minus, Nfc, Plus, Printer, QrCode,
+  ArrowDownToLine, ArrowLeftRight, CalendarClock, DoorOpen, Undo2, ArrowUpFromLine, Ban, Banknote, Calculator, Check, History, ReceiptText, Car, Clock, CreditCard, Layers, Loader2, Lock, Minus, Nfc, Plus, Printer, QrCode,
   ScanQrCode, Search, ShoppingBasket, ShoppingCart, Store, Ticket, Trash2, UserRound, Wallet, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -18,8 +18,9 @@ import {
   brl, cardCode, cpfOk, db, kg, lineCents, fmtT, METHOD_LABEL, POINT_LABEL, rpc, tef, todayAcre,
   type CardInfo, type PayMethod, type Point, type Product, type Sale, type SaleResult, type Session, type Settings, type Summary,
 } from './pdvApi';
-import { printCashMove, printClosing, printPrefs, printSale } from './receipts';
+import { closingReport, printCashMove, printClosing, printPrefs, printSale, type ClosingReport } from './receipts';
 import { catIcon, Chip, ProductThumb } from './pdvUi';
+import { CashAlertBanner, ManualEntryDialog, RefundDialog, RescheduleDialog, StaleSessionBanner, useCashAlert } from './PdvProcessos';
 
 const field = 'h-10 w-full rounded-[var(--radius-control)] border border-[var(--color-border-card)] bg-[var(--color-surface)] px-3 text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--accent-primary)] focus:outline-none';
 const POINT_KEY = 'megacrm_pdv_point';
@@ -109,7 +110,11 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
   const [recarga, setRecarga] = useState<{ p: Product; code?: string } | null>(null);
   const [pay, setPay] = useState(false);
   const [troco, setTroco] = useState<number | null>(null);
-  const [dlg, setDlg] = useState<null | 'card' | 'move' | 'ticket' | 'close' | 'sales'>(null);
+  const [dlg, setDlg] = useState<null | 'card' | 'move' | 'ticket' | 'close' | 'sales' | 'entry'>(null);
+  // gaveta cheia: o banco responde só sim/não; confere de novo depois de cada venda, sangria ou devolução
+  const [cashTick, setCashTick] = useState(0);
+  const cashAlert = useCashAlert(session.id, cashTick);
+  const blockStock = !!settings?.block_no_stock;
   const ql = q.trim().toLowerCase();
   const shown = list.filter((p) => (!cat || (p.category ?? 'Outros') === cat) && (!ql || p.name.toLowerCase().includes(ql) || (p.code ?? '').toLowerCase().includes(ql)));
   const subtotal = cart.reduce((s, l) => s + (l.product.kind === 'recarga' ? l.amount_cents ?? 0 : lineCents(l.product.price_cents, l.qty, l.weight_g)), 0);
@@ -159,6 +164,8 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
+      <StaleSessionBanner session={session} settings={settings} onClose={() => setDlg('close')} />
+      {cashAlert && <CashAlertBanner onSangria={() => setDlg('move')} />}
       {tefPending && (
         <div role="alert" className="col-span-full flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-[#f59e0b] bg-[rgba(245,158,11,0.12)] p-3 text-sm">
           <b>Há um TEF aprovado sem confirmação</b> (NSU {tefPending.nsu}, {brl(tefPending.amount_cents)}). Confira se a venda dele foi gravada em "Vendas e caixas":
@@ -174,6 +181,7 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
           <ToolBtn icon={Nfc} label="Ler cartão" onClick={() => setDlg('card')} />
           <ToolBtn icon={ScanQrCode} label="Conferir QR" onClick={() => setDlg('ticket')} />
           {recargaProduct && <ToolBtn icon={Wallet} label="Recarga do cartão" onClick={() => setRecarga({ p: recargaProduct })} />}
+          {point.kind === 'bilheteria' && <ToolBtn icon={DoorOpen} label="Liberar entrada" onClick={() => setDlg('entry')} />}
           <ToolBtn icon={ArrowLeftRight} label="Sangria / suprimento" onClick={() => setDlg('move')} />
           <ToolBtn icon={Lock} label="Fechar caixa" onClick={() => setDlg('close')} />
         </div>
@@ -193,17 +201,18 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
         <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-3 overflow-auto pb-1 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
           {shown.map((p) => {
             const out = p.track_stock && (p.stock_qty ?? 0) <= 0;
+            const locked = out && blockStock;
             return (
               <li key={p.id}>
                 <div className="flex h-full flex-col rounded-2xl border border-[var(--color-border-card)] bg-[var(--color-surface)] p-3 transition hover:border-[var(--accent-primary)] hover:shadow-md">
-                  <button type="button" onClick={() => add(p)} className="flex flex-1 flex-col text-left" aria-label={`Adicionar ${p.name}`}>
+                  <button type="button" onClick={() => add(p)} disabled={locked} className="flex flex-1 flex-col text-left disabled:cursor-not-allowed disabled:opacity-50" aria-label={`Adicionar ${p.name}`}>
                     <span className="grid h-24 place-items-center"><ProductThumb p={p} size={88} /></span>
                     <span className="mt-2 line-clamp-2 text-sm font-semibold leading-tight text-[var(--color-text-primary)]">{p.name}</span>
                     <span className="mt-0.5 truncate text-xs text-[var(--color-text-muted)]">{p.category ?? KIND_SHORT[p.kind]}{p.code ? ` · Cód. ${p.code}` : ''}</span>
                     <span className="mt-1.5 text-base font-bold tabular-nums text-[var(--color-text-primary)]">{p.kind === 'recarga' ? 'Valor livre' : p.sold_by_weight ? `${brl(p.price_cents)}/kg` : brl(p.price_cents)}</span>
-                    {p.track_stock && <span className={`text-[11px] ${out ? 'font-semibold text-[var(--color-error)]' : (p.stock_qty ?? 0) < 24 ? 'text-[#b45309]' : 'text-[var(--color-text-muted)]'}`}>{out ? 'Sem estoque no sistema' : `Estoque: ${(p.stock_qty ?? 0).toLocaleString('pt-BR')}`}</span>}
+                    {p.track_stock && <span className={`text-[11px] ${out ? 'font-semibold text-[var(--color-error)]' : (p.stock_qty ?? 0) < 24 ? 'text-[#b45309]' : 'text-[var(--color-text-muted)]'}`}>{out ? (blockStock ? 'Esgotado' : 'Sem estoque no sistema') : `Estoque: ${(p.stock_qty ?? 0).toLocaleString('pt-BR')}`}</span>}
                   </button>
-                  <button type="button" onClick={() => add(p)} className="mt-2 inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[var(--accent-primary)] text-sm font-semibold text-[var(--accent-primary)] hover:bg-[var(--color-accent-subtle)]"><Plus className="h-4 w-4" />Adicionar</button>
+                  <button type="button" onClick={() => add(p)} disabled={locked} className="mt-2 inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[var(--accent-primary)] text-sm font-semibold text-[var(--accent-primary)] hover:bg-[var(--color-accent-subtle)] disabled:cursor-not-allowed disabled:opacity-40"><Plus className="h-4 w-4" />{locked ? 'Esgotado' : 'Adicionar'}</button>
                 </div>
               </li>
             );
@@ -277,15 +286,16 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
             payments, discount_cents: disc, ...(needDiscAuth && discAuth ? { discount_auth: discAuth.token } : {}),
             customer_name: custIsCpf ? null : customer.trim() || null, customer_doc: custIsCpf ? custDigits : null,
           })}
-          onDone={(r, m) => { setPay(false); saleDone(r, m, settings, setTroco); clear(); onClosed(); }} />
+          onDone={(r, m) => { setPay(false); saleDone(r, m, settings, setTroco); clear(); onClosed(); setCashTick((n) => n + 1); }} />
       )}
       {askDisc && <SupervisorAuth action="desconto" amountCents={disc} title={`Desconto de ${brl(disc)}`} onClose={() => setAskDisc(false)}
         onAuthorized={(token, by) => { setDiscAuth({ token, cents: disc, by }); setAskDisc(false); setPay(true); }} />}
       {troco != null && <TrocoDialog cents={troco} onClose={() => setTroco(null)} />}
       {dlg === 'sales' && <SessionSalesDialog session={session} settings={settings} onClose={() => setDlg(null)} />}
-      {dlg === 'card' && <CardDialog pointId={point.id} onClose={() => setDlg(null)} />}
-      {dlg === 'ticket' && <TicketCheckDialog onClose={() => setDlg(null)} />}
-      {dlg === 'move' && <CashMoveDialog session={session} point={point} onClose={() => setDlg(null)} />}
+      {dlg === 'card' && <CardDialog pointId={point.id} session={session} pointName={point.name} onRefunded={() => setCashTick((n) => n + 1)} onClose={() => setDlg(null)} />}
+      {dlg === 'ticket' && <TicketCheckDialog settings={settings} onClose={() => setDlg(null)} />}
+      {dlg === 'move' && <CashMoveDialog session={session} point={point} onClose={() => { setDlg(null); setCashTick((n) => n + 1); }} />}
+      {dlg === 'entry' && <ManualEntryDialog point={point} onClose={() => setDlg(null)} />}
       {dlg === 'close' && <CloseDialog session={session} point={point} onClose={() => setDlg(null)} onClosed={onClosed} />}
     </div>
   );
@@ -628,9 +638,10 @@ function SessionSalesDialog({ session, settings, onClose }: { session: Session; 
   );
 }
 
-function CardDialog({ pointId, onClose }: { pointId: string; onClose: () => void }) {
+function CardDialog({ pointId, session, pointName, onRefunded, onClose }: { pointId: string; session?: Session; pointName?: string; onRefunded?: () => void; onClose: () => void }) {
   const [code, setCode] = useState('');
   const [info, setInfo] = useState<CardInfo | null>(null);
+  const [refund, setRefund] = useState(false);
   // pdv_card_read: a consulta fica registrada (Central de Cartões → últimas leituras)
   const look = async () => { if (code.length === 10) try { setInfo(await rpc<CardInfo>('pdv_card_read', { p_code: code, p_point: pointId })); } catch (e) { toast.error((e as Error).message); } };
   return (
@@ -641,19 +652,23 @@ function CardDialog({ pointId, onClose }: { pointId: string; onClose: () => void
         {info && (!info.found ? <p>Cartão sem cadastro (nunca recebeu carga).</p> : (
           <div className="grid gap-2">
             <p className="text-2xl font-bold">{brl(info.balance_cents ?? 0)} {info.status === 'bloqueado' && <span className="text-sm text-[var(--color-error)]">bloqueado</span>}</p>
+            {session && (info.balance_cents ?? 0) > 0 && <Button variant="outline" onClick={() => setRefund(true)}><Undo2 className="h-4 w-4" />Devolver saldo ao cliente</Button>}
             <ul className="divide-y divide-[var(--color-border-soft,var(--color-border-card))] text-xs">
               {(info.moves ?? []).map((m, i) => <li key={i} className="flex justify-between py-1.5"><span>{new Date(m.at).toLocaleString('pt-BR', { timeZone: 'America/Rio_Branco' })} · {m.kind.replace('_', ' ')}</span><b className="tabular-nums">{brl(m.amount_cents)}</b></li>)}
             </ul>
           </div>
         ))}
       </div>
+      {refund && info?.found && session && <RefundDialog session={session} pointName={pointName ?? ''} card={info} onClose={() => setRefund(false)}
+        onDone={() => { setRefund(false); onRefunded?.(); void look(); }} />}
     </Dialog>
   );
 }
 
-export function TicketCheckDialog({ onClose }: { onClose: () => void }) {
+export function TicketCheckDialog({ onClose, settings = null }: { onClose: () => void; settings?: Settings | null }) {
   const [code, setCode] = useState('');
   const [res, setRes] = useState<{ ok: boolean; motivo?: string; kind?: string } | null>(null);
+  const [resched, setResched] = useState(false);
   const check = async () => {
     if (!/^\d{15}$/.test(code)) { toast.error('Código de 15 números.'); return; }
     try { setRes(await rpc('pdv_ticket_check', { p_code: code })); } catch (e) { toast.error((e as Error).message); }
@@ -664,7 +679,10 @@ export function TicketCheckDialog({ onClose }: { onClose: () => void }) {
         <input className={`${field} h-12 text-center font-mono text-lg`} inputMode="numeric" placeholder="Código do QR" value={code} autoFocus onChange={(e) => { setCode(e.target.value.replace(/\D/g, '').slice(0, 15)); setRes(null); }} onKeyDown={(e) => e.key === 'Enter' && void check()} />
         <Button onClick={() => void check()}>Conferir</Button>
         {res && <p className={`rounded-xl p-4 text-center text-lg font-bold ${res.ok ? 'bg-[rgba(34,197,94,0.14)] text-[var(--color-success)]' : 'bg-[rgba(239,68,68,0.12)] text-[var(--color-error)]'}`}>{res.ok ? `Liberado · ${res.kind === 'day_use' ? 'Day Use' : 'Estacionamento'}` : res.motivo}</p>}
+        {res && !res.ok && /^Vale só em/.test(res.motivo ?? '') && <Button variant="outline" onClick={() => setResched(true)}><CalendarClock className="h-4 w-4" />Trocar a data deste ingresso</Button>}
+        {!res && <button type="button" className="text-xs font-semibold text-[var(--accent-primary)] underline" onClick={() => setResched(true)}>Trocar a data de um ingresso (remarcar)</button>}
       </div>
+      {resched && <RescheduleDialog initialCode={code.length === 15 ? code : undefined} settings={settings} onClose={() => { setResched(false); setRes(null); }} />}
     </Dialog>
   );
 }
@@ -734,26 +752,8 @@ function CloseDialog({ session, point, onClose, onClosed }: { session: Session; 
     <Dialog open onClose={() => { if (done) onClosed(); onClose(); }} title={done ? 'Caixa fechado' : `Fechar caixa — ${point.name}`} widthClass="max-w-lg">
       {!s ? <Loader2 className="mx-auto h-6 w-6 animate-spin" /> : (
         <div className="grid gap-3 text-sm">
-          {done ? (<>
-            <div className="grid grid-cols-2 gap-2">
-              <Kpi label="Vendas" value={String(s.sales)} /><Kpi label="Total vendido" value={brl(s.total_cents)} />
-            </div>
-            <ul className="divide-y divide-[var(--color-border-soft,var(--color-border-card))] rounded-xl border border-[var(--color-border-card)] px-3">
-              {Object.entries(s.by_method).map(([m, c]) => <li key={m} className="flex justify-between py-2"><span>{METHOD_LABEL[m as PayMethod] ?? m}</span><b className="tabular-nums">{brl(c ?? 0)}</b></li>)}
-              {!Object.keys(s.by_method).length && <li className="py-2 text-[var(--color-text-muted)]">Nenhuma venda.</li>}
-            </ul>
-            <div className="rounded-xl bg-[var(--color-surface-hover)] p-3">
-              <p className="flex justify-between"><span>Fundo de troco</span><span className="tabular-nums">{brl(s.opening_cents)}</span></p>
-              <p className="flex justify-between"><span>+ Dinheiro das vendas</span><span className="tabular-nums">{brl(s.cash_sales_cents)}</span></p>
-              <p className="flex justify-between"><span>+ Suprimentos</span><span className="tabular-nums">{brl(s.suprimento_cents)}</span></p>
-              <p className="flex justify-between"><span>− Sangrias</span><span className="tabular-nums">{brl(s.sangria_cents)}</span></p>
-              <p className="mt-1 flex justify-between border-t border-[var(--color-border-card)] pt-1 font-semibold"><span>Dinheiro esperado na gaveta</span><span className="tabular-nums">{brl(s.expected_cash_cents)}</span></p>
-            </div>
-            <p className={`rounded-xl p-3 text-center text-base font-bold ${(done.difference_cents ?? 0) === 0 ? 'text-[var(--color-success)]' : 'text-[var(--color-error)]'}`}>
-              Contado {brl(done.counted_cents ?? 0)} · {(done.difference_cents ?? 0) === 0 ? 'caixa conferido' : diffTxt(done.difference_cents ?? 0)}
-            </p>
-            <Button variant="outline" onClick={() => void printClosing(session.id).catch((e) => toast.error((e as Error).message))}><Printer className="h-4 w-4" />Imprimir fechamento de novo</Button>
-          </>) : (<>
+          {done ? <ClosingView sessionId={session.id} /> : null}
+          {done ? null : (<>
             <div className="grid grid-cols-2 gap-2"><Kpi label="Vendas no caixa" value={String(s.sales)} /><Kpi label="Aberto com fundo de" value={brl(s.opening_cents)} /></div>
             <p className="rounded-xl bg-[var(--color-surface-hover)] p-3 text-xs text-[var(--color-text-secondary)]">Conte <b>todo o dinheiro da gaveta</b> (fundo + vendas em dinheiro + suprimentos − sangrias) e digite abaixo. O sistema confere sozinho e mostra o resultado depois de fechar.</p>
             <label className="text-xs text-[var(--color-text-secondary)]">Dinheiro contado na gaveta
@@ -773,6 +773,42 @@ function CloseDialog({ session, point, onClose, onClosed }: { session: Session; 
       {auth && need && <SupervisorAuth action="fechamento" title="Fechar o caixa" 
         onClose={() => setAuth(false)} onAuthorized={(t) => { setAuth(false); void close(t); }} />}
     </Dialog>
+  );
+}
+
+// Relatório do fechamento na tela (05/12/2026): o mesmo da impressão — dinheiro (esperado × contado), formas de pagamento e movimento.
+// Sem "total vendido" (o operador não precisa saber quanto o caixa vendeu).
+function ClosingView({ sessionId }: { sessionId: string }) {
+  const [c, setC] = useState<ClosingReport | null>(null);
+  useEffect(() => { void closingReport(sessionId).then(setC).catch((e) => toast.error((e as Error).message)); }, [sessionId]);
+  if (!c) return <Loader2 className="mx-auto h-6 w-6 animate-spin" />;
+  const diff = c.counted_cents != null ? c.counted_cents - c.expected_cents : 0;
+  const Row = ({ l, v, b }: { l: string; v: string; b?: boolean }) => <p className={`flex justify-between gap-3 ${b ? 'font-semibold' : ''}`}><span>{l}</span><span className="tabular-nums">{v}</span></p>;
+  return (
+    <div className="grid gap-3">
+      <p className={`rounded-xl p-3 text-center text-base font-bold ${diff === 0 ? 'bg-[rgba(34,197,94,0.12)] text-[var(--color-success)]' : 'bg-[rgba(239,68,68,0.1)] text-[var(--color-error)]'}`}>
+        {diff === 0 ? 'Caixa conferido, sem diferença' : `${diff > 0 ? 'Sobra' : 'Falta'} de ${brl(Math.abs(diff))}`}</p>
+      <section className="grid gap-0.5 rounded-xl bg-[var(--color-surface-hover)] p-3">
+        <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">Dinheiro na gaveta</p>
+        <Row l="Fundo de troco" v={brl(c.opening_cents)} /><Row l="+ Vendas em dinheiro" v={brl(c.cash_sales_cents)} />
+        {c.suprimento_cents > 0 && <Row l="+ Suprimentos" v={brl(c.suprimento_cents)} />}{c.sangria_cents > 0 && <Row l="− Sangrias" v={brl(c.sangria_cents)} />}
+        {c.devolucao_cents > 0 && <Row l="− Devoluções de saldo" v={brl(c.devolucao_cents)} />}
+        <div className="mt-1 border-t border-[var(--color-border-card)] pt-1"><Row l="Esperado" v={brl(c.expected_cents)} b /><Row l="Contado" v={brl(c.counted_cents ?? 0)} b /></div>
+      </section>
+      <section className="grid gap-0.5 rounded-xl border border-[var(--color-border-card)] p-3">
+        <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">Recebido por forma de pagamento</p>
+        {c.by_method.length ? c.by_method.map(([m, v]) => <Row key={m} l={METHOD_LABEL[m as PayMethod] ?? m} v={brl(v)} />) : <p className="text-[var(--color-text-muted)]">Nenhum recebimento.</p>}
+      </section>
+      <section className="grid gap-0.5 rounded-xl border border-[var(--color-border-card)] p-3">
+        <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">Movimento</p>
+        <Row l="Vendas concluídas" v={String(c.sales)} />
+        <Row l="Cancelamentos" v={c.canceled.n ? `${c.canceled.n} · ${brl(c.canceled.cents)}` : '0'} />
+        {c.discounts.n > 0 && <Row l="Descontos" v={`${c.discounts.n} · ${brl(c.discounts.cents)}`} />}
+        {c.recargas_cents > 0 && <Row l="Recargas de cartão" v={brl(c.recargas_cents)} />}
+        {c.day_use > 0 && <Row l="Ingressos Day Use" v={String(c.day_use)} />}{c.parking > 0 && <Row l="Tickets de estacionamento" v={String(c.parking)} />}
+      </section>
+      <Button variant="outline" onClick={() => void printClosing(sessionId).catch((e) => toast.error((e as Error).message))}><Printer className="h-4 w-4" />Imprimir de novo (2ª via)</Button>
+    </div>
   );
 }
 

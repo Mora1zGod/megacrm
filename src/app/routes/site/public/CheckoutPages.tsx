@@ -25,6 +25,7 @@ async function lookupCepFast(cep: string) {
 }
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Signature } from './Signature';
 import { ArrowLeft, ArrowRight, CalendarDays, Check, CircleCheck, Clock, Copy, CreditCard, FileText, IdCard, Loader2, Lock, Mail, Pencil, Phone, QrCode, RefreshCw, ScanFace, Share2, ShieldCheck, UserRound, Users, X } from 'lucide-react';
 import { lookupCep } from '@/lib/cnpj-lookup';
 import {
@@ -79,7 +80,7 @@ export function DadosPage({ base, data, content }: { base: string; data: SiteDat
   const { draft, plan, price } = useDraftPlan(data);
   const [h, setH] = useState<Holder>(() => ({ ...EMPTY, ...(draft?.holder ?? {}) }));
   const [touched, setTouched] = useState(false);
-  if (!draft || !plan || !price) return <Navigate to={`${base}#simular`} replace />;
+  if (!draft || !plan || !price) return <Navigate to={`${base}/#simular`} replace />;
   const card = draft.method === 'card' || (draft.method === 'carne' && draft.carne_entry === 'card');
   // veio do "Confira" (ex.: trocou para cartão e falta o endereço): o Voltar volta para lá e dá para desistir do cartão
   const fromConfira = new URLSearchParams(window.location.search).get('de') === 'confira';
@@ -121,7 +122,7 @@ export function DadosPage({ base, data, content }: { base: string; data: SiteDat
   return (
     <CheckoutShell step={2} wide>
       <div className="relative rounded-[1.75rem] border border-[#d3e2f0] bg-white px-4 pb-4 pt-3 shadow-[0_20px_50px_-28px_rgba(10,35,80,0.55)] sm:rounded-[2rem] sm:p-8">
-        <button type="button" aria-label="Voltar" title="Voltar" onClick={() => { saveDraft({ ...draft, holder: h }); nav(fromConfira ? `${base}/comprar/confira` : `${base}#simular`); }}
+        <button type="button" aria-label="Voltar" title="Voltar" onClick={() => { saveDraft({ ...draft, holder: h }); nav(fromConfira ? `${base}/comprar/confira` : `${base}/#simular`); }}
           className="absolute left-2.5 top-2.5 grid h-9 w-9 place-items-center rounded-full text-[#1b5fc8] hover:bg-[#eef4fc] sm:left-6 sm:top-6 sm:h-auto sm:w-auto sm:gap-1.5 sm:rounded-none sm:text-sm sm:font-semibold sm:hover:bg-transparent sm:hover:underline">
           <span className="flex items-center gap-1.5"><ArrowLeft className="h-5 w-5 sm:h-4 sm:w-4" /><span className="hidden sm:inline">Voltar</span></span>
         </button>
@@ -190,11 +191,12 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
     return m === 'card' && pay.card ? 'card' : pay.pix ? 'pix' : 'card';
   });
   const [accept, setAccept] = useState(false);
+  const [acceptAt, setAcceptAt] = useState<Date | null>(null);
   const captcha = useCaptcha(data.captcha);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [dlg, setDlg] = useState<'docs' | 'decl' | null>(null);
-  if (!draft || !plan || !price) return <Navigate to={`${base}#simular`} replace />;
+  if (!draft || !plan || !price) return <Navigate to={`${base}/#simular`} replace />;
   if (!draft.holder) return <Navigate to={`${base}/comprar/dados`} replace />;
   const h = draft.holder;
   const carne = isCarne && pay.carne ? carneSplit(price.price_cents, pay.carne.entry_pct, pay.carne.installments) : null;
@@ -247,7 +249,7 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
           <section className="rounded-[1.5rem] border border-[#d3e2f0] p-5">
             <p className="mb-3 flex items-center justify-between gap-3">
               <span className="rotulo-secao text-[#1b5fc8]">Plano e pagamento</span>
-              <Link className="inline-flex items-center gap-1 text-xs font-bold text-[#1b5fc8] hover:underline" to={`${base}#simular`}><Pencil className="h-3 w-3" />Corrigir</Link>
+              <Link className="inline-flex items-center gap-1 text-xs font-bold text-[#1b5fc8] hover:underline" to={`${base}/#simular`}><Pencil className="h-3 w-3" />Corrigir</Link>
             </p>
             <ul className="flex flex-col gap-3">
               <li className="flex items-start justify-between gap-4">
@@ -297,9 +299,12 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
               {ck.decl_body && <DocRow icon={<ShieldCheck className="h-5 w-5" />} title={ck.decl_title} text={ck.decl_text} label="Ver declarações" onClick={() => setDlg('decl')} />}
             </div>
             <label className={`flex cursor-pointer items-start gap-3 rounded-[1.5rem] border-2 px-4 py-3.5 transition-colors sm:px-5 ${accept ? 'border-[#1b5fc8]/50 bg-[#1b5fc8]/5' : 'border-[#d3e2f0] bg-white'}`}>
-              <input type="checkbox" checked={accept} onChange={(e) => { setAccept(e.target.checked); setErr(null); }} className="mt-0.5 h-5 w-5 shrink-0 accent-[#1b5fc8]" />
+              <input type="checkbox" checked={accept} onChange={(e) => { setAccept(e.target.checked); setAcceptAt(e.target.checked ? new Date() : null); setErr(null); }} className="mt-0.5 h-5 w-5 shrink-0 accent-[#1b5fc8]" />
               <span className="text-sm leading-snug text-[#0a2350]">{fill(ck.accept_text, tok) ?? ck.accept_text}</span>
             </label>
+            {/* assinatura eletrônica (05/12/2026, igual à da Atualização do plano): aparece assinada ao marcar o aceite; o servidor grava data, IP e versões */}
+            <Signature name={h?.name ?? ''} signed={accept} when={acceptAt ? acceptAt.toLocaleString('pt-BR', { timeZone: 'America/Rio_Branco', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(',', ' às') : null}
+              ip={null} code={null} foot="IP e código registrados ao pagar" />
             {err && <p role="alert" className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm font-semibold text-[#b53a1d]">{err}</p>}
             <div>
               {captcha.node}
@@ -314,7 +319,7 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
       {dlg && (
         <Dialog title={dlg === 'docs' ? ck.docs_title : ck.decl_title} onClose={() => setDlg(null)} flush={dlg === 'docs'}>
           {dlg === 'docs' ? (
-            <DocsViewer plan={plan} people={draft.people} total={price.price_cents} holder={h} regimento={regimentoOn ? content.regimento : null} privacidade={privOn ? content.privacidade : null} base={base} onDone={() => setDlg(null)} />
+            <DocsViewer plan={plan} people={draft.people} total={price.price_cents} holder={h} regimento={regimentoOn ? content.regimento : null} privacidade={privOn ? content.privacidade : null} base={base} />
           ) : (
             <div className="space-y-3 text-sm leading-relaxed text-[#12243d]/80">
               {(fill(ck.decl_body, tok) ?? ck.decl_body).split(/\n\s*\n/).map((par, i) => {
@@ -368,11 +373,10 @@ function mobileDoc(html: string): string {
   return out.replace('</head>', `<style>${DOC_MOBILE_CSS}</style></head>`);
 }
 
-// Ordem (05/12/2026, pedido do Gabriel): 1 Regimento → 2 Privacidade → 3 Contrato, sempre abrindo no primeiro; "Próximo" leva ao seguinte.
-function DocsViewer({ plan, people, total, holder, regimento, privacidade, onDone }: {
+// Ordem (05/12/2026, pedido do Gabriel): 1 Regimento → 2 Privacidade → 3 Contrato, sempre abrindo no primeiro; troca pelas abas (sem "Próximo").
+function DocsViewer({ plan, people, total, holder, regimento, privacidade }: {
   plan: SitePlan; people: number; total: number; holder: NonNullable<ReturnType<typeof loadDraft>>['holder'];
   regimento: { title: string; body: string } | null; privacidade: { title: string; version: string; published: string; body: string; subtitle?: string; header_right?: string; footer?: string } | null; base: string;
-  onDone: () => void;
 }) {
   const tabs = [
     regimento && { k: 'regimento', l: 'Regimento Interno', s: 'Regimento' },
@@ -382,8 +386,6 @@ function DocsViewer({ plan, people, total, holder, regimento, privacidade, onDon
   const [tab, setTab] = useState(tabs[0].k);
   const [seen, setSeen] = useState<Set<string>>(() => new Set([tabs[0].k]));
   const go = (k: string) => { setTab(k); setSeen((x) => new Set(x).add(k)); };
-  const idx = tabs.findIndex((t) => t.k === tab);
-  const next = tabs[idx + 1];
   const html = useMemo(() => {
     const t = plan.contract_template;
     if (!t || !holder) return null;
@@ -421,13 +423,7 @@ function DocsViewer({ plan, people, total, holder, regimento, privacidade, onDon
       {tab === 'privacidade' && privacidade && (/^## /m.test(privacidade.body)
         ? <iframe title="Política de privacidade" sandbox="" srcDoc={mobileDoc(renderPolicyHtml(privacidade))} className={DOC_FRAME} />
         : <div className={DOC_TEXT}><p className="mb-3 font-bold text-[#0a2350]">{privacidade.title}</p>{privacidade.body}</div>)}
-      <div className="flex shrink-0 items-center justify-between gap-3 max-sm:px-3 max-sm:py-2.5 max-sm:pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:mt-3">
-        <p className="min-w-0 text-xs leading-snug text-[#12243d]/55"><span className="sm:hidden">Sua via fica no Portal do Associado.</span><span className="hidden sm:inline">A via do contrato fica no Portal do Associado depois da compra.</span></p>
-        <button type="button" onClick={() => (next ? go(next.k) : onDone())}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#1b5fc8] px-4 py-2.5 text-sm font-bold text-white">
-          {next ? <>Próximo: {next.s}<ArrowRight className="h-4 w-4" /></> : <>Li os documentos<Check className="h-4 w-4" /></>}
-        </button>
-      </div>
+      <p className="shrink-0 text-xs leading-snug text-[#12243d]/55 max-sm:px-3 max-sm:py-2 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:mt-3">A via do contrato fica no Portal do Associado depois da compra.</p>
     </div>
   );
 }
@@ -616,7 +612,7 @@ export function PedidoPage({ base, slug, data, content, tokensFor }: { base: str
           <h1 className="mt-4 font-display text-2xl font-bold text-[#0a2350]">Pedido {order.code}</h1>
           <p className="mt-2 text-sm text-[#12243d]/65">{label} · {brl(order.amount_cents)}{order.carne ? ` (entrada do carnê; depois ${order.carne.n}x de ${brl(order.carne.each)} pelo Portal)` : ''}</p>
           <p className="mt-4 text-sm text-[#12243d]/70">Este pedido não está mais aguardando pagamento.</p>
-          <Link to={`${base}#simular`} className={`mt-6 ${btnYellow}`}>Fazer um novo pedido<ArrowRight className="h-4 w-4" /></Link>
+          <Link to={`${base}/#simular`} className={`mt-6 ${btnYellow}`}>Fazer um novo pedido<ArrowRight className="h-4 w-4" /></Link>
         </Card>
       </CheckoutShell>
     );

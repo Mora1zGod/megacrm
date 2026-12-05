@@ -4,11 +4,12 @@
 // assinatura eletrônica (nome, data, IP e código do aceite). Aparece enquanto faltar dado ou o aceite.
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
-  ArrowLeft, ArrowRight, CalendarDays, ChevronRight, CircleCheck, ExternalLink, FileText, Info, Loader2, Lock, LogOut, Monitor, ShieldCheck, Undo2, UserRound,
+  ArrowLeft, ArrowRight, ChevronRight, CircleCheck, ExternalLink, FileText, Info, Loader2, Lock, LogOut, ShieldCheck, Undo2, UserRound,
 } from 'lucide-react';
 import { ProtectedPdf, clampZoom } from '@/components/doc-viewer/DocViewer';
 import { lookupCep } from '@/lib/cnpj-lookup';
 import { dateOk, maskCep, maskDate, UFS } from '../siteApi';
+import { Signature } from '../public/Signature';
 
 type Resp<T> = ({ ok: true } & T) | { ok: false; error: string; status: number };
 export type PortalApi = <T>(body: Record<string, unknown>) => Promise<Resp<T>>;
@@ -87,24 +88,6 @@ function Locked({ label, value, small }: { label: string; value: string; small?:
 }
 function Editable({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
   return <label className={`grid gap-1 text-[13px] font-semibold text-[#12243d] ${className}`}>{label}{children}</label>;
-}
-
-function Signature({ name, signed, when, ip, code }: { name: string; signed: boolean; when: string | null; ip: string | null; code: string | null }) {
-  return (
-    <div className={`grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] items-center gap-2.5 rounded-2xl border p-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] sm:gap-3 sm:p-3 ${signed ? 'border-[#9fdcb1] bg-[#f5fcf7]' : 'border-[#d3e2f0] bg-white'}`}>
-      <div className={`grid min-h-[56px] place-items-center rounded-xl bg-[#f1f5fa] px-2 sm:min-h-[86px] sm:px-3 ${signed ? '' : 'opacity-40'}`}>
-        <span className="text-center text-[21px] leading-none text-[#0a2350] sm:text-[30px]" style={{ fontFamily: 'AmaiScript, cursive' }}>{name.toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase())}</span>
-      </div>
-      <div className="grid min-w-0 gap-0.5 border-l border-[#e1eaf5] pl-2.5 text-[12px] text-[#12243d] sm:gap-1 sm:pl-4 sm:text-[13px]">
-        <p className="text-[13px] font-bold text-[#0a2350] sm:text-[15px]">Assinatura eletrônica</p>
-        {signed ? <span className="inline-flex w-fit items-center gap-1 rounded-full bg-[#e3f7e9] px-2 py-0.5 text-[12px] font-bold text-[#1e7a35]"><CircleCheck className="h-4 w-4" />Assinado</span>
-          : <span className="inline-flex w-fit items-center gap-1 rounded-full bg-[#eef2f7] px-2 py-0.5 text-[12px] font-semibold text-[#5b6478]">Aguardando o aceite</span>}
-        <p className="font-bold uppercase">{name}</p>
-        {when && <p className="flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5 shrink-0" />{when}</p>}
-        <p className="flex items-start gap-1 break-all text-[10.5px] leading-tight text-[#5b6478] sm:text-[12px]"><Monitor className="h-3.5 w-3.5 shrink-0" />IP: {ip ?? '—'} · Código: {code ?? 'gerado ao confirmar'}</p>
-      </div>
-    </div>
-  );
 }
 
 export function PlanUpdateScreen({ api, onDone, onLogout }: { api: PortalApi; onDone: () => void; onLogout: () => void }) {

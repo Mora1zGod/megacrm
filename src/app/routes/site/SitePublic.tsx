@@ -119,10 +119,10 @@ export default function SitePublic({ hostSlug }: { hostSlug?: string } = {}) {
       <Routes>
         <Route index element={prime} />
         <Route path="amai-prime" element={page('amai_prime', prime)} />
-        <Route path="comprar" element={<Navigate to={`${base}#simular`} replace />} />
+        <Route path="comprar" element={<Navigate to={`${base}/#simular`} replace />} />
         <Route path="comprar/dados" element={<DadosPage base={base} data={data} content={content} />} />
         <Route path="comprar/confira" element={<ConfiraPage base={base} slug={slug} data={data} content={content} tokensFor={tokensFor} />} />
-        <Route path="comprar/:planId" element={<Navigate to={`${base}#simular`} replace />} />
+        <Route path="comprar/:planId" element={<Navigate to={`${base}/#simular`} replace />} />
         <Route path="pedido/:code" element={<PedidoPage base={base} slug={slug} data={data} content={content} tokensFor={tokensFor} />} />
         <Route path="minhas-compras" element={<MinhasComprasPage base={base} slug={slug} captchaKey={data.captcha} />} />
         <Route path="retorno" element={<RetornoPage base={base} />} />
