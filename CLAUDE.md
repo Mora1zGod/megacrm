@@ -1732,3 +1732,8 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - RG OPCIONAL no portal (05/12/2026, Gabriel: "tem locais que agora é só CPF"): `profileMissing` não conta mais o RG (não gera
   `profile_pending`), `validateHolder` só confere o RG se ele vier preenchido (≥ 4 letras/números) e grava NULL quando vazio; sem RG o órgão
   emissor é descartado. Tela: "RG (se tiver)" / "Órgão emissor (se tiver)", travado mostra "Não informado". No PDF a linha do RG fica em branco.
+- Simulador do site redesenhado (05/12/2026, modelos do Gabriel; `PrimePage` → `Contratacao`): ABRE EM 4 PESSOAS (`BEST_PEOPLE`, estratégia
+  de venda; sem preço p/ 4 cai no menor) com o selo "Melhor custo-benefício" nessa opção. Computador: painel azul com pílulas brancas (escolhida =
+  azul com borda amarela, "(N pessoas)" e ✓), cartão branco: Plano selecionado + "Continuar com N pessoas" | Pix · Cartão / Carnê · "Por que é o
+  melhor custo-benefício?". Celular: cartões 3×2 (escolhida laranja), resumo com "12x de" | Total, formas (Cartão, Pix, Carnê) e o botão.
+  Rascunho com outra quantidade (voltou da etapa 2) continua valendo. Teste: `pw/pw_sim2.js`.
