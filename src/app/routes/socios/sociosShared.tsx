@@ -44,7 +44,8 @@ export interface Addendum {
 }
 export const ADDENDUM_COLS = 'id, plan_id, title, version_label, status, cedente_name, cedente_cnpj, holder_cents, dependent_cents, fixed_months, adjust_pct, adjust_approved, charge_start_rule, phase1_opened_on, pending_clauses, cleared_clauses, legal_notes, document_id, approved_at, published_at, revoked_at, created_at, updated_at';
 export interface SocDoc { id: string; kind: string; title: string; version_label?: string | null; path: string; sha256: string; size_bytes: number | null; mime: string | null; uploaded_by: string | null; uploaded_at: string; deleted_at: string | null; dependent_id?: string | null; delete_reason?: string | null }
-export interface Acceptance { id: string; member_id: string; addendum_id: string; accepted_at: string; method: string; evidence: string; addendum_version: string | null; addendum_sha256: string | null; dependents_validated: number; registered_by: string | null; created_at: string; revoked_at: string | null; revoke_reason: string | null }
+export interface Acceptance { id: string; member_id: string; addendum_id: string; accepted_at: string; method: string; evidence: string; addendum_version: string | null; addendum_sha256: string | null; dependents_validated: number; registered_by: string | null; created_at: string; revoked_at: string | null; revoke_reason: string | null;
+  signature_code?: string | null; sign_ip?: string | null; sign_user_agent?: string | null; sign_auth?: string | null; accept_text?: string | null; passport?: string | null; presented_sha256?: string | null; signed_sha256?: string | null; document_id?: string | null }
 // O CPF do titular NÃO vem na leitura da tabela (privilégio de coluna): só mascarado na lista ou pelo soc_member_cpf.
 export interface Member {
   id: string; titulo: string | null; plan_id: string | null;

@@ -1704,3 +1704,16 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - Site (05/12/2026): voltar das etapas vai para `${base}/#simular` (com base vazia em loja.amaipark.com, `#simular` ficava na mesma página);
   documentos do checkout sem "Próximo" (troca pelas abas Regimento → Privacidade → Contrato); quadro de assinatura eletrônica
   (`site/public/Signature.tsx`, o mesmo da Atualização do plano) aparece ao marcar o aceite no "Confira e pague".
+- Atualização do plano com assinatura eletrônica (05/12/2026, roteiro do Gabriel; `20261205050000_portal_assinatura_eletronica.sql`,
+  `portal-associado` + `sign-addendum.ts`, tela `site/portal/PlanUpdate.tsx`): tela única (cabe em 390×720) com nome, CPF (travados),
+  nascimento, RG/órgão, endereço com complemento (`soc_members.address_complement`), celular e e-mail — falta = aberto; "Corrigir" abre o resto.
+  Infinity: "Visualizar documento completo" (`addendum_doc` com `holder` = dados da TELA, devolve sha256), declaração desmarcada (texto fixo
+  `ACCEPT_TEXT`, igual no servidor), "Confirmar e assinar eletronicamente" → `sign_start` (valida, manda código de uso único `portal_otps`
+  purpose 'assinatura' ao contato JÁ validado, devolve presented_sha256) → `sign_confirm` (confere código e que o PDF montado tem o MESMO sha;
+  grava o cadastro; `signAddendum` põe quadro no espaço do CESSIONÁRIO(A) da pág. 6 do v21 + data + carimbo no rodapé de todas as páginas +
+  página "Relatório de evidências"; sobe em `whatsapp-hub-socios/<org>/socios/<id>/atualizacao-plano-assinada-<acc>.pdf` (sem upsert),
+  `soc_member_documents` kind aditivo_assinado, `soc_addendum_acceptances` com signature_code/sign_ip/sign_user_agent/sign_auth/accept_text/
+  passport/presented_sha256/signed_sha256 — travados pelo trigger `zz_soc_acceptance_sig_lock`). Modo equipe recusado em sign_*/profile_save/
+  addendum_decline. `addendum_accept` (pop-up sem código) desativado (410). "Não quero aderir agora" = `addendum_decline` (addendum_status
+  'recusado'; o portal não pede mais; Documentos mostra "Atualização do plano" para aderir depois). Documentos mostra a via assinada
+  (`doc_url` kind 'aditivo', só se o SHA-256 do arquivo bater). CRM: aba Aceites mostra a trilha. Teste: `pw/pw_plan3.js`.

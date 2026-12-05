@@ -355,6 +355,7 @@ function Account({ slug, token, logo, base, portalBase, onSignOut, onToken }: { 
       </div>
       {/* 1º acesso: "Atualização do plano" — completa o que falta no cadastro (nascimento/endereço) e, no Infinity, o aceite do termo */}
       {(me?.profile_pending || me?.addendum_pending) && <PlanUpdateScreen api={api} onLogout={() => void logout()} onDone={() => setMe((x) => (x ? { ...x, profile_pending: false, addendum_pending: false } : x))} />}
+      <PlanUpdateListener onOpen={() => setMe((x) => (x ? { ...x, addendum_pending: true } : x))} />
       <BottomNav portalBase={portalBase} active={active} me={me} passports={passports} current={current} switching={switching} onSwitch={switchTo} onLogout={logout} />
       </main>
       </div>
@@ -1566,6 +1567,7 @@ function Pagamentos({ api }: { api: Api }) {
 // impressão bloqueada dentro do documento (Ctrl+P no quadro sai em branco)
 const noPrint = (html: string) => html.replace('</head>', '<style>@media print{html,body{display:none!important}}*{-webkit-user-select:none;user-select:none}</style></head>');
 type PortalDoc = { kind: string; title: string; description: string };
+const PLAN_UPDATE_EVENT = 'amai:plan-update';
 // Visualizar documento do portal (sem baixar, sem imprimir, sem outra aba) — usado na tela Documentos e no quadro do Início
 function useDocOpener(api: Api) {
   const [err, setErr] = useState<string | null>(null);
@@ -1577,6 +1579,8 @@ function useDocOpener(api: Api) {
   type DocResp = { url?: string; title?: string; pdf?: string; doc?: { title: string; subtitle?: string; version?: string; body: string; header_right?: string; footer?: string };
     contract?: { template: Pick<DocTemplate, 'title' | 'subtitle' | 'blocks' | 'version' | 'version_label' | 'status' | 'kind'>; vars: Record<string, string>; deps: Dependent[]; footer: string } };
   const open = async (kind: string) => {
+    // quem não aderiu: "Atualização do plano" em Documentos abre a tela de conferir e assinar
+    if (kind === 'atualizacao') { window.dispatchEvent(new Event(PLAN_UPDATE_EVENT)); return; }
     setBusy(kind); setErr(null);
     const r = await api<DocResp>({ action: 'doc_url', kind });
     setBusy(null);
@@ -1652,4 +1656,10 @@ function Documentos({ api, base }: { api: Api; base: string }) {
       {viewer.node}
     </Panel>
   );
+}
+
+// "Atualização do plano" aberta a partir de Documentos (quem escolheu não aderir antes)
+function PlanUpdateListener({ onOpen }: { onOpen: () => void }) {
+  useEffect(() => { const f = () => onOpen(); window.addEventListener(PLAN_UPDATE_EVENT, f); return () => window.removeEventListener(PLAN_UPDATE_EVENT, f); }, [onOpen]);
+  return null;
 }

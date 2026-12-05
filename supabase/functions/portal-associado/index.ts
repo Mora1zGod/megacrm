@@ -129,7 +129,7 @@ async function findMember(db: Db, org: string, cpf: string): Promise<Member | nu
 }
 
 // ---------------------------------------------------------------- envio do código
-async function sendCode(db: Db, site: Site, m: Member, code: string, emailOnly = false): Promise<'whatsapp' | 'email'> {
+async function sendCode(db: Db, site: Site, m: Member, code: string, emailOnly = false, purpose = 'login'): Promise<'whatsapp' | 'email'> {
   const phone = digits(m.holder_phone);
   if (!emailOnly && phone.length >= 10) {
     try {
@@ -168,10 +168,12 @@ async function sendCode(db: Db, site: Site, m: Member, code: string, emailOnly =
   }
   if (m.holder_email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m.holder_email)) {
     const mail = brandMail({
-      orgName: site.org.name, logoUrl: site.org.logo_url, title: 'Seu código de acesso',
-      paragraphs: [`Olá, ${firstName(m.holder_name)}!`, `Seu código para entrar no Portal do Associado é **${code}**.`, `Ele vale por ${OTP_MIN} minutos. Não passe esse código para ninguém — a equipe do parque nunca pede.`],
+      orgName: site.org.name, logoUrl: site.org.logo_url, title: purpose === 'assinatura' ? 'Código para assinar' : 'Seu código de acesso',
+      paragraphs: [`Olá, ${firstName(m.holder_name)}!`,
+        purpose === 'assinatura' ? `Seu código para assinar eletronicamente a atualização do plano é **${code}**.` : `Seu código para entrar no Portal do Associado é **${code}**.`,
+        `Ele vale por ${OTP_MIN} minutos. Não passe esse código para ninguém — a equipe do parque nunca pede.`],
     });
-    const r = await sendSystemMail(m.org_id, { to: m.holder_email, subject: `${code} é seu código de acesso — ${site.org.name}`, html: mail.html, text: mail.text });
+    const r = await sendSystemMail(m.org_id, { to: m.holder_email, subject: `${code} é seu código ${purpose === 'assinatura' ? 'para assinar' : 'de acesso'} — ${site.org.name}`, html: mail.html, text: mail.text });
     if (r.ok) return 'email';
   }
   throw new PortalError('Não conseguimos enviar o código agora. Fale com a Central de Atendimento.', 503);
@@ -181,7 +183,7 @@ const hasEmail = (m: Member) => !!m.holder_email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 const RESEND_MIN = 5;   // novo código só depois de 5 min; antes disso vale o mesmo (pedido do Gabriel, 03/12/2026)
 // quando o associado pode pedir outro código: conta no SERVIDOR a partir do envio (sair e entrar de novo na tela não zera a espera)
 const resendAt = (createdAt: string) => new Date(Date.parse(createdAt) + RESEND_MIN * 60_000).toISOString();
-async function newOtp(db: Db, site: Site, m: Member, purpose: 'login' | 'set_password', ip: string | null, emailOnly = false) {
+async function newOtp(db: Db, site: Site, m: Member, purpose: 'login' | 'set_password' | 'assinatura', ip: string | null, emailOnly = false) {
   // pediu de novo antes de 5 min: devolve o mesmo pedido (não manda outro código — evita spam no WhatsApp do associado)
   const { data: recent } = await db.from('portal_otps').select('id, channel, created_at').eq('member_id', m.id).eq('purpose', purpose).is('used_at', null)
     .lt('attempts', 5).gte('created_at', minutesAgo(RESEND_MIN)).order('created_at', { ascending: false }).limit(1);
@@ -190,7 +192,7 @@ async function newOtp(db: Db, site: Site, m: Member, purpose: 'login' | 'set_pas
   const n = new DataView(randomBytes(4).buffer).getUint32(0) % 1_000_000;
   const code = String(n).padStart(6, '0');
   const id = crypto.randomUUID();
-  const channel = await sendCode(db, site, m, code, emailOnly);
+  const channel = await sendCode(db, site, m, code, emailOnly, purpose);
   await db.from('portal_otps').update({ used_at: new Date().toISOString() }).eq('member_id', m.id).eq('purpose', purpose).is('used_at', null);
   const { error } = await db.from('portal_otps').insert({
     id, org_id: m.org_id, member_id: m.id, purpose, code_hash: await sha256hex(`${id}:${code}`), channel,
@@ -378,58 +380,109 @@ async function infinityAddendum(db: Db, m: Member): Promise<{ id: string; accept
   return { id: ad.id, accepted: !!(acc ?? []).length };
 }
 
-// registra o aceite eletrônico do aditivo (usado pelo pop-up e pela atualização do plano); devolve o aceite (id, data) ou null se falhou
-async function acceptAddendum(db: Db, m: Member, addendumId: string, doc: { version: unknown; sha256: unknown }, ip: string | null, ua: string) {
-  const { data: ins, error: ae } = await db.from('soc_addendum_acceptances').insert({
-    org_id: m.org_id, member_id: m.id, addendum_id: addendumId, accepted_at: new Date().toISOString(), method: 'aceite_eletronico',
-    evidence: `Aceite no Portal do Associado — IP ${ip ?? '?'} — ${ua.slice(0, 300) || 'navegador não informado'}`.slice(0, 500),
-    addendum_version: doc.version, addendum_sha256: doc.sha256,
-  }).select('id, accepted_at').maybeSingle();
-  let acc = ins as { id: string; accepted_at: string } | null;
-  if (ae) {
-    if (!/duplicate|unique/i.test(ae.message)) { console.error(JSON.stringify({ event: 'addendum_accept_failed', message: ae.message.slice(0, 200) })); return null; }
-    const { data: ex } = await db.from('soc_addendum_acceptances').select('id, accepted_at').eq('member_id', m.id).eq('addendum_id', addendumId).is('revoked_at', null).limit(1).maybeSingle();
-    acc = ex as typeof acc;
-  }
-  await db.from('soc_members').update({ addendum_status: 'aceito' }).eq('id', m.id).then(() => null, () => null);
-  await event(db, m.org_id, m.id, 'aditivo_aceito', true, ip, null, { versao: doc.version });
-  return acc ?? { id: '', accepted_at: new Date().toISOString() };
-}
-
-// Atualização do plano (04/12/2026, modelo do Gabriel): tela única no 1º acesso. Nome e CPF sempre travados; nascimento e endereço
-// travados quando já existem — o associado só PREENCHE o que falta (ex.: endereço de quem comprou no Pix, que não pede endereço).
-const PROFILE_COLS = 'holder_birth, address_cep, address_street, address_number, address_district, address_city, address_uf, portal_profile_done_at';
+// Atualização do plano (04/12/2026; refeita em 05/12/2026 pelo roteiro do Gabriel): tela única no 1º acesso com TODOS os dados do contrato.
+// O associado completa o que falta e pode corrigir o que estiver errado — menos nome e CPF (protegidos). No AMAI INFINITY vem junto o
+// documento da atualização do plano (PDF oficial preenchido com os dados da tela) e a ASSINATURA ELETRÔNICA com código de uso único.
+const PROFILE_COLS = 'holder_birth, holder_rg, holder_rg_issuer, address_cep, address_street, address_number, address_complement, address_district, address_city, address_uf, addendum_status, portal_profile_done_at';
 const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
 const clean = (v: unknown, max: number) => String(v ?? '').replace(/[<>{}]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
-type ProfileRow = { holder_birth: string | null; address_cep: string | null; address_street: string | null; address_number: string | null; address_district: string | null; address_city: string | null; address_uf: string | null; portal_profile_done_at: string | null };
+type ProfileRow = { holder_birth: string | null; holder_rg: string | null; holder_rg_issuer: string | null; address_cep: string | null; address_street: string | null;
+  address_number: string | null; address_complement: string | null; address_district: string | null; address_city: string | null; address_uf: string | null;
+  addendum_status: string | null; portal_profile_done_at: string | null };
 const blank = (v: unknown) => !String(v ?? '').trim();
-function profileMissing(f: ProfileRow | null) {
-  const miss: Array<'birth' | 'address'> = [];
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
+type MissKey = 'birth' | 'rg' | 'address' | 'phone' | 'email';
+function profileMissing(f: ProfileRow | null, m: Member) {
+  const miss: MissKey[] = [];
   if (!f || blank(f.holder_birth)) miss.push('birth');
-  if (!f || digits(f.address_cep).length !== 8 || blank(f.address_street) || blank(f.address_number) || blank(f.address_city) || blank(f.address_uf)) miss.push('address');
+  if (!f || blank(f.holder_rg) || blank(f.holder_rg_issuer)) miss.push('rg');
+  if (!f || digits(f.address_cep).length !== 8 || blank(f.address_street) || blank(f.address_number) || blank(f.address_district) || blank(f.address_city) || blank(f.address_uf)) miss.push('address');
+  if (digits(m.holder_phone).replace(/^55(?=\d{10,11}$)/, '').length < 10) miss.push('phone');
+  if (!EMAIL_RE.test(m.holder_email ?? '')) miss.push('email');
   return miss;
 }
+type HolderForm = { birth: string; rg: string; rg_issuer: string; cep: string; street: string; number: string; complement: string; district: string; city: string; uf: string; phone: string; email: string };
+// valida o formulário inteiro (frontend e aqui): devolve os dados limpos ou o erro
+function validateHolder(h: Record<string, unknown>): HolderForm | string {
+  const f: HolderForm = {
+    birth: String(h.birth ?? ''), rg: clean(h.rg, 20).toUpperCase(), rg_issuer: clean(h.rg_issuer, 20).toUpperCase(),
+    cep: digits(h.cep), street: clean(h.street, 160), number: clean(h.number, 20), complement: clean(h.complement, 80),
+    district: clean(h.district, 80), city: clean(h.city, 80), uf: clean(h.uf, 2).toUpperCase(),
+    phone: digits(h.phone).replace(/^55(?=\d{10,11}$)/, ''), email: clean(h.email, 254).toLowerCase(),
+  };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.birth) || f.birth > dayInAcre(-365 * 16) || f.birth < '1900-01-01') return 'Confira sua data de nascimento.';
+  if (f.rg.replace(/[^0-9A-Z]/g, '').length < 4) return 'Informe o número do RG.';
+  if (f.rg_issuer.length < 2) return 'Informe o órgão emissor do RG (ex.: SSP/AC).';
+  if (f.cep.length !== 8) return 'Informe o CEP (8 números).';
+  if (f.street.length < 3) return 'Informe a rua.';
+  if (!f.number) return 'Informe o número (ou S/N).';
+  if (f.district.length < 2) return 'Informe o bairro.';
+  if (f.city.length < 2) return 'Informe a cidade.';
+  if (!UFS.includes(f.uf)) return 'Escolha o estado (UF).';
+  if (f.phone.length < 10 || f.phone.length > 11) return 'Informe o celular com DDD.';
+  if (!EMAIL_RE.test(f.email)) return 'Informe um e-mail válido.';
+  return f;
+}
+function holderRow(f: HolderForm) {
+  return {
+    holder_birth: f.birth, holder_rg: f.rg, holder_rg_issuer: f.rg_issuer, address_cep: f.cep, address_street: f.street, address_number: f.number,
+    address_complement: f.complement || null, address_district: f.district, address_city: f.city, address_uf: f.uf, holder_phone: f.phone, holder_email: f.email,
+    address: `${f.street}, ${f.number}${f.complement ? ` (${f.complement})` : ''} — ${f.district}, ${f.city}/${f.uf}`.slice(0, 300),
+  };
+}
+const maskPhone = (p: string | null) => { const d = digits(p).replace(/^55(?=\d{10,11}$)/, ''); return d.length >= 10 ? `(${d.slice(0, 2)}) *****-${d.slice(-4)}` : null; };
+const maskEmail = (e: string | null) => (e && EMAIL_RE.test(e) ? e.replace(/^(.{2})[^@]*(@.*)$/, '$1***$2') : null);
+const maskCpf = (c: string) => { const d = digits(c); return d.length === 11 ? `${d.slice(0, 3)}.***.***-${d.slice(9)}` : '***'; };
+const ACCEPT_TEXT = 'Declaro que conferi meus dados, li integralmente o documento e concordo com as condições de atualização do meu plano.';
 
-// hash do PDF v21 do aditivo (as posições de fill-addendum.ts são deste arquivo)
+// hash do PDF v21 do aditivo (as posições de fill-addendum.ts e sign-addendum.ts são deste arquivo)
 const ADDENDUM_V21_SHA256 = 'a80c3d550d4348005e967035cc0bcbe96564eb74dd89521c9fc9b7e661d89a6c';
-async function filledAddendumB64(db: Db, m: Member, b64pdf: string) {
-  // import na hora: se a biblioteca de PDF não carregar, o termo sai em branco (e o resto do portal segue funcionando)
+const b64ToBytes = (b: string) => { const bin = atob(b); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
+const bytesToB64 = (u: Uint8Array) => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+async function sha256bytes(u: Uint8Array) { const h = new Uint8Array(await crypto.subtle.digest('SHA-256', u)); return Array.from(h, (x) => x.toString(16).padStart(2, '0')).join(''); }
+// PDF oficial preenchido com os dados do associado. `form` = dados da tela (ainda não gravados) — o que o associado vê é o que assina.
+async function filledAddendum(db: Db, m: Member, b64pdf: string, form?: HolderForm | null): Promise<Uint8Array> {
   const { fillAddendum } = await import('./fill-addendum.ts');
-  const { data: f } = await db.from('soc_members').select('holder_birth, holder_rg, holder_rg_issuer, address_street, address_number, address_district, address_city, address_uf, address_cep').eq('id', m.id).maybeSingle();
+  const { data: f } = await db.from('soc_members').select('holder_birth, holder_rg, holder_rg_issuer, address_street, address_number, address_complement, address_district, address_city, address_uf, address_cep').eq('id', m.id).maybeSingle();
   const r = (f ?? {}) as Record<string, string | null>;
+  const v = form ? { birth: form.birth, rg: form.rg, rg_issuer: form.rg_issuer, street: form.street, number: form.number, complement: form.complement, district: form.district,
+    city: form.city, uf: form.uf, cep: form.cep, phone: form.phone, email: form.email }
+    : { birth: r.holder_birth, rg: r.holder_rg, rg_issuer: r.holder_rg_issuer, street: r.address_street, number: r.address_number, complement: r.address_complement,
+      district: r.address_district, city: r.address_city, uf: r.address_uf, cep: r.address_cep, phone: m.holder_phone, email: m.holder_email };
   const br = (d: string | null | undefined) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10).split('-').reverse().join('/') : null);
-  const cpf = digits(m.holder_cpf); const cep = digits(r.address_cep); const ph = digits(m.holder_phone).replace(/^55(?=\d{10,11}$)/, '');
-  const bin = atob(b64pdf); const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const out = await fillAddendum(bytes, {
+  const cpf = digits(m.holder_cpf); const cep = digits(v.cep); const ph = digits(v.phone).replace(/^55(?=\d{10,11}$)/, '');
+  return await fillAddendum(b64ToBytes(b64pdf), {
     contrato: m.titulo, firmado: br(m.contract_date), passaporte: m.titulo, nome: m.holder_name,
-    cpf: cpf.length === 11 ? cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : null, nascimento: br(r.holder_birth),
-    rg: r.holder_rg, rg_orgao: r.holder_rg_issuer, endereco: r.address_street, numero: r.address_number, bairro: r.address_district,
-    cidade: r.address_city, uf: r.address_uf, cep: cep.length === 8 ? cep.replace(/^(\d{5})(\d{3})$/, '$1-$2') : null,
-    telefone: ph.length >= 10 ? ph.replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3') : null, email: m.holder_email,
+    cpf: cpf.length === 11 ? cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : null, nascimento: br(v.birth),
+    rg: v.rg, rg_orgao: v.rg_issuer, endereco: [v.street, v.complement].filter(Boolean).join(', ') || null, numero: v.number, bairro: v.district,
+    cidade: v.city, uf: v.uf, cep: cep.length === 8 ? cep.replace(/^(\d{5})(\d{3})$/, '$1-$2') : null,
+    telefone: ph.length >= 10 ? ph.replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3') : null, email: v.email,
   });
-  let s = ''; for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode(...out.subarray(i, i + 0x8000));
-  return btoa(s);
+}
+const MONTHS_PT = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+// código de autenticação: AMAI-XXXX-XXXX-XXXX (sem letras que confundem)
+function signatureCode() {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; const r = randomBytes(12);
+  const c = Array.from(r, (x) => A[x % A.length]).join('');
+  return `AMAI-${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8, 12)}`;
+}
+// assinatura assinada guardada (Meus Documentos / CRM): só devolve se o arquivo ainda tiver o mesmo SHA-256 do registro
+async function signedAddendum(db: Db, m: Member): Promise<{ title: string; pdf: string } | null> {
+  const { data } = await db.from('soc_addendum_acceptances').select('document_id, signed_sha256').eq('member_id', m.id).is('revoked_at', null).not('document_id', 'is', null)
+    .order('accepted_at', { ascending: false }).limit(1).maybeSingle();
+  const a = data as { document_id: string; signed_sha256: string | null } | null;
+  if (!a?.document_id || !a.signed_sha256) return null;
+  const { data: d } = await db.from('soc_member_documents').select('path, title').eq('id', a.document_id).is('deleted_at', null).maybeSingle();
+  const doc = d as { path: string; title: string } | null;
+  if (!doc) return null;
+  const { data: file } = await db.storage.from(BUCKET).download(doc.path);
+  if (!file) return null;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if ((await sha256bytes(bytes)) !== a.signed_sha256) {
+    console.error(JSON.stringify({ event: 'signed_addendum_hash_mismatch', member: m.id }));
+    return null;
+  }
+  return { title: doc.title, pdf: bytesToB64(bytes) };
 }
 
 async function publishedDocs(db: Db, org: string) {
@@ -655,88 +708,159 @@ Deno.serve(async (req) => {
         member: { first_name: firstName(m.holder_name), name: m.holder_name, titulo: m.titulo, plan: p?.name ?? null, valid_until: validUntil, people: m.people_count,
           contract_status: m.contract_status, open_installments: open.length, overdue_installments: open.filter((x) => x.due_date < today).length },
         features: { visits: site.s.visit_enabled, parking: site.s.parking_enabled }, whatsapp: site.s.sales_whatsapp, org: site.org, staff: !!m.staff,
-        family: await planFamily(db, m), addendum_pending: !m.staff && !!(await infinityAddendum(db, m).then((a) => a && !a.accepted)),
-        profile_pending: !m.staff && await db.from('soc_members').select(PROFILE_COLS).eq('id', m.id).maybeSingle()
-          .then(({ data: f }) => profileMissing(f as ProfileRow | null).length > 0) });
+        ...(await (async () => {
+          // quem escolheu "não aderir agora" não recebe a tela de novo (pode aderir em Documentos); dado faltando continua pedindo
+          const { data: f } = await db.from('soc_members').select(PROFILE_COLS).eq('id', m.id).maybeSingle();
+          const row = f as ProfileRow | null;
+          const ad = await infinityAddendum(db, m);
+          return { family: await planFamily(db, m), addendum_pending: !m.staff && !!ad && !ad.accepted && row?.addendum_status !== 'recusado',
+            profile_pending: !m.staff && profileMissing(row, m).length > 0 };
+        })()) });
     }
 
-    // Aditivo do Infinity: o PDF oficial (pop-up de aceite) e o registro do aceite (1x; depois some — só a equipe vê a data no CRM)
+    // Documento da atualização do plano (PDF oficial do Infinity) preenchido com os dados da TELA (`holder`, ainda não gravados) ou do
+    // cadastro. Devolve também o SHA-256 do que foi mostrado. O aceite sem código (pop-up antigo) não existe mais: assinatura só por
+    // sign_start + sign_confirm.
     if (action === 'addendum_doc' || action === 'addendum_accept') {
+      if (action === 'addendum_accept') return fail('Atualize a página para assinar com o código de confirmação.', 410);
       const ad = await infinityAddendum(db, m);
-      if (!ad) return fail('Não há termo para aceitar.', 404);
+      if (!ad) return fail('Não há documento para assinar.', 404);
       const doc = await officialPdf(db, org, 'aditivo_infinity');
-      if (!doc) return fail('O termo ainda não está disponível. Fale com a Central de Atendimento.', 404);
-      if (action === 'addendum_doc') {
-        // termo já preenchido com os dados do associado (só no PDF v21, cujas posições conhecemos; outro arquivo sai em branco)
-        let pdf = doc.pdf;
-        if (doc.sha256 === ADDENDUM_V21_SHA256) {
-          try { pdf = await filledAddendumB64(db, m, doc.pdf); } catch (e) { console.error(JSON.stringify({ event: 'addendum_fill_failed', message: String((e as Error)?.message ?? e).slice(0, 200) })); }
-        }
-        return jsonResponse({ ok: true, title: doc.title, version: doc.version, pdf, accepted: ad.accepted });
+      if (!doc) return fail('O documento ainda não está disponível. Fale com a Central de Atendimento.', 404);
+      let pdf = doc.pdf; let sha = doc.sha256;
+      if (doc.sha256 === ADDENDUM_V21_SHA256) {
+        try {
+          const v = body.holder && typeof body.holder === 'object' ? validateHolder(body.holder as Record<string, unknown>) : null;
+          const bytes = await filledAddendum(db, m, doc.pdf, typeof v === 'object' ? v : null);
+          pdf = bytesToB64(bytes); sha = await sha256bytes(bytes);
+        } catch (e) { console.error(JSON.stringify({ event: 'addendum_fill_failed', message: String((e as Error)?.message ?? e).slice(0, 200) })); }
       }
-      if (m.staff) return fail('Só o próprio associado pode aceitar o termo.', 403);
-      if (body.agree !== true) return fail('Marque que leu e aceita o termo.');
-      if (!ad.accepted && !(await acceptAddendum(db, m, ad.id, doc, ip, ua))) return fail('Não foi possível registrar agora. Tente de novo.', 500);
-      return jsonResponse({ ok: true });
+      await event(db, org, m.id, 'documento_aberto', true, ip, null, { kind: 'atualizacao_plano' });
+      return jsonResponse({ ok: true, title: 'Atualização do plano', version: doc.version, pdf, sha256: sha, accepted: ad.accepted });
     }
 
-    // ===== Atualização do plano (tela única do 1º acesso, 04/12/2026)
+    // ===== Atualização do plano (tela única do 1º acesso)
     if (action === 'profile') {
       const { data: f } = await db.from('soc_members').select(PROFILE_COLS).eq('id', m.id).maybeSingle();
       const row = f as ProfileRow | null;
       const ad = await infinityAddendum(db, m);
-      const cpf = digits(m.holder_cpf);
-      return jsonResponse({ ok: true, missing: profileMissing(row), ip,
-        holder: { name: m.holder_name, cpf: cpf.length === 11 ? `${cpf.slice(0, 3)}.***.***-${cpf.slice(9)}` : null, birth: row?.holder_birth ?? null,
-          cep: row?.address_cep ?? null, street: row?.address_street ?? null, number: row?.address_number ?? null, district: row?.address_district ?? null,
-          city: row?.address_city ?? null, uf: row?.address_uf ?? null },
-        addendum: ad && !ad.accepted ? { pending: true } : null });
+      const ph = digits(m.holder_phone).replace(/^55(?=\d{10,11}$)/, '');
+      return jsonResponse({ ok: true, missing: profileMissing(row, m), ip,
+        holder: { name: m.holder_name, cpf: maskCpf(m.holder_cpf), birth: row?.holder_birth ?? null, rg: row?.holder_rg ?? null, rg_issuer: row?.holder_rg_issuer ?? null,
+          cep: row?.address_cep ?? null, street: row?.address_street ?? null, number: row?.address_number ?? null, complement: row?.address_complement ?? null,
+          district: row?.address_district ?? null, city: row?.address_city ?? null, uf: row?.address_uf ?? null, phone: ph || null, email: m.holder_email ?? null },
+        addendum: ad && !ad.accepted ? { pending: true, declined: row?.addendum_status === 'recusado', accept_text: ACCEPT_TEXT } : null,
+        // para onde vai o código de assinatura (o contato já validado — antes de qualquer edição)
+        sign_to: maskPhone(m.holder_phone) ? { channel: 'whatsapp', to: maskPhone(m.holder_phone) } : maskEmail(m.holder_email) ? { channel: 'email', to: maskEmail(m.holder_email) } : null,
+        staff: !!m.staff });
     }
 
+    // sem documento para assinar (AMAI 10, Prime, ou quem não quis aderir): só grava os dados
     if (action === 'profile_save') {
-      if (m.staff) return fail('Só o próprio associado conclui a atualização.', 403);
-      const { data: f } = await db.from('soc_members').select(PROFILE_COLS).eq('id', m.id).maybeSingle();
-      const missing = profileMissing(f as ProfileRow | null);
-      const h = (body.holder ?? {}) as Record<string, unknown>;
-      const row: Record<string, unknown> = {};
-      // só grava o que FALTA — o que já existe no cadastro não muda por aqui
-      if (missing.includes('birth')) {
-        const birth = String(h.birth ?? '');
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(birth) || birth > dayInAcre(-365 * 16) || birth < '1900-01-01') return fail('Confira sua data de nascimento.');
-        row.holder_birth = birth;
-      }
-      if (missing.includes('address')) {
-        const cep = digits(h.cep); const uf = clean(h.uf, 2).toUpperCase();
-        const a = { address_cep: cep, address_street: clean(h.street, 160), address_number: clean(h.number, 20), address_district: clean(h.district, 100), address_city: clean(h.city, 100), address_uf: uf };
-        if (cep.length !== 8) return fail('Informe o CEP (8 números).');
-        if (a.address_street.length < 3) return fail('Informe a rua.');
-        if (!a.address_number) return fail('Informe o número (ou S/N).');
-        if (a.address_city.length < 2) return fail('Informe a cidade.');
-        if (!UFS.includes(uf)) return fail('Escolha o estado (UF).');
-        Object.assign(row, a, { address: `${a.address_street}, ${a.address_number}${a.address_district ? ` — ${a.address_district}` : ''}, ${a.address_city}/${uf}` });
-      }
+      if (m.staff) return fail('No modo equipe não se altera o cadastro por aqui.', 403);
+      const v = validateHolder((body.holder ?? {}) as Record<string, unknown>);
+      if (typeof v === 'string') return fail(v);
+      const { error: ue } = await db.from('soc_members').update({ ...holderRow(v), portal_profile_done_at: new Date().toISOString() }).eq('id', m.id);
+      if (ue) { console.error(JSON.stringify({ event: 'profile_save_failed', message: ue.message.slice(0, 200) })); return fail('Não foi possível salvar agora. Tente de novo.', 500); }
+      await event(db, org, m.id, 'cadastro_atualizado', true, ip);
+      await db.from('soc_events').insert({ org_id: org, member_id: m.id, kind: 'observacao', actor: null,
+        meta: { texto: 'Associado conferiu e atualizou o cadastro no Portal do Associado.' } }).then(() => null, () => null);
+      return jsonResponse({ ok: true });
+    }
+
+    // não aderir agora: o contrato original continua valendo; a opção de aderir fica em Documentos
+    if (action === 'addendum_decline') {
+      if (m.staff) return fail('No modo equipe não se decide pelo associado.', 403);
       const ad = await infinityAddendum(db, m);
-      const needAddendum = !!ad && !ad.accepted;
-      let doc: Awaited<ReturnType<typeof officialPdf>> = null;
-      if (needAddendum) {
-        if (body.agree !== true) return fail('Marque que leu e concorda com a atualização do plano.');
-        doc = await officialPdf(db, org, 'aditivo_infinity');
-        if (!doc) return fail('O documento da atualização ainda não está disponível. Fale com a Central de Atendimento.', 404);
+      if (!ad || ad.accepted) return jsonResponse({ ok: true });
+      await db.from('soc_members').update({ addendum_status: 'recusado' }).eq('id', m.id);
+      await event(db, org, m.id, 'aditivo_recusado', true, ip);
+      await db.from('soc_events').insert({ org_id: org, member_id: m.id, kind: 'observacao', actor: null,
+        meta: { texto: 'Associado escolheu não aderir agora à atualização do plano (contrato original mantido). Pode aderir depois pelo portal.' } }).then(() => null, () => null);
+      return jsonResponse({ ok: true });
+    }
+
+    // 1º passo da assinatura: confere os dados, monta o documento com eles e manda o código de uso único ao contato JÁ validado
+    if (action === 'sign_start') {
+      if (m.staff) return fail('No modo equipe ninguém assina pelo associado.', 403);
+      const ad = await infinityAddendum(db, m);
+      if (!ad || ad.accepted) return fail('Não há documento pendente de assinatura.', 409);
+      const v = validateHolder((body.holder ?? {}) as Record<string, unknown>);
+      if (typeof v === 'string') return fail(v);
+      if (body.agree !== true || body.accept_text !== ACCEPT_TEXT) return fail('Marque a declaração para assinar.');
+      const doc = await officialPdf(db, org, 'aditivo_infinity');
+      if (!doc || doc.sha256 !== ADDENDUM_V21_SHA256) return fail('O documento ainda não está disponível para assinatura. Fale com a Central de Atendimento.', 404);
+      if (await countEvents(db, 'ip', ip, ['codigo_enviado'], 60, false) >= 20) return fail('Muitos pedidos de código. Espere um pouco.', 429);
+      const presented = await sha256bytes(await filledAddendum(db, m, doc.pdf, v));
+      const o = await newOtp(db, site, m, 'assinatura', ip, body.email === true);
+      const to = o.channel === 'email' ? maskEmail(m.holder_email) : maskPhone(m.holder_phone);
+      return jsonResponse({ ok: true, ticket: o.id, channel: o.channel, to, resend_at: o.resend_at, has_email: o.has_email, presented_sha256: presented });
+    }
+
+    // 2º passo: confere o código, confere que o documento é o MESMO que foi mostrado, grava os dados, assina o PDF e guarda as evidências
+    if (action === 'sign_confirm') {
+      if (m.staff) return fail('No modo equipe ninguém assina pelo associado.', 403);
+      const ad = await infinityAddendum(db, m);
+      if (!ad) return fail('Não há documento para assinar.', 404);
+      if (ad.accepted) return fail('Esta atualização já foi assinada.', 409);
+      const v = validateHolder((body.holder ?? {}) as Record<string, unknown>);
+      if (typeof v === 'string') return fail(v);
+      if (body.agree !== true || body.accept_text !== ACCEPT_TEXT) return fail('Marque a declaração para assinar.');
+      const doc = await officialPdf(db, org, 'aditivo_infinity');
+      if (!doc || doc.sha256 !== ADDENDUM_V21_SHA256) return fail('O documento ainda não está disponível para assinatura.', 404);
+      const otp = await checkOtp(db, String(body.ticket ?? ''), digits(body.code), 'assinatura', ip);
+      if (otp.member_id !== m.id) return fail(GENERIC_CODE);
+      const presentedBytes = await filledAddendum(db, m, doc.pdf, v);
+      const presented = await sha256bytes(presentedBytes);
+      if (presented !== String(body.presented_sha256 ?? '')) return fail('O documento mudou depois que você pediu o código. Confira os dados e peça um novo código.', 409);
+      const { data: ch } = await db.from('portal_otps').select('channel').eq('id', otp.id).maybeSingle();
+      const channel = (ch as { channel?: string } | null)?.channel === 'email' ? 'email' : 'whatsapp';
+      const authMethod = `Sessão do Portal do Associado (CPF + senha) e código de uso único enviado por ${channel === 'email' ? `e-mail para ${maskEmail(m.holder_email)}` : `WhatsApp para ${maskPhone(m.holder_phone)}`}`;
+      const now = new Date(); const acre = new Date(now.getTime() - 5 * 3600_000);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const signedAtAcre = `${pad(acre.getUTCDate())}/${pad(acre.getUTCMonth() + 1)}/${acre.getUTCFullYear()} ${pad(acre.getUTCHours())}:${pad(acre.getUTCMinutes())}:${pad(acre.getUTCSeconds())}`;
+      const accId = crypto.randomUUID(); const code = signatureCode();
+      const { signAddendum } = await import('./sign-addendum.ts');
+      const signed = await signAddendum(presentedBytes, {
+        signerName: m.holder_name, cpfMasked: maskCpf(m.holder_cpf), memberId: m.id, passport: m.titulo, signatureId: accId, code,
+        signedAtIso: now.toISOString(), signedAtAcre, ip, userAgent: ua.slice(0, 400), authMethod, acceptText: ACCEPT_TEXT,
+        docTitle: doc.title, docVersion: doc.version, originalSha256: doc.sha256, presentedSha256: presented,
+        dateExtenso: `${acre.getUTCDate()} de ${MONTHS_PT[acre.getUTCMonth()]} de ${acre.getUTCFullYear()}`,
+      });
+      const signedSha = await sha256bytes(signed);
+      // 1) dados do cadastro (os mesmos que estão no documento)
+      const { error: ue } = await db.from('soc_members').update({ ...holderRow(v), portal_profile_done_at: now.toISOString() }).eq('id', m.id);
+      if (ue) { console.error(JSON.stringify({ event: 'sign_profile_failed', message: ue.message.slice(0, 200) })); return fail('Não foi possível salvar seus dados agora. Tente de novo.', 500); }
+      // 2) PDF assinado no armazenamento (sem sobrescrever) + documento do sócio (imutável)
+      const path = `${org}/socios/${m.id}/atualizacao-plano-assinada-${accId}.pdf`;
+      const { error: se } = await db.storage.from(BUCKET).upload(path, signed, { contentType: 'application/pdf', upsert: false });
+      if (se) { console.error(JSON.stringify({ event: 'sign_upload_failed', message: se.message.slice(0, 200) })); return fail('Não foi possível guardar o documento assinado. Tente de novo.', 500); }
+      const { data: md, error: de } = await db.from('soc_member_documents').insert({
+        org_id: org, member_id: m.id, kind: 'aditivo_assinado', title: `Atualização do plano — assinada eletronicamente (${doc.version})`,
+        path, sha256: signedSha, size_bytes: signed.length, mime: 'application/pdf',
+      }).select('id').single();
+      if (de || !md) { console.error(JSON.stringify({ event: 'sign_doc_failed', message: de?.message?.slice(0, 200) })); return fail('Não foi possível registrar o documento assinado. Tente de novo.', 500); }
+      // 3) aceite com a trilha de evidências
+      const { error: ae } = await db.from('soc_addendum_acceptances').insert({
+        id: accId, org_id: org, member_id: m.id, addendum_id: ad.id, accepted_at: now.toISOString(), method: 'assinatura_digital',
+        evidence: `Assinatura eletrônica no Portal do Associado — código ${code} — IP ${ip ?? '?'} — ${authMethod}`.slice(0, 500),
+        document_id: (md as { id: string }).id, addendum_version: doc.version, addendum_sha256: doc.sha256,
+        signature_code: code, sign_ip: ip, sign_user_agent: ua.slice(0, 400), sign_auth: (channel === 'email' ? 'senha+codigo_email' : 'senha+codigo_whatsapp'),
+        accept_text: ACCEPT_TEXT, passport: m.titulo, presented_sha256: presented, signed_sha256: signedSha,
+      });
+      if (ae) { console.error(JSON.stringify({ event: 'sign_acceptance_failed', message: ae.message.slice(0, 200) })); return fail('Não foi possível registrar a assinatura. Tente de novo.', 500); }
+      await db.from('soc_members').update({ addendum_status: 'aceito' }).eq('id', m.id);
+      await event(db, org, m.id, 'aditivo_assinado', true, ip, null, { versao: doc.version, codigo: code });
+      await db.from('soc_events').insert({ org_id: org, member_id: m.id, kind: 'observacao', actor: null,
+        meta: { texto: `Associado assinou eletronicamente a atualização do plano (${doc.version}) no portal — código ${code}. Dados do cadastro atualizados.` } }).then(() => null, () => null);
+      // 4) cópia para o associado (aviso por e-mail; o PDF fica em Documentos, sem anexo)
+      if (EMAIL_RE.test(v.email)) {
+        const mail = brandMail({ orgName: site.org.name, logoUrl: site.org.logo_url, title: 'Atualização do plano assinada',
+          paragraphs: [`Olá, ${firstName(m.holder_name)}!`, `Sua assinatura eletrônica da atualização do plano foi registrada em ${signedAtAcre} (horário do Acre).`,
+            `Código de autenticação: **${code}**.`, 'A cópia do documento assinado está no Portal do Associado, em Documentos.'] });
+        await sendSystemMail(org, { to: v.email, subject: `Atualização do plano assinada — ${site.org.name}`, html: mail.html, text: mail.text }).catch(() => null);
       }
-      if (Object.keys(row).length) {
-        const { error: ue } = await db.from('soc_members').update(row).eq('id', m.id);
-        if (ue) { console.error(JSON.stringify({ event: 'profile_save_failed', message: ue.message.slice(0, 200) })); return fail('Não foi possível salvar agora. Tente de novo.', 500); }
-      }
-      let acceptance: { id: string; accepted_at: string } | null = null;
-      if (needAddendum && ad && doc) {
-        acceptance = await acceptAddendum(db, m, ad.id, doc, ip, ua);
-        if (!acceptance) return fail('Seus dados foram salvos, mas o aceite não foi registrado. Tente de novo.', 500);
-      }
-      await db.from('soc_members').update({ portal_profile_done_at: new Date().toISOString() }).eq('id', m.id);
-      await event(db, org, m.id, 'cadastro_atualizado', true, ip, null, { campos: missing, aditivo: needAddendum });
-      if (Object.keys(row).length) await db.from('soc_events').insert({ org_id: org, member_id: m.id, kind: 'observacao', actor: null,
-        meta: { texto: `Associado completou no portal: ${missing.map((x) => (x === 'birth' ? 'data de nascimento' : 'endereço')).join(' e ')}.` } }).then(() => null, () => null);
-      return jsonResponse({ ok: true, acceptance: acceptance ? { ...acceptance, ip } : null });
+      return jsonResponse({ ok: true, acceptance: { id: accId, code, accepted_at: now.toISOString(), ip } });
     }
 
     if (action === 'payments') {
@@ -769,6 +893,13 @@ Deno.serve(async (req) => {
       if (pub.regimento) out.push({ kind: 'regimento', title: 'Regimento Interno', description: 'Conheça as normas e orientações internas do parque.' });
       const { count: pol } = await db.from('soc_official_docs').select('key', { count: 'exact', head: true }).eq('org_id', org).eq('key', 'politica');
       if (pol || pub.privacidade) out.push({ kind: 'privacidade', title: 'Política de Privacidade', description: 'Conheça como tratamos seus dados (LGPD).' });
+      // atualização do plano: a via assinada (com o relatório de evidências) ou, para quem não aderiu, a opção de aderir
+      const { data: sig } = await db.from('soc_addendum_acceptances').select('id').eq('member_id', m.id).is('revoked_at', null).not('document_id', 'is', null).limit(1);
+      if ((sig ?? []).length) out.unshift({ kind: 'aditivo', title: 'Atualização do plano (assinada)', description: 'Cópia do documento assinado eletronicamente, com o relatório de evidências.' });
+      else if (!m.staff) {
+        const ad = await infinityAddendum(db, m);
+        if (ad && !ad.accepted) out.unshift({ kind: 'atualizacao', title: 'Atualização do plano', description: 'Você ainda não aderiu. Pode conferir e assinar quando quiser.' });
+      }
       return jsonResponse({ ok: true, docs: out, site_slug: site.s.public_slug });
     }
 
@@ -778,6 +909,12 @@ Deno.serve(async (req) => {
         // o PDF oficial do jurídico, igual ao documento (sem baixar)
         const doc = await officialPdf(db, org, 'politica');
         if (doc) { await event(db, org, m.id, 'documento_aberto', true, ip, null, { kind }); return jsonResponse({ ok: true, title: doc.title, pdf: doc.pdf }); }
+      }
+      if (kind === 'aditivo') {
+        const d = await signedAddendum(db, m);
+        if (!d) return fail('Documento assinado não encontrado. Fale com a Central de Atendimento.', 404);
+        await event(db, org, m.id, 'documento_aberto', true, ip, null, { kind });
+        return jsonResponse({ ok: true, title: d.title, pdf: d.pdf });
       }
       if (kind === 'regimento' || kind === 'privacidade') {
         const pub = await publishedDocs(db, org);

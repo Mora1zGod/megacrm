@@ -1,14 +1,16 @@
-// Portal do associado — "Atualização do plano" (04/12/2026, modelo do Gabriel): UMA tela no 1º acesso (o assistente em etapas saiu).
-// Nome e CPF sempre travados; nascimento e endereço travados quando já existem — o associado só PREENCHE o que falta (ex.: endereço de
-// quem comprou no Pix, que não pede endereço). No AMAI INFINITY vem junto o termo do plano ("Ver documento completo") e o aceite com a
-// assinatura eletrônica (nome, data, IP e código do aceite). Aparece enquanto faltar dado ou o aceite.
+// Portal do associado — "Atualização do plano" (refeita em 05/12/2026 pelo roteiro do Gabriel; modelo = print 4, UMA tela no celular).
+// Todos os dados do contrato (nome, CPF, nascimento, RG e órgão, endereço completo, celular, e-mail) vêm do cadastro; o que falta fica
+// aberto para preencher e "Corrigir" abre o resto — menos nome e CPF. No AMAI INFINITY: "Visualizar documento completo" (o PDF oficial já
+// preenchido com os dados da tela), a declaração (desmarcada) e "Confirmar e assinar eletronicamente" → código de uso único no contato já
+// validado → o servidor assina o PDF (quadro no espaço do cessionário + relatório de evidências) e guarda em Documentos. "Não aderir agora"
+// mantém o contrato original. A palavra "aditamento" não aparece na tela (só dentro do PDF).
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
-  ArrowLeft, ArrowRight, ChevronRight, CircleCheck, ExternalLink, FileText, Info, Loader2, Lock, LogOut, ShieldCheck, Undo2, UserRound,
+  ArrowLeft, ArrowRight, ChevronRight, CircleCheck, ExternalLink, FileText, Info, Loader2, Lock, LogOut, Pencil, ShieldCheck, Smartphone, Undo2, UserRound, X,
 } from 'lucide-react';
 import { ProtectedPdf, clampZoom } from '@/components/doc-viewer/DocViewer';
 import { lookupCep } from '@/lib/cnpj-lookup';
-import { dateOk, maskCep, maskDate, UFS } from '../siteApi';
+import { dateOk, maskCep, maskDate, maskPhone, UFS } from '../siteApi';
 import { Signature } from '../public/Signature';
 
 type Resp<T> = ({ ok: true } & T) | { ok: false; error: string; status: number };
@@ -24,27 +26,48 @@ export const NO_COPY = { onContextMenu: (e: React.SyntheticEvent) => e.preventDe
 
 const toBr = (iso: string | null | undefined) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10).split('-').reverse().join('/') : '');
 const toIso = (br: string) => (/^\d{2}\/\d{2}\/\d{4}$/.test(br) ? br.split('/').reverse().join('-') : '');
-const inp = 'h-12 w-full rounded-xl border border-[#cfdbea] bg-white px-3.5 text-[16px] text-[#12243d] outline-none placeholder:text-[#8a94a6] focus:border-[#1b5fc8] focus:ring-2 focus:ring-[#1b5fc8]/20';
 const btnBlue = 'inline-flex h-12 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#1b5fc8] px-7 text-[15px] font-bold text-white transition-colors hover:bg-[#10366f] disabled:cursor-not-allowed disabled:opacity-50';
 const GATE_CSS = '@media print{.addendum-gate,.addendum-view{display:none!important}} .addendum-view{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}';
 const nowBr = (d: Date) => `${d.toLocaleDateString('pt-BR', { timeZone: 'America/Rio_Branco' })} às ${d.toLocaleTimeString('pt-BR', { timeZone: 'America/Rio_Branco' })}`;
 
+type Miss = 'birth' | 'rg' | 'address' | 'phone' | 'email';
 type ProfileResp = {
-  missing: Array<'birth' | 'address'>; ip: string | null; addendum: { pending: boolean } | null;
-  holder: { name: string; cpf: string | null; birth: string | null; cep: string | null; street: string | null; number: string | null; district: string | null; city: string | null; uf: string | null };
+  missing: Miss[]; ip: string | null; staff: boolean;
+  addendum: { pending: boolean; declined: boolean; accept_text: string } | null;
+  sign_to: { channel: 'whatsapp' | 'email'; to: string } | null;
+  holder: { name: string; cpf: string | null; birth: string | null; rg: string | null; rg_issuer: string | null; cep: string | null; street: string | null; number: string | null;
+    complement: string | null; district: string | null; city: string | null; uf: string | null; phone: string | null; email: string | null };
 };
-type Addr = { cep: string; street: string; number: string; district: string; city: string; uf: string };
+type Form = { birth: string; rg: string; rg_issuer: string; cep: string; street: string; number: string; complement: string; district: string; city: string; uf: string; phone: string; email: string };
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
+// mesma validação do servidor (validateHolder)
+function formError(f: Form): string | null {
+  if (!dateOk(f.birth)) return 'Confira sua data de nascimento (dd/mm/aaaa).';
+  if (f.rg.replace(/[^0-9A-Za-z]/g, '').length < 4) return 'Informe o número do RG.';
+  if (f.rg_issuer.trim().length < 2) return 'Informe o órgão emissor do RG (ex.: SSP/AC).';
+  if (f.cep.replace(/\D/g, '').length !== 8) return 'Informe o CEP.';
+  if (f.street.trim().length < 3) return 'Informe a rua.';
+  if (!f.number.trim()) return 'Informe o número (ou S/N).';
+  if (f.district.trim().length < 2) return 'Informe o bairro.';
+  if (f.city.trim().length < 2) return 'Informe a cidade.';
+  if (!UFS.includes(f.uf)) return 'Escolha o estado (UF).';
+  const ph = f.phone.replace(/\D/g, '');
+  if (ph.length < 10 || ph.length > 11) return 'Informe o celular com DDD.';
+  if (!EMAIL_RE.test(f.email.trim())) return 'Informe um e-mail válido.';
+  return null;
+}
+const toServer = (f: Form) => ({ ...f, birth: toIso(f.birth), cep: f.cep.replace(/\D/g, ''), phone: f.phone.replace(/\D/g, ''), email: f.email.trim() });
 
-// Visualizador protegido (sem copiar/baixar/imprimir) do documento da atualização do plano
-function DocOverlay({ api, onClose }: { api: PortalApi; onClose: () => void }) {
+// Visualizador protegido (sem copiar/baixar/imprimir), por cima da própria página — documento a assinar ou a via assinada
+function DocOverlay({ load, onClose }: { load: () => Promise<{ pdf: string } | { error: string }>; onClose: () => void }) {
   const [doc, setDoc] = useState<{ url: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   useEffect(() => {
     let url = '';
-    void api<{ title: string; pdf: string }>({ action: 'addendum_doc' }).then((r) => { if (!r.ok) { setErr(r.error); return; } url = pdfBlobUrl(r.pdf); setDoc({ url }); });
+    void load().then((r) => { if ('error' in r) { setErr(r.error); return; } url = pdfBlobUrl(r.pdf); setDoc({ url }); });
     return () => { if (url) URL.revokeObjectURL(url); };
-  }, [api]);
+  }, [load]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && ['s', 'p', 'c', 'a'].includes(e.key.toLowerCase())) e.preventDefault();
@@ -77,42 +100,53 @@ function DocOverlay({ api, onClose }: { api: PortalApi; onClose: () => void }) {
   );
 }
 
-// valor travado (já está no cadastro)
-function Locked({ label, value, small }: { label: string; value: string; small?: boolean }) {
+// valor do cadastro (travado: nome/CPF sempre; o resto até tocar em "Corrigir")
+function Locked({ label, value, lines = 1 }: { label: string; value: string; lines?: 1 | 2 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-xl border border-[#d3dce8] bg-[#eef2f7] px-3 py-1 sm:px-4 sm:py-2.5">
-      <div className="min-w-0 flex-1"><p className="text-[11px] text-[#5b6478] sm:text-[13px]">{label}</p><p className={`break-words font-semibold leading-snug text-[#0a2350] sm:text-[17px] ${small ? 'text-[13.5px]' : 'text-[15px]'}`}>{value}</p></div>
-      <Lock className="h-4 w-4 shrink-0 text-[#5b6478] sm:h-5 sm:w-5" aria-label="Não editável" />
+    <div className="flex min-w-0 items-center gap-2 rounded-xl border border-[#d3dce8] bg-[#eef2f7] px-2.5 py-[3px] sm:px-4 sm:py-2">
+      <div className="min-w-0 flex-1"><p className="text-[10.5px] leading-tight text-[#5b6478] sm:text-[12.5px]">{label}</p>
+        <p className={`text-[13.5px] font-semibold leading-snug text-[#0a2350] sm:text-[16px] ${lines === 2 ? 'line-clamp-2' : 'truncate'}`} title={value}>{value || '—'}</p></div>
+      <Lock className="hidden h-4 w-4 shrink-0 text-[#5b6478] sm:block" aria-label="Não editável" />
     </div>
   );
 }
-function Editable({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
-  return <label className={`grid gap-1 text-[13px] font-semibold text-[#12243d] ${className}`}>{label}{children}</label>;
+function Field({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
+  return <label className={`grid min-w-0 gap-0.5 text-[12px] font-semibold text-[#12243d] sm:text-[13px] ${className}`}>{label}{children}</label>;
 }
+const inpSm = 'h-10 w-full min-w-0 rounded-xl border border-[#cfdbea] bg-white px-3 text-[16px] text-[#12243d] outline-none placeholder:text-[#8a94a6] focus:border-[#1b5fc8] focus:ring-2 focus:ring-[#1b5fc8]/20 sm:h-11';
 
-export function PlanUpdateScreen({ api, onDone, onLogout }: { api: PortalApi; onDone: () => void; onLogout: () => void }) {
+type SignStep = { ticket: string; channel: 'whatsapp' | 'email'; to: string | null; resend_at: string; has_email: boolean; presented_sha256: string };
+type Done = { id: string; code: string; accepted_at: string; ip: string | null } | 'ok';
+
+export function PlanUpdateScreen({ api, onDone, onLogout, onDecline }: { api: PortalApi; onDone: () => void; onLogout: () => void; onDecline?: () => void }) {
   const [d, setD] = useState<ProfileResp | { err: string } | null>(null);
   const [tries, setTries] = useState(0);
-  const [birth, setBirth] = useState('');
-  const [a, setA] = useState<Addr>({ cep: '', street: '', number: '', district: '', city: '', uf: '' });
+  const [f, setF] = useState<Form>({ birth: '', rg: '', rg_issuer: '', cep: '', street: '', number: '', complement: '', district: '', city: '', uf: '', phone: '', email: '' });
+  const [edit, setEdit] = useState(false);
   const [agree, setAgree] = useState(false);
   const [agreedAt, setAgreedAt] = useState<Date | null>(null);
-  const [view, setView] = useState(false);
+  const [view, setView] = useState<null | 'doc' | 'signed'>(null);
   const [busy, setBusy] = useState(false);
   const [cepBusy, setCepBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [done, setDone] = useState<{ id: string; accepted_at: string; ip: string | null } | 'ok' | null>(null);
+  const [sign, setSign] = useState<SignStep | null>(null);
+  const [code, setCode] = useState('');
+  const [codeErr, setCodeErr] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const [done, setDone] = useState<Done | null>(null);
+  const [decline, setDecline] = useState(false);
   useEffect(() => {
     setD(null);
     void api<ProfileResp>({ action: 'profile' }).then((r) => {
       if (!r.ok) { setD({ err: r.error }); return; }
       setD(r);
       const h = r.holder;
-      setBirth(toBr(h.birth));
-      setA({ cep: maskCep(h.cep ?? ''), street: h.street ?? '', number: h.number ?? '', district: h.district ?? '', city: h.city ?? '', uf: h.uf ?? '' });
+      setF({ birth: toBr(h.birth), rg: h.rg ?? '', rg_issuer: h.rg_issuer ?? '', cep: maskCep(h.cep ?? ''), street: h.street ?? '', number: h.number ?? '', complement: h.complement ?? '',
+        district: h.district ?? '', city: h.city ?? '', uf: h.uf ?? '', phone: maskPhone(h.phone ?? ''), email: h.email ?? '' });
     });
   }, [api, tries]);
-  const setAddr = (k: keyof Addr, v: string) => setA((x) => ({ ...x, [k]: v }));
+  useEffect(() => { if (!sign) return; const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, [sign]);
+  const set = (k: keyof Form, v: string) => setF((x) => ({ ...x, [k]: v }));
   const fillCep = useCallback(async (cep: string) => {
     const dg = cep.replace(/\D/g, '');
     if (dg.length !== 8) return;
@@ -124,8 +158,17 @@ export function PlanUpdateScreen({ api, onDone, onLogout }: { api: PortalApi; on
     });
     const r = await Promise.any([viacep, lookupCep(dg).then((x) => { if (!x?.city) throw new Error('cep'); return x; })]).catch(() => null);
     setCepBusy(false);
-    if (r) setA((x) => ({ ...x, street: x.street || r.street || '', district: x.district || r.district || '', city: r.city || x.city, uf: r.state || x.uf }));
+    if (r) setF((x) => ({ ...x, street: x.street || r.street || '', district: x.district || r.district || '', city: r.city || x.city, uf: r.state || x.uf }));
   }, []);
+  // documento com os dados DA TELA (o que o associado vê é o que assina)
+  const loadDoc = useCallback(async () => {
+    const r = await api<{ pdf: string }>({ action: 'addendum_doc', holder: formError(f) ? undefined : toServer(f) });
+    return r.ok ? { pdf: r.pdf } : { error: r.error };
+  }, [api, f]);
+  const loadSigned = useCallback(async () => {
+    const r = await api<{ pdf: string }>({ action: 'doc_url', kind: 'aditivo' });
+    return r.ok && r.pdf ? { pdf: r.pdf } : { error: r.ok ? 'Documento indisponível.' : r.error };
+  }, [api]);
 
   if (!d || 'err' in d) {
     return (
@@ -138,122 +181,199 @@ export function PlanUpdateScreen({ api, onDone, onLogout }: { api: PortalApi; on
     );
   }
   const h = d.holder;
-  const needBirth = d.missing.includes('birth');
-  const needAddr = d.missing.includes('address');
+  const miss = new Set(d.missing);
   const needAd = !!d.addendum?.pending;
-  const addrText = `${h.street ?? ''}, ${h.number ?? ''} — ${[h.district, `${h.city ?? ''}/${h.uf ?? ''}`].filter(Boolean).join(', ')}${h.cep ? ` · CEP ${maskCep(h.cep)}` : ''}`;
-  const check = (): string | null => {
-    if (needBirth && !dateOk(birth)) return 'Confira sua data de nascimento (dd/mm/aaaa).';
-    if (needAddr) {
-      if (a.cep.replace(/\D/g, '').length !== 8) return 'Informe o CEP.';
-      if (a.street.trim().length < 3) return 'Informe a rua.';
-      if (!a.number.trim()) return 'Informe o número (ou S/N).';
-      if (a.city.trim().length < 2) return 'Informe a cidade.';
-      if (!UFS.includes(a.uf)) return 'Escolha o estado (UF).';
-    }
-    if (needAd && !agree) return 'Marque que leu e concorda com a atualização do plano.';
-    return null;
-  };
-  const save = async () => {
-    const e = check(); setErr(e);
-    if (e) return;
-    setBusy(true);
-    const r = await api<{ acceptance: { id: string; accepted_at: string; ip: string | null } | null }>({ action: 'profile_save', agree: needAd ? true : undefined,
-      holder: { birth: needBirth ? toIso(birth) : undefined, ...(needAddr ? a : {}) } });
-    setBusy(false);
-    if (!r.ok) { setErr(r.error); return; }
-    setDone(r.acceptance ?? 'ok');
-  };
+  const acceptText = d.addendum?.accept_text ?? 'Declaro que conferi meus dados, li integralmente o documento e concordo com as condições de atualização do meu plano.';
+  const open = (k: Miss) => edit || miss.has(k);
+  const fErr = formError(f);
+  const canGo = !fErr && (!needAd || agree) && !busy && !d.staff;
   const title = needAd ? 'Atualização do plano' : 'Atualização cadastral';
   const sigWhen = done && done !== 'ok' ? nowBr(new Date(done.accepted_at)) : agreedAt ? nowBr(agreedAt) : null;
+  const addrLine = [`${f.street}, ${f.number}`, f.complement, f.district, `${f.city}/${f.uf}`].filter((x) => x && x.trim() && x !== ', ' && x !== '/').join(' — ') + (f.cep ? ` · CEP ${f.cep}` : '');
+
+  const save = async () => {
+    const e = fErr; setErr(e);
+    if (e) { setEdit(true); return; }
+    setBusy(true);
+    if (!needAd) {
+      const r = await api<Record<string, never>>({ action: 'profile_save', holder: toServer(f) });
+      setBusy(false);
+      if (!r.ok) { setErr(r.error); return; }
+      setDone('ok'); return;
+    }
+    const r = await api<SignStep>({ action: 'sign_start', holder: toServer(f), agree: true, accept_text: acceptText });
+    setBusy(false);
+    if (!r.ok) { setErr(r.error); return; }
+    setCode(''); setCodeErr(null); setSign(r);
+  };
+  const resend = async (email = false) => {
+    setBusy(true);
+    const r = await api<SignStep>({ action: 'sign_start', holder: toServer(f), agree: true, accept_text: acceptText, email });
+    setBusy(false);
+    if (!r.ok) { setCodeErr(r.error); return; }
+    setSign(r); setCodeErr(null);
+  };
+  const confirm = async () => {
+    if (!sign || !/^\d{6}$/.test(code)) { setCodeErr('Digite os 6 números do código.'); return; }
+    setBusy(true); setCodeErr(null);
+    const r = await api<{ acceptance: { id: string; code: string; accepted_at: string; ip: string | null } }>({ action: 'sign_confirm', holder: toServer(f), agree: true,
+      accept_text: acceptText, ticket: sign.ticket, code, presented_sha256: sign.presented_sha256 });
+    setBusy(false);
+    if (!r.ok) { setCodeErr(r.error); return; }
+    setSign(null); setDone(r.acceptance);
+  };
+  const doDecline = async () => {
+    setBusy(true);
+    const r = await api<Record<string, never>>({ action: 'addendum_decline' });
+    setBusy(false);
+    if (!r.ok) { setErr(r.error); return; }
+    setDecline(false);
+    (onDecline ?? onDone)();
+  };
+  const resendIn = sign ? Math.max(0, Math.ceil((Date.parse(sign.resend_at) - now) / 1000)) : 0;
 
   return (
     <div className="addendum-gate fixed inset-0 z-[1000] overflow-y-auto bg-[#f2f6fc]" role="dialog" aria-modal="true" aria-labelledby="pu-title">
       <style>{GATE_CSS}</style>
-      <div className="mx-auto flex min-h-dvh w-full max-w-[680px] flex-col px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-[max(0.6rem,env(safe-area-inset-top))] sm:px-6 sm:pt-8">
+      <div className="mx-auto flex min-h-dvh w-full max-w-[680px] flex-col px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-6 sm:pt-8">
         <header className="flex items-center gap-2.5 sm:gap-3">
-          <img src="/site/logo.png" alt="AMAI Park" className="h-10 w-auto sm:h-14" />
+          <img src="/site/logo.png" alt="AMAI Park" className="h-9 w-auto sm:h-14" />
           <div className="min-w-0 flex-1 border-l border-[#cfdbea] pl-3">
-            <p className="text-[12px] text-[#5b6478] sm:text-[13px]">Portal do Associado</p>
+            <p className="text-[11.5px] leading-tight text-[#5b6478] sm:text-[13px]">Portal do Associado</p>
             <h1 id="pu-title" className="font-display text-[18px] font-bold leading-tight text-[#0a2350] sm:text-2xl">{title}</h1>
           </div>
           <button type="button" onClick={onLogout} aria-label="Sair" title="Sair" className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-xl border border-[#d3e2f0] bg-white text-[#0a2350] shadow-sm hover:bg-[#eef4fc] sm:h-12 sm:w-12 sm:rounded-2xl"><UserRound className="h-5 w-5 sm:h-6 sm:w-6" /></button>
         </header>
 
         {done ? (
-          <section className="mt-6 grid gap-4 rounded-[22px] border border-[#e1eaf5] bg-white p-5 text-center shadow-sm sm:p-7">
-            <span className="mx-auto grid h-20 w-20 place-items-center rounded-full bg-[#e3f7e9]"><CircleCheck className="h-12 w-12 text-[#169a3c]" strokeWidth={1.8} /></span>
-            <h2 className="font-display text-2xl font-bold text-[#0a2350]">Tudo certo!</h2>
-            <p className="text-sm text-[#5b6478]">{done !== 'ok' ? 'Seu cadastro está completo e a atualização do seu plano foi assinada.' : 'Seu cadastro está completo.'}</p>
-            {done !== 'ok' && <div className="text-left"><Signature name={h.name} signed when={sigWhen} ip={done.ip ?? d.ip} code={done.id || null} /></div>}
+          <section className="mt-5 grid gap-4 rounded-[22px] border border-[#e1eaf5] bg-white p-5 text-center shadow-sm sm:p-7">
+            <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-[#e3f7e9]"><CircleCheck className="h-10 w-10 text-[#169a3c]" strokeWidth={1.8} /></span>
+            <h2 className="font-display text-2xl font-bold text-[#0a2350]">{done !== 'ok' ? 'Assinatura concluída!' : 'Tudo certo!'}</h2>
+            <p className="text-sm text-[#5b6478]">{done !== 'ok' ? 'A atualização do seu plano foi assinada eletronicamente. A cópia assinada fica em Documentos, aqui no portal.' : 'Seu cadastro está completo.'}</p>
+            {done !== 'ok' && <div className="grid gap-1 text-left"><Signature name={h.name} signed when={sigWhen} ip={done.ip ?? d.ip} code={done.code} foot={`IP ${done.ip ?? d.ip ?? '—'}`} /><p className="text-center text-[12px] text-[#5b6478]">Código de autenticação: <b className="font-mono text-[#0a2350]">{done.code}</b></p></div>}
+            {done !== 'ok' && <button type="button" onClick={() => setView('signed')} className="inline-flex cursor-pointer items-center justify-center gap-1.5 text-[14px] font-semibold text-[#1b5fc8] underline underline-offset-2"><FileText className="h-4 w-4" />Ver documento assinado</button>}
             <button type="button" className={`${btnBlue} mx-auto w-full max-w-[320px]`} onClick={onDone}>Ir para o portal<ArrowRight className="h-5 w-5" /></button>
           </section>
         ) : (
           <>
-            <p className="mt-2.5 flex items-start gap-2.5 rounded-2xl bg-[#dfeafb] px-3 py-2 text-[13px] leading-snug text-[#12243d]/85 sm:mt-5 sm:gap-3 sm:px-4 sm:py-3 sm:text-[15px]"><Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1b5fc8] sm:h-5 sm:w-5" />Os dados abaixo são utilizados no contrato e devem permanecer preenchidos para continuar.</p>
+            <p className="mt-2 flex items-start gap-2 rounded-2xl bg-[#dfeafb] px-3 py-1.5 text-[12.5px] leading-snug text-[#12243d]/85 sm:mt-5 sm:gap-3 sm:px-4 sm:py-3 sm:text-[15px]"><Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1b5fc8] sm:h-5 sm:w-5" /><span className="sm:hidden">Confira: estes dados vão no seu contrato.</span><span className="hidden sm:inline">Os dados abaixo são utilizados no contrato e devem permanecer preenchidos para continuar.</span></p>
+            {d.staff && <p role="alert" className="mt-2 rounded-xl bg-[#fff4d6] px-3 py-2 text-[13px] font-semibold text-[#7a5300]">Modo equipe: só o próprio associado confirma e assina.</p>}
 
-            <section className="mt-2 grid gap-2 rounded-[20px] border border-[#e1eaf5] bg-white p-3 shadow-sm sm:mt-4 sm:gap-3 sm:p-5">
-              <h2 className="flex items-center gap-2 font-display text-[15px] font-bold text-[#0a2350] sm:text-lg"><UserRound className="h-5 w-5 shrink-0 text-[#1b5fc8] sm:h-6 sm:w-6" />Dados do associado (obrigatórios)</h2>
-              <Locked label="Nome" value={h.name} />
-              <div className="grid grid-cols-2 gap-2 sm:gap-3">
-                <Locked label="CPF" value={h.cpf ?? '—'} />
-                {needBirth ? (
-                  <Editable label="Data de nascimento"><input className={inp} inputMode="numeric" placeholder="dd/mm/aaaa" value={birth} onChange={(e) => setBirth(maskDate(e.target.value))} /></Editable>
-                ) : <Locked label="Nascimento" value={toBr(h.birth)} />}
+            <section className="mt-1.5 grid gap-1.5 rounded-[20px] border border-[#e1eaf5] bg-white p-2.5 shadow-sm sm:mt-4 sm:gap-2.5 sm:p-5">
+              <div className="flex items-center gap-2">
+                <h2 className="flex min-w-0 flex-1 items-center gap-1.5 font-display text-[15px] font-bold text-[#0a2350] sm:text-lg"><UserRound className="h-5 w-5 shrink-0 text-[#1b5fc8]" />Dados do associado (obrigatórios)</h2>
+                {!edit && <button type="button" onClick={() => setEdit(true)} className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[12.5px] font-semibold text-[#1b5fc8]"><Pencil className="h-3.5 w-3.5" />Corrigir</button>}
               </div>
-              {needAddr ? (
-                <div className="grid gap-3 rounded-xl border border-dashed border-[#9cc0ef] bg-[#f7fbff] p-3">
-                  <p className="text-[13px] font-semibold text-[#1b5fc8]">Endereço — preencha para continuar</p>
-                  <div className="grid grid-cols-[minmax(0,1fr)_100px] gap-3 sm:grid-cols-[160px_minmax(0,1fr)_110px]">
-                    <Editable label="CEP" className="col-span-2 sm:col-span-1">
-                      <span className="relative block"><input className={inp} inputMode="numeric" autoComplete="postal-code" placeholder="69900-000" value={a.cep}
-                        onChange={(e) => { const v = maskCep(e.target.value); setAddr('cep', v); if (v.replace(/\D/g, '').length === 8) void fillCep(v); }} />
-                        {cepBusy && <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-[#1b5fc8]" />}</span>
-                    </Editable>
-                    <Editable label="Rua"><input className={inp} autoComplete="address-line1" maxLength={160} value={a.street} onChange={(e) => setAddr('street', e.target.value)} /></Editable>
-                    <Editable label="Número"><input className={inp} placeholder="S/N" maxLength={20} value={a.number} onChange={(e) => setAddr('number', e.target.value)} /></Editable>
+              <Locked label="Nome" value={h.name} />
+              <div className="grid grid-cols-2 gap-1.5 sm:gap-2.5">
+                <Locked label="CPF" value={h.cpf ?? '—'} />
+                {open('birth') ? <Field label="Nascimento"><input className={inpSm} inputMode="numeric" placeholder="dd/mm/aaaa" value={f.birth} onChange={(e) => set('birth', maskDate(e.target.value))} /></Field>
+                  : <Locked label="Nascimento" value={f.birth} />}
+                {open('rg') ? (<>
+                  <Field label="RG"><input className={inpSm} maxLength={20} value={f.rg} onChange={(e) => set('rg', e.target.value.toUpperCase())} /></Field>
+                  <Field label="Órgão emissor"><input className={inpSm} maxLength={20} placeholder="SSP/AC" value={f.rg_issuer} onChange={(e) => set('rg_issuer', e.target.value.toUpperCase())} /></Field>
+                </>) : (<><Locked label="RG" value={f.rg} /><Locked label="Órgão emissor" value={f.rg_issuer} /></>)}
+              </div>
+              {open('address') ? (
+                <div className="grid gap-1.5 rounded-xl border border-dashed border-[#9cc0ef] bg-[#f7fbff] p-2 sm:gap-2.5 sm:p-3">
+                  <div className="grid grid-cols-[122px_minmax(0,1fr)] gap-1.5 sm:grid-cols-[140px_minmax(0,1fr)_100px] sm:gap-2.5">
+                    <Field label="CEP"><span className="relative block"><input className={inpSm} inputMode="numeric" autoComplete="postal-code" placeholder="69900-000" value={f.cep}
+                      onChange={(e) => { const v = maskCep(e.target.value); set('cep', v); if (v.replace(/\D/g, '').length === 8) void fillCep(v); }} />
+                      {cepBusy && <Loader2 className="absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-[#1b5fc8]" />}</span></Field>
+                    <Field label="Rua"><input className={inpSm} autoComplete="address-line1" maxLength={160} value={f.street} onChange={(e) => set('street', e.target.value)} /></Field>
+                    <Field label="Número" className="max-sm:hidden"><input className={inpSm} placeholder="S/N" maxLength={20} value={f.number} onChange={(e) => set('number', e.target.value)} /></Field>
                   </div>
-                  <div className="grid grid-cols-[minmax(0,1fr)_90px] gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_110px]">
-                    <Editable label="Bairro" className="col-span-2 sm:col-span-1"><input className={inp} maxLength={100} value={a.district} onChange={(e) => setAddr('district', e.target.value)} /></Editable>
-                    <Editable label="Cidade"><input className={inp} maxLength={100} value={a.city} onChange={(e) => setAddr('city', e.target.value)} /></Editable>
-                    <Editable label="UF"><select className={inp} value={a.uf} onChange={(e) => setAddr('uf', e.target.value)}><option value="">—</option>{UFS.map((u) => <option key={u} value={u}>{u}</option>)}</select></Editable>
+                  <div className="grid grid-cols-[80px_minmax(0,1fr)] gap-1.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:gap-2.5">
+                    <Field label="Número" className="sm:hidden"><input className={inpSm} placeholder="S/N" maxLength={20} value={f.number} onChange={(e) => set('number', e.target.value)} /></Field>
+                    <Field label="Complemento (se houver)"><input className={inpSm} maxLength={80} value={f.complement} onChange={(e) => set('complement', e.target.value)} /></Field>
+                    <Field label="Bairro" className="max-sm:col-span-2 sm:col-span-1"><input className={inpSm} maxLength={80} value={f.district} onChange={(e) => set('district', e.target.value)} /></Field>
+                  </div>
+                  <div className="grid grid-cols-[minmax(0,1fr)_84px] gap-1.5 sm:gap-2.5">
+                    <Field label="Cidade"><input className={inpSm} maxLength={80} value={f.city} onChange={(e) => set('city', e.target.value)} /></Field>
+                    <Field label="UF"><select className={inpSm} value={f.uf} onChange={(e) => set('uf', e.target.value)}><option value="">—</option>{UFS.map((u) => <option key={u} value={u}>{u}</option>)}</select></Field>
                   </div>
                 </div>
-              ) : <Locked label="Endereço" value={addrText} small />}
+              ) : <Locked label="Endereço" value={addrLine} lines={2} />}
+              <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] gap-1.5 sm:gap-2.5">
+                {open('phone') ? <Field label="Celular / WhatsApp"><input className={inpSm} inputMode="tel" autoComplete="tel" placeholder="(68) 99999-9999" value={f.phone} onChange={(e) => set('phone', maskPhone(e.target.value))} /></Field>
+                  : <Locked label="Celular" value={f.phone} />}
+                {open('email') ? <Field label="E-mail"><input className={inpSm} type="email" autoComplete="email" maxLength={254} value={f.email} onChange={(e) => set('email', e.target.value)} /></Field>
+                  : <Locked label="E-mail" value={f.email} />}
+              </div>
             </section>
 
             {needAd && (
-              <section className="mt-2 grid gap-2 rounded-[20px] border border-[#e1eaf5] bg-white p-3 shadow-sm sm:mt-4 sm:gap-3 sm:p-5">
-                <button type="button" onClick={() => setView(true)} className="flex w-full cursor-pointer items-start gap-2.5 text-left sm:gap-3">
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#e8f1fd] text-[#1b5fc8] sm:h-14 sm:w-14 sm:rounded-2xl"><FileText className="h-6 w-6 sm:h-7 sm:w-7" strokeWidth={1.7} /></span>
+              <section className="mt-1.5 grid gap-1.5 rounded-[20px] border border-[#e1eaf5] bg-white p-2.5 shadow-sm sm:mt-4 sm:gap-2.5 sm:p-5">
+                <button type="button" onClick={() => setView('doc')} className="flex w-full cursor-pointer items-center gap-2.5 text-left sm:gap-3">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f1fd] text-[#1b5fc8] sm:h-14 sm:w-14 sm:rounded-2xl"><FileText className="h-5 w-5 sm:h-7 sm:w-7" strokeWidth={1.7} /></span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-display text-[15px] font-bold leading-tight text-[#0a2350] sm:text-[17px]">Termo de aditamento do plano</span>
-                    <span className="mt-0.5 block text-[12px] leading-snug text-[#5b6478] sm:text-[13px]">Contrato de cessão de direito de uso e atualização de dados.</span>
-                    <span className="mt-1 inline-flex items-center gap-1.5 text-[13px] font-semibold sm:mt-1.5 sm:text-[14px] text-[#1b5fc8] underline underline-offset-2"><ExternalLink className="h-4 w-4" />Ver documento completo</span>
+                    <span className="block font-display text-[14.5px] font-bold leading-tight text-[#0a2350] sm:text-[17px]">Documento da atualização do plano</span>
+                    <span className="mt-0.5 inline-flex items-center gap-1 text-[13px] font-semibold text-[#1b5fc8] underline underline-offset-2 sm:text-[14px]"><ExternalLink className="h-3.5 w-3.5" />Visualizar documento completo</span>
                   </span>
-                  <ChevronRight className="mt-4 h-5 w-5 shrink-0 text-[#5b6478]" />
+                  <ChevronRight className="h-5 w-5 shrink-0 text-[#5b6478]" />
                 </button>
-                <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-[#eef4fd] px-2.5 py-1.5 text-[13px] tracking-[-0.01em] text-[#12243d] sm:gap-3 sm:px-4 sm:py-3 sm:text-[15px]">
-                  <input type="checkbox" className="h-5 w-5 shrink-0 sm:h-6 sm:w-6 cursor-pointer accent-[#1b5fc8]" checked={agree} onChange={(e) => { setAgree(e.target.checked); setAgreedAt(e.target.checked ? new Date() : null); }} />
-                  Li e concordo com a atualização do meu plano.
+                <label className="flex cursor-pointer items-start gap-2 rounded-xl bg-[#eef4fd] px-2.5 py-1.5 text-[12.5px] leading-snug text-[#12243d] sm:gap-3 sm:px-4 sm:py-3 sm:text-[14.5px]">
+                  <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer accent-[#1b5fc8] sm:h-6 sm:w-6" checked={agree} onChange={(e) => { setAgree(e.target.checked); setAgreedAt(e.target.checked ? new Date() : null); }} />
+                  {acceptText}
                 </label>
-                <Signature name={h.name} signed={agree} when={sigWhen} ip={d.ip} code={null} />
+                <Signature name={h.name} signed={false} ready={agree} when={sigWhen} ip={d.ip} code={null} foot={`IP ${d.ip ?? '—'} · código ao assinar`} />
               </section>
             )}
 
-            {err && <p role="alert" className="mt-4 rounded-xl bg-[#ef5b35]/10 px-3 py-2.5 text-sm font-semibold text-[#b53a1d]">{err}</p>}
+            {err && <p role="alert" className="mt-2 rounded-xl bg-[#ef5b35]/10 px-3 py-2 text-sm font-semibold text-[#b53a1d]">{err}</p>}
             <div className="flex-1" />
-            <div className="sticky bottom-0 -mx-3 mt-2 flex items-center gap-2.5 bg-[#f2f6fc]/95 px-3 pb-1 pt-2 backdrop-blur sm:mx-0 sm:mt-4 sm:gap-3 sm:px-0">
-              <button type="button" onClick={onLogout} aria-label="Sair" title="Sair" className="grid h-12 w-12 shrink-0 cursor-pointer place-items-center rounded-full border border-[#cfdbea] bg-white text-[#0a2350] hover:bg-[#f1f6fd]"><LogOut className="h-5 w-5" /></button>
-              <button type="button" disabled={busy || (needAd && !agree)} onClick={() => void save()}
-                className="inline-flex h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-gradient-to-b from-[#2fbf4f] to-[#169a3c] text-[17px] font-bold text-white shadow-md transition disabled:cursor-not-allowed disabled:from-[#a9bfe6] disabled:to-[#a9bfe6] disabled:shadow-none">
-                {busy ? <Loader2 className="h-6 w-6 animate-spin" /> : <CircleCheck className="h-6 w-6" />}Confirmar e concluir
-              </button>
+            <div className="sticky bottom-0 -mx-3 mt-1.5 bg-[#f2f6fc]/95 px-3 pb-0.5 pt-1.5 backdrop-blur sm:mx-0 sm:mt-4 sm:px-0">
+              <div className="flex items-center gap-2.5 sm:gap-3">
+                <button type="button" onClick={onLogout} aria-label="Sair" title="Sair" className="hidden h-12 w-12 shrink-0 cursor-pointer place-items-center rounded-full border border-[#cfdbea] bg-white text-[#0a2350] hover:bg-[#f1f6fd] sm:grid"><LogOut className="h-5 w-5" /></button>
+                <button type="button" disabled={!canGo} onClick={() => void save()}
+                  className="inline-flex h-12 min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-gradient-to-b from-[#2fbf4f] to-[#169a3c] px-3 text-[15px] font-bold text-white shadow-md transition disabled:cursor-not-allowed disabled:from-[#a9bfe6] disabled:to-[#a9bfe6] disabled:shadow-none sm:text-[17px]">
+                  {busy ? <Loader2 className="h-6 w-6 animate-spin" /> : <CircleCheck className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" />}<span className="truncate">{needAd ? 'Confirmar e assinar eletronicamente' : 'Confirmar dados'}</span>
+                </button>
+              </div>
+              {needAd && !d.addendum?.declined && !d.staff && <button type="button" onClick={() => setDecline(true)} className="mx-auto mt-0.5 block cursor-pointer text-[12px] font-semibold leading-tight text-[#5b6478] underline underline-offset-2">Não quero aderir agora</button>}
             </div>
           </>
         )}
       </div>
-      {view && <DocOverlay api={api} onClose={() => setView(false)} />}
+
+      {sign && (
+        <div className="fixed inset-0 z-[1005] flex items-end justify-center bg-[#0a2350]/55 sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label="Confirmar a assinatura">
+          <div className="w-full max-w-[440px] rounded-t-[24px] bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-[24px]">
+            <div className="flex items-start gap-3">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[#e8f1fd] text-[#1b5fc8]"><Smartphone className="h-6 w-6" /></span>
+              <div className="min-w-0 flex-1"><p className="font-display text-lg font-bold text-[#0a2350]">Confirme que é você</p>
+                <p className="text-[13px] text-[#5b6478]">Enviamos um código de 6 números {sign.channel === 'email' ? 'para o e-mail' : 'para o WhatsApp'} <b>{sign.to ?? 'cadastrado'}</b>.</p></div>
+              <button type="button" aria-label="Fechar" onClick={() => setSign(null)} className="grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-full text-[#5b6478] hover:bg-[#f2f6fb]"><X className="h-5 w-5" /></button>
+            </div>
+            <input className="mt-4 h-14 w-full rounded-2xl border border-[#cfdbea] text-center font-mono text-3xl tracking-[0.35em] text-[#0a2350] outline-none focus:border-[#1b5fc8] focus:ring-2 focus:ring-[#1b5fc8]/20"
+              inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} autoFocus aria-label="Código"
+              onChange={(e) => { setCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setCodeErr(null); }} onKeyDown={(e) => e.key === 'Enter' && void confirm()} />
+            {codeErr && <p role="alert" className="mt-2 text-center text-sm font-semibold text-[#b53a1d]">{codeErr}</p>}
+            <button type="button" disabled={busy || code.length !== 6} onClick={() => void confirm()}
+              className="mt-3 inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-gradient-to-b from-[#2fbf4f] to-[#169a3c] text-[16px] font-bold text-white disabled:cursor-not-allowed disabled:from-[#a9bfe6] disabled:to-[#a9bfe6]">
+              {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <ShieldCheck className="h-5 w-5" />}Assinar eletronicamente</button>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[13px]">
+              {resendIn > 0 ? <span className="text-[#5b6478]">Reenviar em {Math.floor(resendIn / 60)}:{String(resendIn % 60).padStart(2, '0')}</span>
+                : <button type="button" className="cursor-pointer font-semibold text-[#1b5fc8] underline" onClick={() => void resend()}>Reenviar código</button>}
+              {sign.channel !== 'email' && sign.has_email && <button type="button" className="cursor-pointer font-semibold text-[#1b5fc8] underline" onClick={() => void resend(true)}>Receber por e-mail</button>}
+            </div>
+          </div>
+        </div>
+      )}
+      {decline && (
+        <div className="fixed inset-0 z-[1005] flex items-end justify-center bg-[#0a2350]/55 sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label="Não aderir agora">
+          <div className="w-full max-w-[440px] rounded-t-[24px] bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-[24px]">
+            <p className="font-display text-lg font-bold text-[#0a2350]">Não aderir agora?</p>
+            <p className="mt-1 text-sm text-[#5b6478]">Seu contrato original continua valendo, com os mesmos direitos. Você pode conferir e assinar a atualização quando quiser, em Documentos.</p>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <button type="button" className="h-11 cursor-pointer rounded-full border border-[#cfdbea] font-semibold text-[#0a2350]" onClick={() => setDecline(false)}>Voltar</button>
+              <button type="button" disabled={busy} className="h-11 cursor-pointer rounded-full bg-[#1b5fc8] font-bold text-white" onClick={() => void doDecline()}>Não aderir agora</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {view === 'doc' && <DocOverlay load={loadDoc} onClose={() => setView(null)} />}
+      {view === 'signed' && <DocOverlay load={loadSigned} onClose={() => setView(null)} />}
     </div>
   );
 }

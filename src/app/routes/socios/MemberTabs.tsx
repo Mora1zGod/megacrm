@@ -632,7 +632,7 @@ export function AddendumTab({ ctx, addendum }: { ctx: Ctx; addendum: Addendum | 
   const [form, setForm] = useState({ method: 'assinatura_digital', at: '', evidence: '', motivo: '' });
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    void getSupabase().from('soc_addendum_acceptances').select('id, member_id, addendum_id, accepted_at, method, evidence, addendum_version, addendum_sha256, dependents_validated, registered_by, created_at, revoked_at, revoke_reason').eq('member_id', member.id).order('created_at', { ascending: false })
+    void getSupabase().from('soc_addendum_acceptances').select('id, member_id, addendum_id, accepted_at, method, evidence, addendum_version, addendum_sha256, dependents_validated, registered_by, created_at, revoked_at, revoke_reason, signature_code, sign_ip, sign_user_agent, sign_auth, accept_text, passport, presented_sha256, signed_sha256, document_id').eq('member_id', member.id).order('created_at', { ascending: false })
       .then(({ data }) => setAcc((data ?? []) as Acceptance[]));
   }, [member.id, member.addendum_status]);
   const validated = deps.filter((d) => d.status === 'ativo' && d.doc_status === 'conferido').length;
@@ -696,6 +696,18 @@ export function AddendumTab({ ctx, addendum }: { ctx: Ctx; addendum: Addendum | 
                 <div className="flex flex-wrap items-center gap-2"><b className="text-[var(--color-text-primary)]">{ACCEPT_METHOD[a.method] ?? a.method}</b> em {fmtDateTime(a.accepted_at)} {a.revoked_at ? <Pill l={{ label: 'Revogado', tone: 'bad' }} /> : <Pill l={{ label: 'Válido', tone: 'ok' }} />}</div>
                 <div className="text-xs text-[var(--color-text-secondary)]">Evidência: {a.evidence} · versão {a.addendum_version ?? '—'} · SHA-256 {a.addendum_sha256?.slice(0, 12) ?? '—'}… · {a.dependents_validated} dependente(s) validado(s) · registrado por {nameOf(a.registered_by)}</div>
                 {a.revoked_at && <div className="text-xs text-[var(--color-error)]">Revogado em {fmtDateTime(a.revoked_at)}: {a.revoke_reason}</div>}
+                {a.signature_code && (
+                  <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 rounded-[var(--radius-control)] bg-[var(--color-surface-hover)] p-2 text-xs">
+                    <dt className="text-[var(--color-text-muted)]">Assinatura eletrônica</dt><dd className="font-mono font-semibold">{a.signature_code}</dd>
+                    <dt className="text-[var(--color-text-muted)]">Autenticação</dt><dd>{a.sign_auth === 'senha+codigo_email' ? 'Senha do portal + código por e-mail' : 'Senha do portal + código por WhatsApp'}</dd>
+                    <dt className="text-[var(--color-text-muted)]">IP / navegador</dt><dd className="break-words">{a.sign_ip ?? '—'} · {a.sign_user_agent ?? '—'}</dd>
+                    <dt className="text-[var(--color-text-muted)]">Passaporte</dt><dd>{a.passport ?? '—'}</dd>
+                    <dt className="text-[var(--color-text-muted)]">Texto aceito</dt><dd>{a.accept_text}</dd>
+                    <dt className="text-[var(--color-text-muted)]">SHA-256 apresentado</dt><dd className="break-all font-mono">{a.presented_sha256}</dd>
+                    <dt className="text-[var(--color-text-muted)]">SHA-256 do PDF assinado</dt><dd className="break-all font-mono">{a.signed_sha256}</dd>
+                    <dd className="col-span-2 text-[var(--color-text-muted)]">O PDF assinado (com o relatório de evidências na última página) está na aba Documentos do sócio.</dd>
+                  </dl>
+                )}
               </li>
             ))}
           </ul>

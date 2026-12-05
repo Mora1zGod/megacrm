@@ -303,8 +303,8 @@ export function ConfiraPage({ base, slug, data, content, tokensFor }: { base: st
               <span className="text-sm leading-snug text-[#0a2350]">{fill(ck.accept_text, tok) ?? ck.accept_text}</span>
             </label>
             {/* assinatura eletrônica (05/12/2026, igual à da Atualização do plano): aparece assinada ao marcar o aceite; o servidor grava data, IP e versões */}
-            <Signature name={h?.name ?? ''} signed={accept} when={acceptAt ? acceptAt.toLocaleString('pt-BR', { timeZone: 'America/Rio_Branco', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(',', ' às') : null}
-              ip={null} code={null} foot="IP e código registrados ao pagar" />
+            <Signature name={h?.name ?? ''} signed={false} ready={accept} when={acceptAt ? acceptAt.toLocaleString('pt-BR', { timeZone: 'America/Rio_Branco', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(',', ' às') : null}
+              ip={null} code={null} foot="Registrada com IP e código ao pagar" />
             {err && <p role="alert" className="rounded-[1rem] bg-[#ef5b35]/10 px-4 py-3 text-sm font-semibold text-[#b53a1d]">{err}</p>}
             <div>
               {captcha.node}
