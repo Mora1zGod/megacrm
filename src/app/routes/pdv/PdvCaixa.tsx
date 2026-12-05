@@ -11,6 +11,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { usePermission } from '@/app/providers/PermissionsProvider';
+import { SupervisorAuth } from './SupervisorAuth';
 import { SaleDialog } from './SaleDialog';
 import { maskMoney, parseBRL } from '@/lib/money';
 import {
@@ -100,6 +101,10 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
   const [cart, setCart] = useState<CartLine[]>([]);
   const [visitDate, setVisitDate] = useState(todayAcre());
   const [discount, setDiscount] = useState('');
+  // desconto de quem só vende = autorização do supervisor (cartão ou PIN) para AQUELE valor (05/12/2026)
+  const perms = usePermission();
+  const [discAuth, setDiscAuth] = useState<{ token: string; cents: number; by: string } | null>(null);
+  const [askDisc, setAskDisc] = useState(false);
   const [customer, setCustomer] = useState('');
   const [recarga, setRecarga] = useState<{ p: Product; code?: string } | null>(null);
   const [pay, setPay] = useState(false);
@@ -110,6 +115,9 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
   const subtotal = cart.reduce((s, l) => s + (l.product.kind === 'recarga' ? l.amount_cents ?? 0 : lineCents(l.product.price_cents, l.qty, l.weight_g)), 0);
   const disc = Math.min(parseBRL(discount) ?? 0, subtotal);
   const total = subtotal - disc;
+  const needDiscAuth = disc > 0 && !perms.can('pdv.manage') && settings?.discount_needs_supervisor !== false;
+  const discOk = !needDiscAuth || (discAuth?.cents === disc);
+  const charge = () => { if (!discOk) { setAskDisc(true); return; } setPay(true); };
   const hasDated = cart.some((l) => l.product.kind === 'day_use' || l.product.kind === 'estacionamento');
   const custDigits = customer.replace(/\D/g, '');
   const custIsCpf = custDigits.length === 11 && /^[\d.\-\s]+$/.test(customer.trim()) && cpfOk(custDigits);
@@ -125,7 +133,7 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
     if (exact) { add(exact); setQ(''); }
   };
   const setQty = (key: string, d: number) => setCart((c) => c.flatMap((l) => (l.key !== key ? [l] : l.qty + d <= 0 ? [] : [{ ...l, qty: Math.min(l.qty + d, 999) }])));
-  const clear = () => { setCart([]); setDiscount(''); setCustomer(''); setVisitDate(todayAcre()); };
+  const clear = () => { setCart([]); setDiscount(''); setDiscAuth(null); setCustomer(''); setVisitDate(todayAcre()); };
   useEffect(() => {
     let code: string | null = null;
     try { code = sessionStorage.getItem(RECARGA_KEY); sessionStorage.removeItem(RECARGA_KEY); } catch { /* ok */ }
@@ -244,13 +252,14 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
           <div className="flex items-center justify-between pt-1"><span className="text-[var(--color-text-secondary)]">Subtotal</span><span className="font-semibold tabular-nums">{brl(subtotal)}</span></div>
           <label className="flex items-center justify-between gap-3"><span className="text-[var(--color-text-secondary)]">Desconto</span>
             <input className={`${field} h-9 w-32 text-right`} inputMode="numeric" placeholder="R$ 0,00" value={discount} onChange={(e) => setDiscount(maskMoney(e.target.value))} /></label>
+          {needDiscAuth && <p className={`-mt-1 text-right text-[11px] font-medium ${discOk ? 'text-[var(--color-success)]' : 'text-[var(--color-text-secondary)]'}`}>{discOk ? `Desconto autorizado por ${discAuth?.by}` : 'Desconto precisa do supervisor (pede ao cobrar)'}</p>}
           <div className="flex items-center justify-between rounded-xl bg-[var(--color-accent-subtle)] px-4 py-3">
             <span className="font-semibold text-[var(--color-text-primary)]">Total</span>
             <span className="text-3xl font-bold tabular-nums text-[var(--accent-primary)]">{brl(total)}</span>
           </div>
           <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
             <Button variant="outline" size="lg" onClick={clear} disabled={!cart.length}><Trash2 className="h-4 w-4" />Limpar</Button>
-            <button type="button" disabled={!cart.length} onClick={() => setPay(true)}
+            <button type="button" disabled={!cart.length} onClick={charge}
               className="inline-flex h-11 items-center justify-center gap-2 rounded-[var(--radius-control)] bg-[#16a34a] px-4 text-base font-bold text-white shadow-sm transition hover:bg-[#15803d] disabled:cursor-not-allowed disabled:opacity-50">
               <Wallet className="h-5 w-5" />Cobrar {brl(total)}</button>
           </div>
@@ -265,11 +274,13 @@ function Register({ point, session, products, settings, onClosed }: { point: Poi
           buildPayload={(payments) => ({
             items: cart.map((l) => ({ product_id: l.product.id, qty: l.qty, ...(l.weight_g ? { weight_g: l.weight_g } : {}), ...(l.product.kind === 'recarga' ? { amount_cents: l.amount_cents, card_code: l.card_code } : {}),
               ...(l.product.kind === 'day_use' || l.product.kind === 'estacionamento' ? { visit_date: visitDate } : {}) })),
-            payments, discount_cents: disc,
+            payments, discount_cents: disc, ...(needDiscAuth && discAuth ? { discount_auth: discAuth.token } : {}),
             customer_name: custIsCpf ? null : customer.trim() || null, customer_doc: custIsCpf ? custDigits : null,
           })}
           onDone={(r, m) => { setPay(false); saleDone(r, m, settings, setTroco); clear(); onClosed(); }} />
       )}
+      {askDisc && <SupervisorAuth action="desconto" amountCents={disc} title={`Desconto de ${brl(disc)}`} onClose={() => setAskDisc(false)}
+        onAuthorized={(token, by) => { setDiscAuth({ token, cents: disc, by }); setAskDisc(false); setPay(true); }} />}
       {troco != null && <TrocoDialog cents={troco} onClose={() => setTroco(null)} />}
       {dlg === 'sales' && <SessionSalesDialog session={session} settings={settings} onClose={() => setDlg(null)} />}
       {dlg === 'card' && <CardDialog pointId={point.id} onClose={() => setDlg(null)} />}

@@ -590,13 +590,14 @@ function TransferDialog({ card, mode, onClose, onOk }: { card: CardInfo; mode: '
 // TEF, impressora, token e atalhos (coisas DESTE computador) ficam em Configurações → Comunicação e integrações → Agente do caixa
 // (AgentSettings.tsx, 04/12/2026). Aqui: Day Use, cancelamento e textos dos comprovantes (da organização).
 const AGENT_PAGE = '/configuracoes/integracoes/agente-caixa';
-const CFG_SECTIONS: Array<[string, string]> = [['cfg-dayuse', 'Day Use'], ['cfg-cancel', 'Cancelamento'], ['cfg-textos', 'Comprovantes']];
+const CFG_SECTIONS: Array<[string, string]> = [['cfg-dayuse', 'Day Use'], ['cfg-cancel', 'Supervisor'], ['cfg-textos', 'Comprovantes']];
 function ConfigTab({ settings, reload }: { settings: Settings | null; reload: () => void }) {
   const [cap, setCap] = useState(settings?.dayuse_daily_capacity ? String(settings.dayuse_daily_capacity) : '');
   const [ahead, setAhead] = useState(String(settings?.dayuse_days_ahead ?? 60));
   const [footer, setFooter] = useState(settings?.receipt_footer ?? '');
   const [pinOn, setPinOn] = useState(!!settings?.cancel_pin_enabled);
   const [maxMin, setMaxMin] = useState(String(settings?.cancel_max_minutes ?? 0));
+  const [discSup, setDiscSup] = useState(settings?.discount_needs_supervisor !== false);
   const [tSale, setTSale] = useState(settings?.terms_sale ?? DEFAULT_TERMS.sale);
   const [tDay, setTDay] = useState(settings?.terms_dayuse ?? DEFAULT_TERMS.dayuse);
   const [tPark, setTPark] = useState(settings?.terms_parking ?? DEFAULT_TERMS.parking);
@@ -608,7 +609,7 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
     setBusy(true);
     try {
       await rpc('pdv_settings_save', { p: { dayuse_daily_capacity: cap, dayuse_days_ahead: Number(ahead) || 60, receipt_footer: footer,
-        cancel_pin_enabled: pinOn, cancel_max_minutes: Math.min(1440, Math.max(0, Number(maxMin) || 0)),
+        cancel_pin_enabled: pinOn, discount_needs_supervisor: discSup, cancel_max_minutes: Math.min(1440, Math.max(0, Number(maxMin) || 0)),
         terms_sale: tSale, terms_dayuse: tDay, terms_parking: tPark, terms_card: tCard, terms_food: tFood } });
       toast.success('Configurações salvas.');
       reload();
@@ -643,12 +644,15 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
           </div>
         </Panel>
 
-        <Panel id="cfg-cancel" icon={Ban} title="Cancelamento de vendas" desc="Quem pode cancelar, e até quando." className="scroll-mt-24">
+        <Panel id="cfg-cancel" icon={Ban} title="Autorização do supervisor" desc="Cancelar venda e dar desconto: o supervisor encosta o cartão dele ou digita o PIN." className="scroll-mt-24">
           <div className="grid gap-3 text-sm">
-            <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border-card)] p-3"><span><b>Operador cancela com o PIN do supervisor</b><span className="block text-xs text-[var(--color-text-secondary)]">No histórico do caixa, o operador escolhe o supervisor e ele digita o PIN. Supervisor = quem gerencia o PDV. Desligado: só o supervisor cancela, logado.</span></span>
+            <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border-card)] p-3"><span><b>Operador cancela com autorização do supervisor</b><span className="block text-xs text-[var(--color-text-secondary)]">No histórico do caixa, o operador pede o cancelamento e o supervisor encosta o cartão (ou digita o PIN). Supervisor = quem gerencia o PDV. Desligado: só o supervisor cancela, logado.</span></span>
               <input type="checkbox" className="h-5 w-5" checked={pinOn} onChange={(e) => setPinOn(e.target.checked)} /></label>
+            <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border-card)] p-3"><span><b>Desconto só com autorização do supervisor</b><span className="block text-xs text-[var(--color-text-secondary)]">Ao cobrar com desconto, o supervisor encosta o cartão (ou digita o PIN) para aquele valor. A venda guarda quem autorizou. Desligado: qualquer operador dá desconto.</span></span>
+              <input type="checkbox" className="h-5 w-5" checked={discSup} onChange={(e) => setDiscSup(e.target.checked)} /></label>
             <label className={lbl}>Prazo para cancelar (minutos depois da venda · 0 = enquanto o caixa estiver aberto)
               <input className={`${field} max-w-[200px]`} inputMode="numeric" value={maxMin} onChange={(e) => setMaxMin(e.target.value.replace(/\D/g, '').slice(0, 4))} /></label>
+            <SupervisorCard />
             <SupervisorPin />
           </div>
         </Panel>
@@ -667,6 +671,57 @@ function ConfigTab({ settings, reload }: { settings: Settings | null; reload: ()
 }
 
 // PIN de supervisor de QUEM ESTÁ LOGADO (só quem gerencia o PDV). O banco guarda só o hash; ninguém vê o PIN.
+// cartão RFID do supervisor (05/12/2026): ele encosta o cartão no leitor e o CRM guarda só o "resumo" (hash) — o código nunca aparece
+function SupervisorCard() {
+  const [st, setSt] = useState<{ has_card: boolean; created_at: string | null; last_used_at: string | null } | null>(null);
+  const [can, setCan] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const ref = useRef<HTMLInputElement>(null);
+  const buf = useRef('');
+  const timer = useRef<number | null>(null);
+  const load = useCallback(() => {
+    void rpc<{ can_supervise: boolean }>('pdv_pin_status', {}).then((r) => setCan(!!r?.can_supervise)).catch(() => setCan(false));
+    void rpc<typeof st>('pdv_sup_card_status', {}).then(setSt).catch(() => setSt(null));
+  }, []);
+  useEffect(load, [load]);
+  useEffect(() => { if (reading) ref.current?.focus(); }, [reading]);
+  if (!can) return null;
+  const flush = async () => {
+    const code = buf.current.trim(); buf.current = ''; if (ref.current) ref.current.value = '';
+    if (code.length < 4) return;
+    setBusy(true);
+    try { await rpc('pdv_sup_card_set', { p_code: code }); toast.success('Cartão de supervisor cadastrado.'); setReading(false); load(); }
+    catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+  const clear = async () => {
+    if (!window.confirm('Tirar o seu cartão de supervisor? Ele deixa de autorizar cancelamentos e descontos.')) return;
+    try { await rpc('pdv_sup_card_clear', {}); toast.success('Cartão removido.'); load(); } catch (e) { toast.error((e as Error).message); }
+  };
+  return (
+    <div className="grid gap-2 rounded-lg border border-[var(--color-border-card)] p-3">
+      <p className="flex items-center gap-2 font-semibold"><Nfc className="h-4 w-4 text-[var(--accent-primary)]" />Meu cartão de supervisor</p>
+      <p className="text-xs text-[var(--color-text-secondary)]">{st?.has_card ? `Cadastrado${st.created_at ? ` em ${fmtD(st.created_at)}` : ''}${st.last_used_at ? ` · último uso ${fmtD(st.last_used_at)} ${fmtT(st.last_used_at)}` : ''}. Perdeu o cartão? Cadastre outro (o antigo para de valer) ou tire.` : 'Use um cartão RFID só seu (não pode ser cartão de cliente). Para autorizar, basta encostar no leitor do caixa.'}</p>
+      {reading ? (
+        <div onClick={() => ref.current?.focus()} className="relative grid cursor-pointer place-items-center gap-1 rounded-xl border-2 border-dashed border-[var(--accent-primary)]/50 bg-[var(--color-accent-subtle)] p-4 text-center">
+          {busy ? <Loader2 className="h-8 w-8 animate-spin text-[var(--accent-primary)]" /> : <Nfc className="h-8 w-8 text-[var(--accent-primary)]" />}
+          <span className="font-semibold">Encoste o seu cartão no leitor</span>
+          <span className="text-xs text-[var(--color-text-secondary)]">O código não aparece na tela.</span>
+          <input ref={ref} type="password" aria-label="Cartão do supervisor" autoComplete="off" className="pointer-events-none absolute h-px w-px opacity-0"
+            onChange={(e) => { buf.current = e.target.value; if (timer.current) window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void flush(), 250); }}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (timer.current) window.clearTimeout(timer.current); void flush(); } }} />
+          <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setReading(false); }}>Cancelar</Button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => setReading(true)}><Nfc className="h-4 w-4" />{st?.has_card ? 'Trocar meu cartão' : 'Cadastrar meu cartão'}</Button>
+          {st?.has_card && <Button size="sm" variant="outline" onClick={() => void clear()}>Tirar</Button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SupervisorPin() {
   const [st, setSt] = useState<{ can_supervise: boolean; has_pin: boolean; updated_at: string | null; locked_until: string | null } | null>(null);
   const [a, setA] = useState(''); const [b, setB] = useState(''); const [busy, setBusy] = useState(false);

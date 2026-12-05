@@ -1676,3 +1676,11 @@ Rotas `/socios` (lista), `/socios/novo` e `/socios/:id` (cadastro com abas), `/p
 - Aditivo preenchido (04/12/2026, `portal-associado/fill-addendum.ts`): `addendum_doc` devolve o PDF v21 com os dados do associado na 1ª
   página (contrato/firmado/passaporte, nome, CPF completo, nascimento, RG, endereço, telefone, e-mail) — `pdf-lib` (import dinâmico; se
   falhar, sai o PDF em branco). Posições valem só para o sha256 do v21; outro arquivo sai em branco. Representante do CEDENTE fica em branco.
+- Autorização do supervisor por CARTÃO RFID ou PIN (05/12/2026, `20261205010000_pdv_autorizacao_supervisor.sql`, `pdv/SupervisorAuth.tsx`):
+  cancelar venda (operador sem pdv.manage) e dar DESCONTO (`pdv_settings.discount_needs_supervisor`, padrão ligado) pedem o supervisor, que
+  encosta o cartão dele (campo escondido recebe o que o leitor "digita"; o código nunca aparece) ou escolhe o nome + PIN.
+  `pdv_sup_authorize(ação, valor, supervisor, pin, cartão)` → vale de uso único (`pdv_sup_auths`, 15 min, ligado ao operador/ação/valor);
+  `pdv_sale_cancel_auth(venda, motivo, vale)`; desconto: `pdv_sale_create` exige `p.discount_auth` do MESMO valor e grava
+  `discount_authorized_by/discount_auth_method` (trigger `zz_pdv_sale_disc_auth`). Cartão = `pdv_supervisor_cards` (só SHA-256 org+código;
+  cartão de cliente não serve; cartão errado 5x = operador 15 min sem tentar por cartão). Supervisor cadastra o PRÓPRIO cartão em PDV →
+  Configurações → Supervisor. Teste: `pw/pw_supauth.js`.
